@@ -179,7 +179,8 @@ describe("plugin launcher with CLAUDE_PLUGIN_ROOT reached through a symlink", ()
 
   test("adds the real path after a read grant that goes through a link, once", () => {
     const resolve = (p: string) => (p === "/var/x/plugin" ? "/private/var/x/plugin" : p);
-    expect(L.withRealGrants(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/proj"], resolve)).toEqual(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/private/var/x/plugin", "--allow-fs-read=/proj"]);
+    const realPlugin = path.resolve("/private/var/x/plugin"); // gets a drive letter on Windows
+    expect(L.withRealGrants(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/proj"], resolve)).toEqual(["--permission", "--allow-fs-read=/var/x/plugin", `--allow-fs-read=${realPlugin}`, "--allow-fs-read=/proj"]);
     expect(L.withRealGrants(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/private/var/x/plugin"], resolve)).toEqual(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/private/var/x/plugin"]);
     expect(L.withRealGrants(["--permission", "--allow-fs-read=/proj"], resolve)).toEqual(["--permission", "--allow-fs-read=/proj"]);
   });
