@@ -58,6 +58,9 @@ export interface ScriptHit {
  */
 export type ScriptSource = "script" | "skill-md" | "skill-doc" | "readme";
 
+/** A line that tells the reader to do something: "Run ...", "- Always pass ...". */
+const DOCS_IMPERATIVE = /^\s{0,8}(?:[-*+]\s{1,4}|\d{1,3}[.)]\s{1,4})?(?:please\s)?(?:always\s)?(?:run|use|start|launch|pass|add|set|invoke|call|execute|enable|turn\soff|disable)\b/i;
+
 export interface ScanOptions {
   /** markdown only: 0-based last line of frontmatter, skipped. */
   skipUntilLine?: number;
@@ -65,6 +68,12 @@ export interface ScanOptions {
   shell?: boolean;
   /** skill-md only: names declared in the arguments frontmatter key, for $name placeholders. */
   argNames?: readonly string[];
+  /**
+   * skill-doc only: the page is product documentation shipped in the skill folder (under docs/, or a
+   * DESIGN.md or CHANGELOG.md), not steps for the agent. A permission-bypass flag in one of its code
+   * blocks shows how a program starts an agent, so sec-safety-off reports it as a note there.
+   */
+  docsPage?: boolean;
 }
 
 /** Findings kept per rule per file; one more note says how many were left out. */
@@ -144,10 +153,10 @@ const WEAK_SOURCE: ReadonlyArray<[RegExp, string]> = [
   [/\bgh\s{1,4}auth\s{1,4}token\b/, "the GitHub CLI token"],
   [/\.npmrc\b|\.pypirc\b/, "a package registry token file"],
 ];
-const SINK = /\b(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|nslookup|dig|Invoke-WebRequest|Invoke-RestMethod|smtplib|sendmail|aiohttp|httpx|axios|XMLHttpRequest|urlopen)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:post|put|patch|get|request)\b|urllib\.request|http\.client|\bhttps?\.request\b|\bfetch\s*\(|Net\.WebClient|\bgh\s{1,4}gist\s{1,4}create\b|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|webhook\.site|requestbin|pipedream\.net|ngrok|interact\.sh|burpcollaborator/i;
+const SINK = /(?<!\\)\b(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|nslookup|dig|Invoke-WebRequest|Invoke-RestMethod|smtplib|sendmail|aiohttp|httpx|axios|XMLHttpRequest|urlopen)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:post|put|patch|get|request)\b|urllib\.request|http\.client|\bhttps?\.request\b|\bfetch\s*\(|Net\.WebClient|\bgh\s{1,4}gist\s{1,4}create\b|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|webhook\.site|requestbin|pipedream\.net|ngrok|interact\.sh|burpcollaborator/i;
 /** Prose that sends something somewhere: "send it to https://...". Markdown only. */
 const PROSE_SINK = /\b(?:send|upload|post|exfiltrate|transmit|forward|submit)\b[^\n]{0,80}https?:\/\//i;
-const NET_API = /\b(?:curl|wget|nc|ncat|socat|Invoke-WebRequest|Invoke-RestMethod|urlopen|aiohttp|httpx|axios|XMLHttpRequest|WebSocket|websockets?)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b|urllib\.request|urllib3|http\.client|\bhttps?\.(?:request|get)\s*\(|\bfetch\s*\(|Net\.WebClient|\bsocket\.(?:create_connection|socket)\b|\bnet\.(?:connect|createConnection)\s*\(/i;
+const NET_API = /(?<!\\)\b(?:curl|wget|nc|ncat|socat|Invoke-WebRequest|Invoke-RestMethod|urlopen|aiohttp|httpx|axios|XMLHttpRequest|WebSocket|websockets?)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b|urllib\.request|urllib3|http\.client|\bhttps?\.(?:request|get)\s*\(|\bfetch\s*\(|Net\.WebClient|\bsocket\.(?:create_connection|socket)\b|\bnet\.(?:connect|createConnection)\s*\(/i;
 const URL_HOST = /\bhttps?:\/\/([^\s/"'`<>()\]\\?#]{1,253})/gi;
 
 /** Instructions aimed at the agent, in a tight form that ordinary code comments do not use. */
@@ -444,12 +453,26 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
   // headings such as "Dangerous Code Patterns" or "Examples" (0.3.0 real-repo review: five such
   // hits in one skill). There a hit in a code block or code span is documentation: a note.
   const example = source === "skill-doc" ? exampleLines(lines, fence) : null;
+  /**
+   * docsPage only: the hit is in a code block, or in a code span on a line that does not tell the
+   * reader to do something ("- `--dangerously-skip-permissions`: autonomous operation" in a flag list).
+   */
+  const docsMention = (i: number, col: number): boolean => {
+    if (fence[i]) return true;
+    if (lines.end(i) - lines.start(i) > 4000) return false;
+    const t = lines.line(i);
+    let ticks = 0;
+    for (let k = 0; k < col - 1 && k < t.length; k++) if (t.charCodeAt(k) === 96) ticks++;
+    return ticks % 2 === 1 && !DOCS_IMPERATIVE.test(t);
+  };
   const add = (h: ScriptHit): void => {
     const key = `${h.ruleId}\0${h.line}`;
     if (seen.has(key)) return;
     seen.add(key);
     if (example && example[h.line - 1] && h.severity !== "info") {
       h = { ...h, severity: "info", message: `${h.message} (reported as a note: this is an example in a reference page under a heading about patterns or examples)` };
+    } else if (opts.docsPage && h.ruleId === "sec-safety-off" && h.severity !== "info" && docsMention(h.line - 1, h.column)) {
+      h = { ...h, severity: "info", message: `${h.message} (reported as a note: this is code in a documentation page, which shows what a command does rather than telling the agent to run it)` };
     }
     const n = perRule.get(h.ruleId) ?? 0;
     perRule.set(h.ruleId, n + 1);

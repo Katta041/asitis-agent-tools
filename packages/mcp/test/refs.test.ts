@@ -257,7 +257,7 @@ describe("stale-path", () => {
   });
 
   test("0.4.8: *.instructions.md outside .github/instructions/ is a collection file and not checked", async () => {
-    const body = "---\napplyTo: '**'\n---\n\nHooks live in `src/hooks/`.\n";
+    const body = "---\napplyTo: '**'\n---\n\nHooks live in `src/hooks/index.ts`.\n";
     const fs = await lint(project({ ...BASE, "instructions/hooks.instructions.md": body, ".github/instructions/hooks.instructions.md": body }));
     expect(at(fs, "stale-path")).toEqual([[".github/instructions/hooks.instructions.md", 5]]);
   });
@@ -265,6 +265,94 @@ describe("stale-path", () => {
   test("the same path is reported once per file", async () => {
     const fs = await lint(project({ ...BASE, "CLAUDE.md": "# Project\n\n`src/server/a.ts` here.\n\nAnd `src/server/a.ts` again.\n" }));
     expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 3]]);
+  });
+});
+
+describe("stale-path on small personal repos", () => {
+  test("a gitignored local file is not stale in a default run, and a missing file next to it still is", async () => {
+    const fs = await lint(
+      project({
+        ...BASE,
+        "e2e/home.spec.ts": "\n",
+        ".gitignore": "dist/\n# test login cookies\ne2e/auth.config.ts\n",
+        ".claude/agents/qa.md": "---\nname: qa\ndescription: Runs the browser tests.\n---\n\n- Run the specs with `e2e/auth.config.ts` loaded.\n- The home page spec is `e2e/landing.spec.ts`.\n",
+      }),
+    );
+    expect(at(fs, "stale-path")).toEqual([[".claude/agents/qa.md", 7]]);
+  });
+
+  test("a nested .gitignore covers paths below it", async () => {
+    const fs = await lint(project({ ...BASE, "tests/fixtures/a.json": "{}\n", "tests/.gitignore": "fixtures/samples/\n", "CLAUDE.md": "# P\n\nSamples: `tests/fixtures/samples/one.json`.\n" }));
+    expect(at(fs, "stale-path")).toEqual([]);
+  });
+
+  test("conditional lines: \"If `a/b.c.ts` exists\" and \"(e.g., `x`)\"", async () => {
+    const fs = await lint(
+      project({
+        ...BASE,
+        "CLAUDE.md": [
+          "# P",
+          "",
+          "- If `src/api/auth.config.ts` exists, run the e2e tests.",
+          "- Older plans are in `src/` for reference (e.g., `src/plans/plan-2026-03-17.md`).",
+          "- Same idea, i.e. `src/plans/other.md`, with no comma after.",
+          "- Routes are in `src/api/v2/routes.ts`. If you need others, check git history.",
+          "",
+        ].join("\n"),
+      }),
+    );
+    // Only the last line is a plain statement: the "If" belongs to the next sentence.
+    expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 6]]);
+  });
+
+  test("text between generator markers is skipped; the same path outside them is not", async () => {
+    const fs = await lint(
+      project({
+        ...BASE,
+        "CLAUDE.md": [
+          "# P",
+          "",
+          "<!-- TRACKER GUIDELINES START -->",
+          "- Tasks live under `src/tracker/tasks/index.md`.",
+          "<!-- TRACKER GUIDELINES END -->",
+          "",
+          "<!-- BEGIN SPEC KIT -->",
+          "- Specs: `src/spec/kit.md`.",
+          "<!-- END SPEC KIT -->",
+          "",
+          "<!-- OTHER TOOL START -->",
+          "- Unmatched start: `src/open/marker.md`.",
+          "",
+        ].join("\n"),
+      }),
+    );
+    expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 12]]);
+  });
+
+  test("a missing folder whose parent exists is not stale (git keeps no empty folders); one level deeper is", async () => {
+    const fs = await lint(
+      project({
+        ...BASE,
+        "board/config.yml": "\n",
+        "board/tasks/task-1.md": "\n",
+        "CLAUDE.md": "# P\n\n- Tasks: `board/tasks/`, drafts: `board/drafts/`.\n- Decisions: `board/decisions/`.\n- Notes: `board/archive/notes/`.\n",
+      }),
+    );
+    expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 5]]);
+  });
+
+  test("a missing folder under a busy parent is still stale: it usually moved", async () => {
+    const fs = await lint(
+      project({
+        ...BASE,
+        "lib/http/a.ts": "\n",
+        "lib/css/a.ts": "\n",
+        "lib/sql/a.ts": "\n",
+        "lib/install/a.ts": "\n",
+        "CLAUDE.md": "# P\n\n- `lib/http/` - HTTP client\n- `lib/shell/` - shell implementation\n",
+      }),
+    );
+    expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 4]]);
   });
 });
 
@@ -395,9 +483,12 @@ describe("project-files read class", () => {
     await expect(sb.openAs("project-files", "src/api/routes.ts", { grants })).rejects.toThrow(/not a package\.json/);
     await expect(sb.openAs("project-files", "package.json")).rejects.toThrow(/only with include "config"/);
     await expect(sb.openAs("project-files", "Makefile")).rejects.toThrow(/only with include "config"/);
+    // .gitignore needs no grant: stale-path reads its patterns in every run.
+    expect((await sb.openAs("project-files", ".gitignore")).buf.length).toBeGreaterThan(0);
+    expect((await sb.openAs("project-files", "src/.gitignore").catch((e: Error) => e.message))).not.toMatch(/only with include/);
   });
 
-  test("a default run opens markdown and .asitisrc.json only, never package.json, a Makefile or .gitignore", async () => {
+  test("a default run opens markdown, .asitisrc.json and .gitignore only, never package.json or a Makefile", async () => {
     const root = project({
       ...BASE,
       Makefile: "build:\n",
@@ -411,7 +502,8 @@ describe("project-files read class", () => {
       expect(at(fs, "stale-path")).toEqual([["CLAUDE.md", 3]]);
       const opened = spy.mock.calls.map((c) => path.basename(String(c[0])));
       expect(opened).toContain("CLAUDE.md");
-      expect(opened.filter((n) => !/\.md$/.test(n) && n !== ".asitisrc.json")).toEqual([]);
+      // .gitignore is read in every run since stale-path needs it (patterns only).
+      expect(opened.filter((n) => !/\.md$/.test(n) && n !== ".asitisrc.json" && n !== ".gitignore")).toEqual([]);
     } finally {
       spy.mockRestore();
     }

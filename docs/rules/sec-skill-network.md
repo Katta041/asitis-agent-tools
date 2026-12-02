@@ -8,7 +8,7 @@
 
 Skill script makes network calls.
 
-A script in a skill folder that makes network calls (`curl`, `wget`, `requests`, `fetch` and the like). The note lists the hosts written in the script, or says the host is not written literally, so a reviewer can judge them. Markdown in the skill folder is not checked for this. Needs `--include skills`. Not a problem by itself: many skills call an API.
+A script in a skill folder that makes network calls (`curl`, `wget`, `requests`, `fetch` and the like). The note lists the hosts written in the script, or says the host is not written literally, so a reviewer can judge them. Markdown in the skill folder is not checked for this, and neither is `\nc` in a string such as `'a\nb\nc'` (an escape, not netcat). When SKILL.md sits at the top of a repository, the repository's own `tests/` and `fixtures/` folders are not treated as skill code. Needs `--include skills`. Not a problem by itself: many skills call an API.
 
 ## Why it matters
 

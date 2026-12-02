@@ -8,7 +8,7 @@ name: pr-review
 description: Review a pull request. Use when: the user pastes a PR link or asks for a review.
 ---
 ```
-The second `:` in the description starts a nested mapping as far as YAML is concerned, so the parser stops with "Nested mappings are not allowed in compact mappings". Claude Code loads the skill with no description, and Codex and Cursor skip it.
+The second `:` in the description starts a nested mapping as far as YAML is concerned, so the parser stops with "Nested mappings are not allowed in compact mappings". Claude Code recovers from this one: it retries the parse with such values quoted, and Claude Code 2.1.334 (checked 2 December 2026) listed a skill like this with its full description. A reader with a strict YAML parser may still drop the name and description, so for a SKILL.md whose only problem is an unquoted `: ` the finding is a warning. Any other YAML error is still an error.
 
 ## Good
 ```markdown

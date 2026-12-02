@@ -97,8 +97,10 @@ describe("unknown-key", () => {
     });
     const f = await lint(root);
     expect(of(f, "unknown-key", "warning")).toEqual([]);
-    expect(of(f, "unknown-key", "note")).toHaveLength(3);
+    // The two allowedTools notes have the same message, so they are listed once (groupRepeatedKeys).
+    expect(of(f, "unknown-key", "note")).toHaveLength(2);
     expect(of(f, "unknown-key", "note")[0]!.message).toMatch(/outside the folders they load skills from/);
+    expect(of(f, "unknown-key", "note").filter((x) => /The same key is in 1 other file/.test(x.message))).toHaveLength(1);
   });
   test("compatibility over 500 characters: a warning in a skill folder, a note outside", async () => {
     const long = `compatibility: ${"x".repeat(520)}\n`;

@@ -8,7 +8,7 @@
 
 Skill description is a placeholder or says nothing specific about what the skill does.
 
-A skill description that is template placeholder text ("TODO", "Replace with description of the skill..."), or a short one made only of words that could describe any skill ("Helps with documents", "Processes data"). Only descriptions of 12 words or fewer are judged, and one word that names a file type, tool, product or concrete task is enough to pass. Skills in template and test folders, skills with `disable-model-invocation: true` (Claude never sees their description) and descriptions that are not in English are skipped.
+A skill description that is template placeholder text ("TODO", "Replace with description of the skill...", "Lorem ipsum dolor"), or a short one made only of words that could describe any skill ("Helps with documents", "Processes data"). A placeholder phrase that is quoted, or mentioned as something the skill looks for ("anti-patterns (gradients, Lorem ipsum, heavy shadows)"), does not count. Only descriptions of 12 words or fewer are judged for generic words, and one word that names a file type, tool, product or concrete task is enough to pass. Skills in template and test folders, skills with `disable-model-invocation: true` (Claude never sees their description) and descriptions that are not in English are skipped.
 
 ## Why it matters
 
