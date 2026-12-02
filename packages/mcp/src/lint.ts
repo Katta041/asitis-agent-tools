@@ -82,6 +82,21 @@ const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
   "memory-topic": { keys: ["name", "description", "type", "modified", "created", "updated", "metadata"], reader: "Claude Code memory" },
 };
 
+/**
+ * OpenCode agent fields (https://opencode.ai/docs/agents, read 2 December 2026): mode (primary,
+ * subagent or all), steps, permissions, hidden, disabled, system and request, plus the legacy fields
+ * the page still lists (temperature, top_p, prompt, permission, disable, maxSteps, and tools as a map
+ * of tool names to true or false). A repo that shares one folder of agents between OpenCode and
+ * Claude Code writes them in .claude/agents too; they are another tool's format, not typos of Claude Code keys.
+ */
+const OPENCODE_AGENT_KEYS = new Set(["mode", "steps", "permissions", "hidden", "disabled", "system", "request", "temperature", "top_p", "prompt", "permission", "disable", "maxSteps", "options"]);
+const isMap = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Frontmatter written for OpenCode: mode is subagent, primary or all, or tools or permission is a map. */
+function openCodeAgent(data: Record<string, unknown>): boolean {
+  const mode = data["mode"];
+  return (typeof mode === "string" && /^(?:subagent|primary|all)$/.test(mode.trim())) || isMap(data["tools"]) || isMap(data["permission"]) || Array.isArray(data["permissions"]);
+}
+
 // Only files that are read with @path imports: CLAUDE.md, rules and GEMINI.md. AGENTS.md is read
 // with its imports by Claude Code 2.1.277 and later only when the folder has no CLAUDE.md (Claude
 // Code memory docs, "AGENTS.md"); with a CLAUDE.md beside it, Codex has no imports and an
@@ -246,7 +261,7 @@ const SPEC_SKILL_DIR = /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|
 
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
-  for (const p of fm.problems) c.add(p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" ? "warning" : "error", p.rule, p.message, p.line);
+  for (const p of fm.problems) c.add(p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" || (p.rule === "frontmatter-yaml" && p.recovered) ? "warning" : "error", p.rule, p.message, p.line);
   const kind = doc.kind.kind;
   const data = fm.present ? fm.data : null;
   const line = (k: string): number => fm.keyLines[k] ?? 1;
@@ -339,7 +354,9 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     if (data) {
       if (!str(data["name"])) c.add("error", "missing-name", "name is required for a Claude Code subagent");
       if (!str(data["description"])) c.add("error", "missing-description", "description is required: Claude uses it to decide when to delegate");
-      if (data["tools"] !== undefined && !isStrOrList(data["tools"])) c.add("error", "field-type", "tools must be a comma-separated string or a list", line("tools"));
+      if (data["tools"] !== undefined && !isStrOrList(data["tools"])) {
+        c.add("error", "field-type", `tools must be a comma-separated string or a list${isMap(data["tools"]) && openCodeAgent(data) ? "; a map of tool names to true or false is OpenCode's format, which Claude Code does not read" : ""}`, line("tools"));
+      }
     }
   } else if (kind === "cursor-rule") {
     if (!fm.present && !fm.problems.length) c.add("warning", "missing-frontmatter", ".mdc rules need frontmatter (description, globs, alwaysApply); without it the rule only applies when @-mentioned");
@@ -372,9 +389,16 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
 
   const known = KNOWN_KEYS[kind];
   if (known && data) {
+    // A key that is already there is never the one meant: "mode" next to "model" is not a typo of it.
+    const absent = known.keys.filter((x) => !(x in data));
+    const openCode = kind === "claude-agent" && openCodeAgent(data);
     for (const k of Object.keys(data)) {
       if (known.keys.includes(k)) continue;
-      const near = nearestKey(k, known.keys);
+      if (openCode && OPENCODE_AGENT_KEYS.has(k)) {
+        c.add("info", "unknown-key", `Frontmatter key ${q(k, 60)} is an OpenCode agent field (this file is written for OpenCode); ${known.reader} ignore it, so it matters only if OpenCode reads this file`, line(k));
+        continue;
+      }
+      const near = nearestKey(k, absent);
       // A near miss is a typo only when the value is the kind the real key takes: "user_invocable:
       // true" is user-invocable, but a list under "modes:" is custom data, not a misspelt "model:".
       if (near && valueFits(near, data[k]) && kind === "skill" && !SPEC_SKILL_DIR.test(doc.file.rel)) {
@@ -532,6 +556,8 @@ interface Block {
   listItem: boolean;
   nested: boolean; // the list item is indented under another
   ordered: boolean; // a numbered list item
+  /** Position among the items of its list at its own depth (0 first), -1 for a paragraph. */
+  item: number;
   section: number;
   path: SectionPath;
 }
@@ -705,6 +731,8 @@ export interface RuleUnit {
   block: number;
   /** A numbered list item. */
   ordered: boolean;
+  /** Position among the items of its list at its own depth (0 first), -1 for a paragraph. */
+  item: number;
 }
 
 /**
@@ -722,6 +750,9 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
   let lead = false; // the paragraph before this list introduces things to avoid ("Avoid these:")
   let block: Block | null = null;
   let blocks = 0;
+  // Item counters of the current list: top-level items, and nested items under the last top-level one.
+  let topItem = -1;
+  let subItem = -1;
   // Headings above the current line, the bold label line ("**Apple fields:**") under the last
   // one, and a plain label line ("Summary shown first:") that names only the list right after it.
   const heads: SectionStep[] = [];
@@ -801,8 +832,9 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       const facts = analyse(part.text);
       const norm = facts.norm;
       if (norm.startsWith("#") || norm.startsWith("|") || norm.startsWith("<!--")) continue;
-      // A short label that introduces a list or code ("Code comments:", "Run tests:") is not a rule.
-      if (norm.length < 40 && part.text.replace(/[*_`\s]+$/, "").endsWith(":")) continue;
+      // A line that introduces a list or code ("Code comments:", "Always apply these, just do them:")
+      // is not a rule: what follows it is.
+      if (part.text.replace(/[*_`\s]+$/, "").endsWith(":")) continue;
       const words = norm.split(" ").length;
       const rule = facts.rule;
       // Very short text is a rule only when it reads as one ("Use pnpm", "Never use tabs").
@@ -826,6 +858,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
         path,
         block: id,
         ordered: b.ordered,
+        item: b.item,
       });
     }
   };
@@ -850,6 +883,8 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       negSection = h.neg;
       parent = "";
       lead = false;
+      topItem = -1;
+      subItem = -1;
       continue;
     }
     if (!trimmed || RULE_LINE.test(raw) || MARKUP_ONLY.test(raw) || trimmed.startsWith("|") || trimmed.startsWith("<!--")) { flush(); continue; }
@@ -858,7 +893,18 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       flush();
       if (!marker) parent = "";
       const text = trimmed.replace(/\s+/g, " ");
-      block = { text, lineAt: [0], firstLine: i, listItem: !!marker, nested: !!marker && /^\s+/.test(raw), ordered: !!marker && /^\s*\d/.test(raw), section, path: pathNow() };
+      const nested = !!marker && /^\s+/.test(raw);
+      let item = -1;
+      if (!marker) {
+        // A paragraph indented under a list item (a numbered step's own text) keeps the list going.
+        if (!/^\s/.test(raw)) topItem = -1;
+        subItem = -1;
+      } else if (nested) item = ++subItem;
+      else {
+        item = ++topItem;
+        subItem = -1;
+      }
+      block = { text, lineAt: [0], firstLine: i, listItem: !!marker, nested, ordered: !!marker && /^\s*\d/.test(raw), item, section, path: pathNow() };
       continue;
     }
     // A wrapped continuation line of the current list item or paragraph.
@@ -866,7 +912,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
     if (b.text.length + 1 + trimmed.length > MAX_BLOCK_CHARS) {
       // A very long paragraph is compared in pieces, which keeps the work per block bounded.
       flush();
-      block = { text: trimmed.replace(/\s+/g, " "), lineAt: [0], firstLine: i, listItem: false, nested: false, ordered: false, section, path: pathNow() };
+      block = { text: trimmed.replace(/\s+/g, " "), lineAt: [0], firstLine: i, listItem: false, nested: false, ordered: false, item: -1, section, path: pathNow() };
       continue;
     }
     b.lineAt.push(b.text.length + 1);
@@ -903,6 +949,37 @@ function sectionRelation(a: SectionPath, b: SectionPath): "same" | "same-topic" 
   if (ta === tb || (ta.length >= 4 && tb.length >= 4 && (ta.includes(tb) || tb.includes(ta)))) return "same-topic";
   const wa = new Set(titleWords(ta));
   return titleWords(tb).some((w) => wa.has(w)) ? "parallel" : "other";
+}
+
+/**
+ * A heading or label that names a case or a variant ("If any artifacts are not done", "When tests
+ * fail", "For Codex"). Two sibling sections named like this are alternatives, and shared steps are the point.
+ */
+const CONDITION_TITLE = /^(?:if|when|whenever|unless|once|for|on|in case|case|option|mode|with|without|using|via|otherwise|else|scenario|variant)\b/;
+/** Duplicates reported as a note (under another heading, or one sentence in two paragraphs) need this many words unless they read as an instruction. */
+const MIN_NOTE_WORDS = 5;
+
+/** Each heading's line mapped to the titles of the headings directly under it. One pass; at most 64 titles per heading. */
+function childHeadings(doc: Doc, start: number): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  const stack: Array<{ level: number; line: number }> = [];
+  for (let i = start; i < doc.lines.count; i++) {
+    if (doc.fence[i]) continue;
+    const raw = doc.lines.line(i);
+    if (raw.length > MAX_BLOCK_CHARS || !HEADING.test(raw)) continue;
+    const t = raw.trim();
+    let level = 0;
+    while (t.charCodeAt(level) === 35) level++;
+    while (stack.length && stack[stack.length - 1]!.level >= level) stack.pop();
+    const up = stack[stack.length - 1];
+    if (up) {
+      let set = out.get(up.line);
+      if (!set) out.set(up.line, (set = new Set()));
+      if (set.size < 64) set.add(sectionTitle(t.replace(/^#{1,6}/, "").replace(/#+\s*$/, "")));
+    }
+    stack.push({ level, line: i });
+  }
+  return out;
 }
 
 /** A task-list item: "[ ] Run the tests", "[x] Done". */
@@ -965,6 +1042,35 @@ function checkRules(doc: Doc, c: Collector): void {
     const f = firstOf[j]!;
     return (j > 0 && f > 0 && firstOf[j - 1] === f - 1) || (j + 1 < units.length && firstOf[j + 1]! >= 0 && firstOf[j + 1] === f + 1);
   };
+  let children: Map<number, Set<string>> | null = null;
+  /**
+   * Two sibling sections that are alternatives, where a shared step is on purpose: both named as cases
+   * ("If any artifacts are not done" / "If incomplete tasks found"), both laid out alike (a Claude
+   * Code section and a Codex section, each with Install, Verify and Configure), or the same step at
+   * the same position right under two labels, after different steps.
+   */
+  const alternatives = (j: number): boolean => {
+    const u = units[j]!;
+    const f = firstOf[j]!;
+    const a = units[f]!.path;
+    const b = u.path;
+    const n = Math.min(a.length, b.length);
+    let d = 0;
+    while (d < n && a[d]!.line === b[d]!.line) d++;
+    if (d === n || a[d]!.level !== b[d]!.level) return false;
+    if (CONDITION_TITLE.test(a[d]!.title) && CONDITION_TITLE.test(b[d]!.title)) return true;
+    if (a[d]!.level <= 6) {
+      children ??= childHeadings(doc, doc.frontmatter.present ? doc.frontmatter.endLine + 1 : 0);
+      const ca = children.get(a[d]!.line);
+      const cb = children.get(b[d]!.line);
+      let shared = 0;
+      if (ca && cb) for (const t of ca) if (cb.has(t) && ++shared >= 2) return true;
+    }
+    const first = units[f]!;
+    // Labels only: under two headings, the same position is more often chance ("Avoid circular
+    // dependencies" as item 6 of two unrelated lists).
+    return a[d]!.level >= 7 && u.listItem && first.listItem && u.item >= 1 && u.item === first.item && d === a.length - 1 && d === b.length - 1 && !(j > 0 && f > 0 && firstOf[j - 1] === f - 1);
+  };
   // The finding for each paragraph or list item: the strongest of its sentences.
   const best = new Map<number, { j: number; kind: DupKind }>();
   const rank: Record<DupKind, number> = { "same-section": 2, copied: 2, elsewhere: 1, shared: 0 };
@@ -994,7 +1100,11 @@ function checkRules(doc: Doc, c: Collector): void {
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
     if (structural || isPlaceholder(u.preview) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
+    if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";
+    // A short line that is not an instruction ("Works offline.", "Both are optional") repeated far
+    // apart is a shared phrase, not a copied rule. Short instructions ("Never force-push") still count.
+    if ((kind === "elsewhere" || kind === "shared") && !rule && u.norm.split(" ").length < MIN_NOTE_WORDS) continue;
     const prev = best.get(u.block);
     if (!prev || rank[kind] > rank[prev.kind]) best.set(u.block, { j, kind });
   }
