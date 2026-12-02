@@ -1,7 +1,7 @@
 // Types for the load model: what each agent loads when it starts in a folder, in order.
 
 /** The tools load_plan reports on, plus the two the session budget also counts. */
-export type ToolId = "claude-code" | "codex" | "gemini-cli" | "cursor" | "copilot" | "windsurf" | "cline";
+export type ToolId = "claude-code" | "codex" | "gemini-cli" | "cursor" | "copilot" | "windsurf" | "cline" | "kiro";
 
 /** The five tools load_plan and asitis loads show. */
 export const PLAN_TOOLS: readonly ToolId[] = ["claude-code", "codex", "gemini-cli", "cursor", "copilot"];

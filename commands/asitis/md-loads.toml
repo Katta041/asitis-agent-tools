@@ -4,7 +4,7 @@ Call the `load_plan` tool from the `asitis` MCP server.
 
 Arguments: "{{args}}".
 
-- If the arguments name a folder, pass it as `cwd`. If they also name one of gemini-cli, codex, claude-code, cursor or copilot, pass that as `tool`.
+- If the arguments name a folder, pass it as `cwd`. If they also name one of gemini-cli, codex, claude-code, cursor, copilot or kiro, pass that as `tool`.
 - With no arguments, call it with no arguments (the workspace root, all five tools).
 - If the result says to call again with an offset, do that only when asked.
 

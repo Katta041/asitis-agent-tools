@@ -25,6 +25,7 @@ import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { dirOf, FileIndex, importTargets, parentOf } from "../load/files.js";
 import { patternList } from "../load/glob.js";
+import { kiroPatterns } from "../load/kiro-refs.js";
 import { countMatches } from "../load/match.js";
 import { emitGroup, lineSimilarity, rulesOf, type Pending, type Rules } from "./drift.js";
 
@@ -120,8 +121,16 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       tool = "Copilot applies these instructions only to matching files, so they never apply";
       // Relative to the workspace root; a nested .github is its own workspace when that folder is opened.
       base = ["", holder(".github")];
+    } else if (d.kind.kind === "kiro-steering") {
+      if (data["inclusion"] !== "fileMatch") continue;
+      key = "fileMatchPattern";
+      tool = "Kiro loads this steering file only when it works with a matching file, so it never loads";
+      // Kiro steering docs: workspace steering lives in .kiro/steering/ of the folder Kiro opens. They
+      // do not say what the pattern is relative to, so try that folder and the project root.
+      base = [holder(".kiro"), ""];
     } else continue;
-    const patterns = patternList(data[key]);
+    const kiro = d.kind.kind === "kiro-steering";
+    const patterns = kiro ? kiroPatterns(data[key]) : patternList(data[key]);
     if (!patterns.length) continue;
     const m = countMatches(source, patterns, base);
     if (m.count !== 0 || !m.complete || m.unreadable.length) continue;
@@ -131,9 +140,10 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     if (!m.compiled.some((g) => g.prefix)) continue;
     const shown = patterns.slice(0, 3).map((p) => q(p, 80)).join(", ");
     ctx.report(d.path, {
-      severity: "warning",
+      // A note for Kiro until a canary run shows how it anchors patterns; the docs only give examples.
+      severity: kiro ? "info" : "warning",
       rule: "path-rule-matches-nothing",
-      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. Fix the pattern or delete the file`,
+      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern or delete the file" : "Fix the pattern or delete the file"}`,
       line: keyLine(d, key),
       fingerprintText: `${key}: ${patterns.join(",")}`,
     });

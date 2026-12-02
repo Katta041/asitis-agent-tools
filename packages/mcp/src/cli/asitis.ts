@@ -24,7 +24,7 @@ import { logicalCwd, Sandbox, UserError } from "../paths.js";
 import { lintProject } from "../project.js";
 import { VERSION } from "../version.js";
 import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs } from "./args.js";
-import { loadContext, plan, PLAN_TOOLS, type ToolId } from "../load/index.js";
+import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
@@ -128,7 +128,8 @@ files, nested skills), what gets cut, what is never read and why, and token tota
 
   --root <dir>             the one folder asitis may read (default: the current folder); pass the
                            repository root so files above dir count
-  --tool <list>            claude-code, codex, gemini-cli, cursor, copilot (comma-separated; default all)
+  --tool <list>            claude-code, codex, gemini-cli, cursor, copilot, kiro (comma-separated;
+                           default: the first five, and kiro when .kiro/steering exists)
   --format <f>             text (default) or json
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
@@ -418,7 +419,7 @@ async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   const ctx = await loadContext(sandbox, deadline);
   if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
   const plans = [];
-  for (const t of (a.tools.length ? a.tools : PLAN_TOOLS) as ToolId[]) plans.push(await plan(ctx, start, t));
+  for (const t of (a.tools.length ? a.tools : defaultPlanTools(ctx)) as ToolId[]) plans.push(await plan(ctx, start, t));
   const v = viewPlans(plans, { forModel: false, walkNote: ctx.walk.truncated ? walkCutNote(ctx.walk) : "" });
   io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: ctx.walk.truncated }, null, 2)}\n` : `${v.text}\n`);
   if (a.format === "text" && !(await sandbox.listDir(sandbox.primary.real).then((l) => l.entries.some((e) => e.name === ".git"), () => true))) {

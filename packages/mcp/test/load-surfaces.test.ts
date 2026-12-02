@@ -131,7 +131,7 @@ describe("asitis loads", () => {
     for (const [args, msg] of [
       [["loads", "nope"], /asitis: nope: folder not found/],
       [["loads", "CLAUDE.md"], /not a folder/],
-      [["loads", "--tool", "vim"], /--tool takes claude-code, codex, gemini-cli, cursor or copilot/],
+      [["loads", "--tool", "vim"], /--tool takes claude-code, codex, gemini-cli, cursor, copilot or kiro/],
       [["loads", "a", "b"], /at most one folder/],
       [["budget", "--tool", "codex"], /--tool only applies to asitis loads/],
       [["loads", ".."], /outside the root folder/],

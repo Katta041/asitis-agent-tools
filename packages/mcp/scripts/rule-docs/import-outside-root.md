@@ -1,6 +1,8 @@
 ## Catches
 An `@path` import that reaches outside the project: a home-folder path such as `@~/.claude/prefs.md`, or a relative path that climbs above the root.
 
+Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/` file that climbs out of the project, such as `#[[file:../shared/standards.md]]`. AsItIs does not read outside the project, so the reference is not checked, and a teammate or a cloud session may not have the file ([Kiro steering docs](https://kiro.dev/docs/steering/)).
+
 ## Bad
 ```markdown
 # CLAUDE.md

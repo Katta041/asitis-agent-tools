@@ -6,7 +6,7 @@
 
 ## What it catches
 
-@import names a file that does not exist.
+An @import or a Kiro #[[file:]] reference names a file that does not exist.
 
 An `@path` import in a CLAUDE.md, a `.claude/rules/` file, a GEMINI.md, or an AGENTS.md that Claude Code reads directly, where the file does not exist. The import is silent: Claude Code and Gemini CLI load what they can find and say nothing about the rest. A token that looks like an npm package (`@scope/name`, one slash, no extension) is a note with a hint, because it is far more often a package name than a file, and in a heading (`# @scope/name`) it is not reported at all. An `@name` inside double quotes (`"Thanks @user"`) is a mention, not an import.
 
@@ -15,10 +15,11 @@ Also reported:
 - An import whose file exists but which still loads nothing. Claude Code and Gemini CLI take the whole word after `@`, punctuation included, so `See @guide.md: for details` asks for a file named `guide.md:`. The same goes for `@guide.md.` at the end of a sentence, `(see @guide.md)`, and `(@guide.md)`, where the `@` does not follow a space. Bold (`**@guide.md**`) and a `#section` anchor are fine in Claude Code.
 - An import Claude Code leaves as plain text because it sits in an HTML block: the line above it holds only a tag such as `<role>` or `</role>` (or a block tag such as `<div>`), with no blank line in between. CommonMark runs such a block to the next blank line, and Claude Code does not expand an `@path` inside it ([anthropics/claude-code#110857](https://github.com/anthropics/claude-code/issues/110857), checked with Claude Code 2.1.328). `asitis loads` leaves those files out too. Gemini CLI is not affected.
 - A broken import inside an imported file, reported on the import that starts the chain (`"@docs/a.md -> @b.md -> @missing.md"`). Claude Code follows imports 4 hops deep and Gemini CLI 5, so a file further down is reported as not loaded unless a shorter chain reaches it.
+- A Kiro file reference in a steering file under `.kiro/steering/`: `#[[file:docs/api.md]]`, `#[[file:docs/api.md:12-28]]` or `#[[folder:config]]` where the file or folder does not exist. Kiro resolves these from the workspace root (the folder that holds `.kiro`) and leaves an unresolved-reference marker in place of one it cannot find ([Kiro steering docs](https://kiro.dev/docs/steering/)). References in fenced code or backticks, and ones with placeholders such as `<name>`, are treated as examples.
 
 ## Why it matters
 
-Claude Code and Gemini CLI load imported files with the instructions. A missing file means the instructions are silently incomplete.
+Claude Code and Gemini CLI load imported files with the instructions, and Kiro does the same for #[[file:]] references in steering files. A missing file means the instructions are incomplete.
 
 ## Bad example
 
