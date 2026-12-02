@@ -2,17 +2,21 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| drift | warning | several files or the folder layout | no | yes |
+| drift | warning, varies (see below) | several files or the folder layout | no | yes |
+
+Severity: warning; a note for a Kiro fileMatchPattern, because the Kiro docs do not say what the pattern is relative to.
 
 ## What it catches
 
-A rule's paths, globs or applyTo match no file in the project.
+A rule's paths, globs, applyTo or fileMatchPattern match no file in the project.
 
 A Claude Code rule with `paths`, a Cursor rule with `globs` or a Copilot instructions file with `applyTo` whose patterns match no file in the project. These files load only for matching files, so this one never loads. It usually happens after a folder is renamed. Only runs when the whole folder is linted, and only for patterns that name a folder. It stays quiet when the folder walk was cut short, when a pattern points into a folder AsItIs does not walk (such as `node_modules` or `dist`), and for extension-only patterns like `**/*.py`: a language pack with nothing to match is harmless. On a sparse checkout, files that are not checked out count as missing.
 
+Kiro steering files with `inclusion: fileMatch` are checked the same way through `fileMatchPattern`. The [Kiro steering docs](https://kiro.dev/docs/steering/) do not say what the pattern is relative to, so it is tried from the folder that holds `.kiro` and from the project root, and reported only when neither matches. For Kiro it is a note, not a warning, until the anchoring is confirmed against the tool. A pattern wrapped in braces, such as `{src/**/*.{ts,tsx}}`, is read without the outer braces.
+
 ## Why it matters
 
-Claude Code rules with paths, Cursor rules with globs and Copilot instructions with applyTo load only for matching files. When no file matches, usually after a folder was renamed, the rule never loads. Silent when the folder walk was cut short or a pattern points into a folder AsItIs does not walk.
+Claude Code rules with paths, Cursor rules with globs, Copilot instructions with applyTo and Kiro steering files with inclusion: fileMatch load only for matching files. When no file matches, usually after a folder was renamed, the rule never loads. Silent when the folder walk was cut short or a pattern points into a folder AsItIs does not walk.
 
 ## Bad example
 

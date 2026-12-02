@@ -369,6 +369,8 @@ function sessionTool(d: Doc): string | null {
       return "windsurf";
     case "cline-rule":
       return "cline";
+    case "kiro-steering":
+      return "kiro";
     case "copilot-instructions":
       return "copilot";
     default:

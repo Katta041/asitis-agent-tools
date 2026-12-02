@@ -10,6 +10,8 @@ A frontmatter key the reading tool ignores.
 
 A frontmatter key that the tool reading the file does not know. When the key is one or two edits from a real one (`user-invokable` for `user-invocable`) and its value is the kind the real key takes (a boolean for `user-invocable`), it is a warning, because it is almost always a typo that silently turns the option off. Otherwise it is a note: the key does nothing. In a SKILL.md the note adds that claude.ai and the Claude API reject an upload with keys outside the spec, and suggests moving your own data under `metadata:`.
 
+In Kiro steering files only a near miss of a real key is reported (`fileMatchPatterns` for `fileMatchPattern`). The [Kiro steering docs](https://kiro.dev/docs/steering/) list the keys Kiro reads but do not say other keys are a problem.
+
 ## Why it matters
 
 An ignored key does nothing. When it is one or two letters away from a real key it is reported as a warning, because it is almost always a typo. A skill outside the folders Claude Code and Agent Skills readers load from is read by the repo's own loader, which may use that spelling, so there it stays a note.

@@ -31,6 +31,7 @@ export const DOC = {
   antigravityRules: "https://antigravity.google/docs/rules-workflows",
   windsurf: "https://docs.devin.ai/desktop/cascade/memories",
   cline: "https://docs.cline.bot/customization/cline-rules",
+  kiroSteering: "https://kiro.dev/docs/steering/",
 } as const;
 
 /** A canary run against a real tool: which behaviours it confirmed or contradicted. */

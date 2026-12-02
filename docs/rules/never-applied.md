@@ -6,13 +6,15 @@
 
 ## What it catches
 
-Cursor rule has no alwaysApply, globs or description.
+A Cursor rule or Kiro steering file has nothing that makes it load.
 
 A Cursor `.mdc` rule with frontmatter that sets none of `alwaysApply: true`, `globs` or `description`. Cursor then includes the rule only when someone @-mentions it in chat.
 
+Also a Kiro steering file (`.kiro/steering/*.md`) with `inclusion: fileMatch` and no `fileMatchPattern`. Kiro loads a fileMatch file only for files matching the pattern ([Kiro steering docs](https://kiro.dev/docs/steering/)), so without one it never loads by itself.
+
 ## Why it matters
 
-Cursor then applies the rule only when you @-mention it, which is rarely what the author meant.
+A Cursor rule with no alwaysApply, globs or description applies only when you @-mention it. A Kiro steering file with inclusion: fileMatch and no fileMatchPattern has no file to match. Either is rarely what the author meant.
 
 ## Bad example
 
@@ -34,6 +36,16 @@ This is the template Cursor creates for a new rule, saved without filling it in.
 description: Database access conventions
 globs: src/db/**/*.ts
 alwaysApply: false
+---
+
+Use the repository pattern for all database access.
+```
+
+For Kiro:
+```markdown
+---
+inclusion: fileMatch
+fileMatchPattern: "src/db/**/*.ts"
 ---
 
 Use the repository pattern for all database access.
