@@ -325,7 +325,7 @@ Start a new Codex session in your project. The plugin brings the MCP server and 
 gemini extensions install https://github.com/Katta041/asitis-agent-tools
 ```
 
-Restart Gemini CLI, then run `/asitis:md-lint`, `/asitis:md-loads`, `/asitis:md-budget` or `/asitis:md-fix`, or just ask. The extension runs the server bundled in this repository under Node's permission model, reading only your workspace, so nothing is downloaded at runtime. Update with `gemini extensions update asitis`; remove with `gemini extensions uninstall asitis`.
+Restart Gemini CLI, then run `/asitis:md-lint`, `/asitis:md-loads`, `/asitis:md-budget` or `/asitis:md-fix`, or just ask. The extension runs the server bundled in this repository under Node's permission model, reading only your workspace, so nothing is downloaded at runtime. The install asks `Do you want to continue? [y/N]` and doesn't read piped input, so add `--consent` in a script or CI. Update with `gemini extensions update asitis`; remove with `gemini extensions uninstall asitis`.
 
 ### VS Code (Copilot agent mode)
 

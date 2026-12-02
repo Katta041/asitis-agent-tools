@@ -154,6 +154,8 @@ docker build -t asitis-mcp .
 docker run -i --rm --network none --read-only -v "$PWD":/workspace:ro asitis-mcp
 ```
 
+With colima or a remote Docker host, the project has to be in a folder the Docker VM or host can see (colima shares your home folder by default). Otherwise `/workspace` is empty and the linter says "No steering files found".
+
 In a client config, `command` is `docker` and the rest goes in `args`:
 
 ```json
