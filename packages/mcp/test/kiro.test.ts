@@ -168,11 +168,11 @@ describe("file references", () => {
     const root = temp({ "CLAUDE.md": "# C\n\n#[[file:docs/gone.md]]\n", "docs/notes.md": "#[[file:docs/gone.md]]\n" });
     expect(short(await lint(root))).toEqual([]);
   });
-  test("a file of nothing but reference openers stays fast", async () => {
-    const root = temp({ [`${S}/big.md`]: `${"#[[file:".repeat(250_000)}\n` });
+  test("10 MB of reference openers, on one line and one per line, stays fast", async () => {
+    const root = temp({ [`${S}/big.md`]: `${"#[[file:".repeat(1_250_000)}\n`, [`${S}/lines.md`]: "#[[file:`\n".repeat(1_000_000) });
     const t0 = performance.now();
     expect((await lint(root)).filter((f) => f.ruleId === "broken-import")).toEqual([]);
-    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(performance.now() - t0).toBeLessThan(20_000);
   });
 });
 
