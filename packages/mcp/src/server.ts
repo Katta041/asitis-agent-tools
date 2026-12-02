@@ -21,7 +21,7 @@ import { scanComments, scanInvisible, scanRefComments } from "./scan.js";
 import { alignUtf8End, alignUtf8Start, type Profile } from "./text.js";
 import { approxTokens, fmtTokens } from "./tokens.js";
 import { VERSION } from "./version.js";
-import { loadContext, plan, PLAN_TOOLS, type ToolId } from "./load/index.js";
+import { defaultPlanTools, loadContext, plan, type ToolId } from "./load/index.js";
 import { resolveCwd, viewPlans } from "./load/view.js";
 
 export const FOOTER = "Edit these files without rewriting them: https://asitis.app/?ref=mcp";
@@ -459,7 +459,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
         "What each agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot) loads when a session starts in a folder, in order: files at launch with @imports, files that load later (subfolder instruction files on first read, rules on matching files, nested skills), what gets cut (Codex 32 KiB chain, Claude Code 40,000-character on-demand cut, MEMORY.md 200 lines), what is never read and why, and token totals. Each step says whether it rests on vendor docs, a canary run or an assumption. Local estimates, read-only.",
       inputSchema: {
         cwd: z.string().max(CAPS.maxPathChars).optional().describe("Folder the session starts in, relative to the allowed folder (default: the allowed folder itself)"),
-        tool: z.enum(PLAN_TOOLS as [ToolId, ...ToolId[]]).optional().describe("One tool; omit for all five"),
+        tool: z.enum(["claude-code", "codex", "gemini-cli", "cursor", "copilot", "kiro"] satisfies ToolId[]).optional().describe("One tool; omit for all five, plus kiro when the project has .kiro/steering"),
         offset: z.number().int().min(0).optional().describe("Skip this many steps per tool (paging; 60 are listed per call)"),
       },
       annotations: { title: "What the agent loads", ...READ_ONLY },
@@ -468,7 +468,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       const start = await resolveCwd(sandbox, cwd);
       const ctx = await loadContext(sandbox, deadline);
       const plans = [];
-      for (const t of tool ? [tool] : PLAN_TOOLS) plans.push(await plan(ctx, start, t));
+      for (const t of tool ? [tool] : defaultPlanTools(ctx)) plans.push(await plan(ctx, start, t));
       const v = viewPlans(plans, { forModel: true, ...(offset ? { offset } : {}), walkNote: ctx.walk.truncated ? walkCutNote(ctx.walk) : "" });
       const lines = v.text.split("\n");
       return { content: [{ type: "text", text: [lines[0]!, UNTRUSTED_NOTE, ...lines.slice(1)].join("\n") }], structuredContent: { ...v.json, truncated: ctx.walk.truncated } };

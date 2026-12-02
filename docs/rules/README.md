@@ -18,9 +18,9 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [frontmatter-too-large](frontmatter-too-large.md) | error | Frontmatter is too large to parse safely |
 | [frontmatter-value-cut](frontmatter-value-cut.md) | warning | An unquoted value is cut short at " #" |
 | [missing-frontmatter](missing-frontmatter.md) | error | A file that needs frontmatter has none |
-| [missing-name](missing-name.md) | error | Required name field is missing |
-| [missing-description](missing-description.md) | error | Required description field is missing |
-| [field-type](field-type.md) | error | A frontmatter field has the wrong type |
+| [missing-name](missing-name.md) | error, varies | Required name field is missing |
+| [missing-description](missing-description.md) | error, varies | Required description field is missing |
+| [field-type](field-type.md) | error | A frontmatter field has the wrong type or a value the tool does not know |
 | [name-too-long](name-too-long.md) | error | Skill name is longer than 64 characters |
 | [name-format](name-format.md) | error, varies | Skill name is not lowercase letters, digits and single hyphens |
 | [name-dir-mismatch](name-dir-mismatch.md) | warning | Skill name does not match its folder name |
@@ -30,16 +30,16 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [compatibility-too-long](compatibility-too-long.md) | warning, varies | compatibility is longer than 500 characters |
 | [unknown-key](unknown-key.md) | note | A frontmatter key the reading tool ignores |
 | [memory-type](memory-type.md) | warning | Memory file type is not user, feedback, project or reference |
-| [never-applied](never-applied.md) | warning | Cursor rule has no alwaysApply, globs or description |
+| [never-applied](never-applied.md) | warning | A Cursor rule or Kiro steering file has nothing that makes it load |
 | [missing-applyTo](missing-applyTo.md) | warning | Copilot instructions file has neither applyTo nor description |
 | [encoding](encoding.md) | warning | File is not UTF-8 |
 | [invalid-utf8](invalid-utf8.md) | warning | File contains invalid UTF-8 bytes |
 | [nul-bytes](nul-bytes.md) | warning | File contains NUL bytes |
 | [mixed-eol](mixed-eol.md) | note | File mixes CRLF, LF or CR line endings |
 | [broken-link](broken-link.md) | warning, varies | Relative link or anchor points to nothing |
-| [broken-import](broken-import.md) | warning | @import names a file that does not exist |
+| [broken-import](broken-import.md) | warning | An @import or a Kiro #[[file:]] reference names a file that does not exist |
 | [link-outside-root](link-outside-root.md) | note | Link points outside the project and was not checked |
-| [import-outside-root](import-outside-root.md) | warning | @import reaches outside the project |
+| [import-outside-root](import-outside-root.md) | warning | An @import or a Kiro file reference reaches outside the project |
 | [stale-path](stale-path.md) | warning | A path in backticks names a file or folder that is not in the repository |
 | [dead-command](dead-command.md) | warning | npm, pnpm, yarn, bun or make command runs a script or target that is not defined |
 | [orphan-memory](orphan-memory.md) | warning | Memory topic file is not linked from MEMORY.md |
@@ -113,7 +113,7 @@ Two instructions, in one file or across files, disagree.
 | [agents-md-unread-variant](agents-md-unread-variant.md) | note | AGENTS.override.md, AGENTS.local.md or .agents/*.md is read by some agents only, or by none |
 | [cross-file-contradiction](cross-file-contradiction.md) | warning | Two files loaded for the same agent, or mirrored for different agents, contradict |
 | [instruction-drift](instruction-drift.md) | note | Mirrored instruction files share most rules but not all |
-| [path-rule-matches-nothing](path-rule-matches-nothing.md) | warning | A rule's paths, globs or applyTo match no file in the project |
+| [path-rule-matches-nothing](path-rule-matches-nothing.md) | warning, varies | A rule's paths, globs, applyTo or fileMatchPattern match no file in the project |
 | [nested-duplicate](nested-duplicate.md) | note | A subfolder instruction file repeats rules from the file above it |
 | [nested-contradiction](nested-contradiction.md) | note | A subfolder instruction file says the opposite of the file above it |
 

@@ -2,13 +2,17 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | error | one file | no | yes |
+| format | error, varies (see below) | one file | no | yes |
+
+Severity: error; a warning for a Kiro steering file with inclusion: auto.
 
 ## What it catches
 
 Required name field is missing.
 
 A `SKILL.md` or a Claude Code subagent whose frontmatter has no `name`, or an empty one. SKILL.md files under tests, fixtures or testdata folders are test material and are not checked.
+
+Also a Kiro steering file with `inclusion: auto` and no `name`. The [Kiro steering docs](https://kiro.dev/docs/steering/) list `name` and `description` as required for auto files. This is a warning.
 
 ## Why it matters
 

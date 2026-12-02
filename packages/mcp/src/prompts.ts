@@ -116,7 +116,7 @@ export const LOADS_STEPS = `Report the result to the user in this order, and kee
 3. What loads later and when, in one or two lines, if it matters for the folder the user asked about.
 4. Steps marked (assumed): say these are not confirmed yet.`;
 
-const PLAN_TOOL_IDS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot"];
+const PLAN_TOOL_IDS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "kiro"];
 
 function loadsPrompt(path: string | undefined, tool: string | undefined): string {
   let p = path?.trim();
@@ -188,7 +188,7 @@ export function registerPrompts(server: McpServer, hasTool: (name: string) => bo
         description: "Which steering files each agent tool loads, in order, and which it skips",
         argsSchema: {
           path: pathArg.describe("The folder the session starts in; leave empty for the project root"),
-          tool: z.string().max(100).optional().describe("One agent tool: claude-code, codex, gemini-cli, cursor or copilot"),
+          tool: z.string().max(100).optional().describe("One agent tool: claude-code, codex, gemini-cli, cursor, copilot or kiro"),
         },
       },
       ({ path, tool }) => user(loadsPrompt(path, tool)),

@@ -9,7 +9,7 @@ import { CAPS, VENDOR } from "./limits.js";
 import { analyse } from "./doc.js";
 import type { Sandbox } from "./paths.js";
 import { approxTokens } from "./tokens.js";
-import { BUDGET_TOOLS, loadContext, plan, type LoadContext, type LoadPlan } from "./load/index.js";
+import { BUDGET_TOOLS, loadContext, plan, usesKiro, type LoadContext, type LoadPlan } from "./load/index.js";
 import { bodyTokens, expandImports as expand, missingImportWarnings as missing, type ImportHit } from "./load/files.js";
 
 export { stripBlockComments } from "./load/files.js";
@@ -79,7 +79,8 @@ export function budgetOf(p: LoadPlan): ToolBudget | null {
 
 export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget> {
   const tools: ToolBudget[] = [];
-  for (const t of BUDGET_TOOLS) {
+  // Kiro is counted only for a project with .kiro/steering, so other projects keep the budget they had.
+  for (const t of usesKiro(ctx) ? [...BUDGET_TOOLS, "kiro" as const] : BUDGET_TOOLS) {
     const b = budgetOf(await plan(ctx, "", t));
     if (b) tools.push(b);
   }

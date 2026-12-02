@@ -1,6 +1,8 @@
 ## Catches
 A frontmatter field whose value has the wrong shape for the tool that reads it: a boolean written as a quoted string, a list given as a number, `tools` given as a map, `paths` given as a map. The message names the field and the type it needs.
 
+Also a Kiro steering file whose `inclusion` is not one of `always`, `fileMatch`, `manual` or `auto`, the four modes in the [Kiro steering docs](https://kiro.dev/docs/steering/). `inclusion: filematch` is the usual case: the value is case-sensitive in the docs, and the message says how to write it. `fileMatchPattern` must be a glob string or a list of globs.
+
 ## Bad
 ```markdown
 ---

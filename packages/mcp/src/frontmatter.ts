@@ -51,6 +51,8 @@ function unreadable(kind: Kind | undefined): string {
       return "VS Code may not read these fields, so fix the YAML";
     case "windsurf-rule":
       return "Windsurf may not read these fields, so fix the YAML";
+    case "kiro-steering":
+      return "Kiro may not read this file's inclusion mode, so fix the YAML";
     case "memory-topic":
       return "Claude Code may not read this memory's name, description or type, so fix the YAML";
     default:

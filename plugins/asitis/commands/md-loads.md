@@ -5,7 +5,7 @@ allowed-tools: mcp__plugin_asitis_asitis__load_plan
 ---
 Call the `load_plan` tool from the `asitis` MCP server.
 
-- If `$ARGUMENTS` names a folder, pass it as `cwd`. If it also names one of claude-code, codex, gemini-cli, cursor or copilot, pass that as `tool`.
+- If `$ARGUMENTS` names a folder, pass it as `cwd`. If it also names one of claude-code, codex, gemini-cli, cursor, copilot or kiro, pass that as `tool`.
 - With no arguments, call it with no arguments (the project root, all five tools).
 - If the result says to call again with an offset, do that only when the user asks for the rest.
 

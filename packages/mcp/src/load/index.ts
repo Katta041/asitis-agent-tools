@@ -8,9 +8,10 @@ import { planCodex } from "./codex.js";
 import { planCopilot } from "./copilot.js";
 import { planCursor } from "./cursor.js";
 import { planGemini } from "./gemini.js";
+import { planKiro } from "./kiro.js";
 import { approxTokens } from "../tokens.js";
 import { DOC } from "./sources.js";
-import type { LoadPlan, LoadStep, ToolId } from "./types.js";
+import { PLAN_TOOLS, type LoadPlan, type LoadStep, type ToolId } from "./types.js";
 
 export { loadContext, type LoadContext } from "./context.js";
 export { PLAN_TOOLS, totals, type LoadPlan, type LoadStep, type SkippedFile, type ToolId } from "./types.js";
@@ -49,10 +50,24 @@ async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<Loa
       return planCursor(ctx, cwd);
     case "copilot":
       return planCopilot(ctx, cwd);
+    case "kiro":
+      return planKiro(ctx, cwd);
     case "windsurf":
     case "cline":
       return planSimple(ctx, tool, cwd);
   }
+}
+
+/** True when the project has Kiro steering files of its own. */
+export const usesKiro = (ctx: LoadContext): boolean => ctx.docs.some((d) => d.kind.kind === "kiro-steering" && d.file.root === ctx.sandbox.primary);
+
+/**
+ * The tools shown when none is named: the five in PLAN_TOOLS, and Kiro when the project has
+ * .kiro/steering files. Kiro also reads AGENTS.md, but a project that never set Kiro up does not
+ * need a sixth section about it.
+ */
+export function defaultPlanTools(ctx: LoadContext): ToolId[] {
+  return usesKiro(ctx) ? [...PLAN_TOOLS, "kiro"] : [...PLAN_TOOLS];
 }
 
 export const BUDGET_TOOLS: readonly ToolId[] = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "windsurf", "cline"];

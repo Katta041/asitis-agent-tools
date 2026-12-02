@@ -12,6 +12,7 @@ export type Kind =
   | "cursor-legacy"
   | "windsurf-rule"
   | "cline-rule"
+  | "kiro-steering"
   | "copilot-instructions"
   | "copilot-scoped"
   | "prompt-file"
@@ -64,6 +65,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   "cursor-legacy": "legacy .cursorrules",
   "windsurf-rule": "Windsurf rule",
   "cline-rule": "Cline rule",
+  "kiro-steering": "Kiro steering file",
   "copilot-instructions": "Copilot instructions",
   "copilot-scoped": "Copilot scoped instructions",
   "prompt-file": "Copilot prompt file",
@@ -89,6 +91,7 @@ export const TOOL_NAME: Record<string, string> = {
   copilot: "Copilot",
   windsurf: "Windsurf",
   cline: "Cline",
+  kiro: "Kiro",
 };
 
 export interface Classified {
@@ -149,6 +152,13 @@ export function classify(rel: string, memory = false): Classified {
   if (lower.endsWith(".md") && has([".claude", "commands"])) return { kind: "claude-command", tools: ["claude-code"], load: "on-invocation" };
   if (lower.endsWith(".md") && has([".claude", "rules"])) return { kind: "claude-rule", tools: ["claude-code"], load: "every-session" };
   if (lower.endsWith(".mdc") && has([".cursor", "rules"])) return { kind: "cursor-rule", tools: ["cursor"], load: "on-invocation" };
+  // Kiro steering docs: workspace steering is .kiro/steering/ in the project root. A .kiro folder
+  // further down belongs to whichever workspace is opened there.
+  if (lower.endsWith(".md") && has([".kiro", "steering"])) {
+    return dirs[0] === ".kiro" && dirs[1] === "steering"
+      ? { kind: "kiro-steering", tools: ["kiro"], load: "every-session" }
+      : { kind: "kiro-steering", tools: ["kiro"], load: "on-demand", note: "In a subfolder: applies when Kiro opens that folder as the workspace" };
+  }
   // Only the project's own root files load every session; copies in subfolders (templates, examples,
   // nested packages) apply when the editor works in that folder, if at all.
   const nestedNote = "In a subfolder: applies when the editor works there, not every session";
@@ -198,6 +208,13 @@ export function refineLoad(c: Classified, data: Data, rel = ""): Classified {
   if (c.kind === "cline-rule" && c.load === "every-session" && data && data["paths"] !== undefined) {
     if (Array.isArray(data["paths"]) && data["paths"].length === 0) return { ...c, load: "other", note: "paths is empty, so Cline never applies this rule" };
     if (nonEmpty(data["paths"])) return { ...c, load: "on-match", note: "Applies when Cline works with files matching paths" };
+  }
+  // Kiro steering docs: inclusion is always (the default), fileMatch, manual or auto.
+  if (c.kind === "kiro-steering" && data && c.load === "every-session") {
+    const mode = data["inclusion"];
+    if (mode === "fileMatch") return { ...c, load: "on-match", note: "inclusion: fileMatch, loads when Kiro works with files matching fileMatchPattern" };
+    if (mode === "manual") return { ...c, load: "on-invocation", note: "inclusion: manual, loads when you type #name or pick it from the / menu" };
+    if (mode === "auto") return { ...c, load: "on-invocation", note: "inclusion: auto, loads when the request matches its description" };
   }
   if (c.kind === "windsurf-rule" && data && c.load === "every-session") {
     const t = String(data["trigger"] ?? "");
