@@ -33,17 +33,22 @@
 //   per-developer files (custom.ini, *.local.*), run-output folders even when .gitignore was read,
 //   lines that say a path may be absent, "例如" lead-ins, sections whose files come from another repo
 //   or from node_modules, and *.instructions.md outside .github/ (a collection, not loaded here).
+// - From hand-checking findings on 16 small personal repos (1 of 6 stale-path findings was real):
+//   .gitignore is read in default runs too, "e.g." and "If `a/b.ts` exists" now match (a trailing \b
+//   and the dots in a file name broke both), text between generator markers (<!-- X START --> and
+//   <!-- X END -->) is skipped, and so is a folder whose parent exists but holds three entries or
+//   fewer (a tool's data folder; git keeps no empty folders).
 // Skills, commands and agents are checked only inside the project's own tool folders (.claude/,
 // .github/, .agents/, ...): a skill published for other repos talks about their paths.
 // Only node:path and the sandbox are used: nothing is written, run or fetched.
 //
-// What each rule reads. stale-path is on by default and reads no file contents: it only asks whether
-// paths exist and lists folders. With include "config" it also reads .gitignore files, so a path the
-// build writes is not reported; without them it skips paths under results/, output/, tmp/, logs/
-// and similar folders, which usually hold ignored run output (scripts/pr-status/results/ in
-// next.js). dead-command needs package.json and Makefile contents, so it runs only with include
+// What each rule reads. stale-path is on by default. It asks whether paths exist, lists folders and
+// reads files named exactly .gitignore (patterns only), so a path the build writes or a local file
+// is not reported. It also skips paths under results/, output/, tmp/, logs/ and similar folders,
+// which usually hold run output that a nested or global ignore covers (scripts/pr-status/results/
+// in next.js). dead-command needs package.json and Makefile contents, so it runs only with include
 // "config", like the other checks that read files other than markdown. The project-files policy
-// refuses every read without that grant as well.
+// refuses those reads without that grant.
 
 import path from "node:path";
 import type { Doc } from "./doc.js";
@@ -75,16 +80,56 @@ export function refsInScope(doc: Doc): boolean {
   return OWN_INVOKED_KINDS.has(k) && OWN_DIR.test(rel);
 }
 
-/** A line that describes a path rather than pointing at an existing one: an example, a file to create, one that was moved. */
-const CONTEXT_SKIP = /\b(?:e\.g\.|eg\.|i\.e\.|for example|for instance|such as|example|examples|sample|placeholder|template|create[sd]?|creating|generates?|generated|generating|new|will be|would be|output|outputs|writes?|written|produces?|rename[sd]?|renaming|moved?|removed?|deleted?|deprecated|legacy|formerly|previously|no longer|used to|old|instead of|replaced|migrat\w*|do not|don't|never|avoid|not|if exists|if present|installed)\b/i;
+/**
+ * A line that describes a path rather than pointing at an existing one: an example, a file to create,
+ * one that was moved. It ends in (?!\w), not \b, so "e.g.," and "i.e. " match: \b after a dot needs a
+ * word character next.
+ */
+const CONTEXT_SKIP = /\b(?:e\.g\.|eg\.|i\.e\.|for example|for instance|such as|example|examples|sample|placeholder|template|create[sd]?|creating|generates?|generated|generating|new|will be|would be|output|outputs|writes?|written|produces?|rename[sd]?|renaming|moved?|removed?|deleted?|deprecated|legacy|formerly|previously|no longer|used to|old|instead of|replaced|migrat\w*|do not|don't|never|avoid|not|if exists|if present|installed)(?!\w)/i;
 /**
  * stale-path only: a line that says the path may be absent ("if it exists", "is gone", "missing"),
- * and Chinese example words (例如, 比如, 示例). dead-command keeps CONTEXT_SKIP alone.
+ * and Chinese example words (例如, 比如, 示例). dead-command keeps CONTEXT_SKIP alone. A dot inside a
+ * word ("If `e2e/auth.config.ts` exists") does not end the "if" clause; a dot before a space does.
  */
-const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b[^.;]{0,100}\bexists?\b|例如|比如|示例|例子|假设/i;
+const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b(?:[^.;]|\.(?=\S)){0,100}\b(?:exists?|is present)\b|例如|比如|示例|例子|假设/i;
 /** A section that holds examples or templates, not facts about this repo. */
 const EXAMPLE_HEADING = /\b(?:examples?|samples?|templates?|scaffold\w*|placeholders?|illustrat\w*|hypothetical|format|output)\b|示例|例子|范例|样例|模板|サンプル/i;
 const HEADING = /^ {0,3}#{1,6}\s+(.*)$/;
+/**
+ * A comment line that opens or closes a block another tool writes into the file and keeps up to date
+ * ("<!-- BACKLOG.MD GUIDELINES START -->", "<!-- BEGIN BEADS INTEGRATION -->", "<!-- OPENSPEC:END -->").
+ * Group 1 or 4 is the word, group 2 or 3 the name.
+ */
+const MARKER = /^\s{0,3}<!--\s{0,8}(?:(START|BEGIN|END)\b[\s:_-]{0,8}([^<>]{1,80}?)|([^<>]{1,80}?)[\s:_-]{0,8}\b(START|BEGIN|END))\s{0,8}-->\s*$/i;
+
+/**
+ * Lines inside generator marker pairs: a tool such as a task tracker or a spec kit pastes its own
+ * guide between them, and that guide names the folders the tool would use, not ones this repo has.
+ * Only a START or BEGIN with a later END of the same name counts. One pass over the lines.
+ */
+export function generatedLines(lines: { count: number; line(i: number): string }): Uint8Array | null {
+  let out: Uint8Array | null = null;
+  const open = new Map<string, number>();
+  for (let i = 0; i < lines.count; i++) {
+    const l = lines.line(i);
+    if (l.length > 200 || !l.includes("<!--")) continue;
+    const m = MARKER.exec(l);
+    if (!m) continue;
+    const word = (m[1] ?? m[4]!).toUpperCase();
+    const name = (m[2] ?? m[3]!).toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (!name) continue;
+    if (word !== "END") {
+      if (!open.has(name)) open.set(name, i);
+      continue;
+    }
+    const from = open.get(name);
+    if (from === undefined) continue;
+    open.delete(name);
+    out ??= new Uint8Array(lines.count);
+    out.fill(1, from, i + 1);
+  }
+  return out;
+}
 
 /** Inline code spans on one line, as [start, end) of their content. Linear in the line length. */
 export function codeSpans(s: string): Array<[number, number]> {
@@ -229,7 +274,7 @@ function existsSomewhere(idx: RepoIndex, t: string): boolean {
   });
 }
 
-/** The .gitignore files read so far, by folder, read through the project-files class. */
+/** The .gitignore files read so far, by folder, read through the project-files class (allowed without a grant). */
 class Ignores {
   readonly tree = new IgnoreTree();
   private readonly loaded = new Set<string>();
@@ -251,7 +296,7 @@ const ignoresBySandbox = new WeakMap<Sandbox, Ignores>();
 
 /**
  * A folder name that usually holds files a script or a run writes (scripts/pr-status/results/).
- * Without include "config" no .gitignore is read, so these paths are skipped instead.
+ * Skipped even when no .gitignore covers it: the ignore may be global or in a folder not walked.
  */
 const RUNTIME_SEGMENT = /^(?:results?|outputs?|tmp|temp|cache|logs?|generated|artifacts?|snapshots?|reports?|screenshots?|traces?|coverage|recordings?|downloads?|dumps?)$/i;
 /**
@@ -265,6 +310,9 @@ function rootRel(sandbox: Sandbox, base: string, t: string): string | null {
   const rel = path.relative(sandbox.primary.real, path.resolve(base, t)).split(path.sep).join("/");
   return rel.startsWith("..") || path.isAbsolute(rel) ? null : rel;
 }
+
+/** A parent folder with at most this many entries is a tool's data folder, whose empty subfolders git drops. */
+const SPARSE_ENTRIES = 3;
 
 /** Distinct paths, and commands, checked in one file: each costs a few filesystem lookups. */
 const MAX_CHECKED = 300;
@@ -307,26 +355,41 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       return false;
     }
   };
-  // .gitignore files are read only with include "config"; by default no file contents are read here.
-  let ignores: Ignores | null = null;
-  if (readsProjectFiles(grants)) {
-    ignores = ignoresBySandbox.get(sandbox) ?? null;
-    if (!ignores) {
-      ignores = new Ignores(sandbox, grants);
-      ignoresBySandbox.set(sandbox, ignores);
+  // Only paths in code spans are checked, so a file without a backtick has nothing to report.
+  if (!doc.lines.text.includes("`")) return;
+  /** Whether a folder has at most SPARSE_ENTRIES entries: a tool's data folder, not part of the source tree. */
+  const sparseFolder = async (rel: string, base: string): Promise<boolean> => {
+    try {
+      return (await sandbox.listDir(path.relative(sandbox.primary.real, path.resolve(base, rel)) || ".")).entries.length <= SPARSE_ENTRIES;
+    } catch {
+      return false;
     }
-    await ignores.load("");
+  };
+  // .gitignore files are read in every run, for their patterns only: a local file the steering file
+  // mentions (a gitignored e2e/auth.config.ts) is missing from every clone by design.
+  let ignores = ignoresBySandbox.get(sandbox);
+  if (!ignores) {
+    ignores = new Ignores(sandbox, grants);
+    ignoresBySandbox.set(sandbox, ignores);
   }
+  await ignores.load("");
   const start = doc.frontmatter.present ? doc.frontmatter.endLine + 1 : 0;
+  const generated = generatedLines(doc.lines);
   // Blocks: runs of non-blank lines outside fences and headings (a paragraph, a list, a table).
-  const blockOf = new Int32Array(doc.lines.count).fill(-1);
+  // Built on first use, like sectionOf below: it walks every line.
+  let blockOf: Int32Array | null = null;
   const blockStart: number[] = [];
-  for (let i = start, open = false; i < doc.lines.count; i++) {
-    const l = doc.lines.line(i);
-    if (doc.fence[i] || l.trim() === "" || HEADING.test(l)) { open = false; continue; }
-    if (!open) { blockStart.push(i); open = true; }
-    blockOf[i] = blockStart.length - 1;
-  }
+  const blocks = (): Int32Array => {
+    if (blockOf) return blockOf;
+    const of = new Int32Array(doc.lines.count).fill(-1);
+    for (let i = start, open = false; i < doc.lines.count; i++) {
+      const l = doc.lines.line(i);
+      if (doc.fence[i] || l.trim() === "" || HEADING.test(l)) { open = false; continue; }
+      if (!open) { blockStart.push(i); open = true; }
+      of[i] = blockStart.length - 1;
+    }
+    return (blockOf = of);
+  };
   const foreignCache = new Map<number, boolean>();
   /**
    * Whether a block is about another repository: it names one (`acme/sdk`, a github.com link, "the
@@ -337,7 +400,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     let v = foreignCache.get(block);
     if (v !== undefined) return v;
     v = false;
-    for (let i = blockStart[block]!; i < doc.lines.count && blockOf[i] === block && !v; i++) {
+    const of = blocks();
+    for (let i = blockStart[block]!; i < doc.lines.count && of[i] === block && !v; i++) {
       const line = doc.lines.line(i);
       if (line.length > 4000) continue;
       if (/github\.com\/|gitlab\.com\/|bitbucket\.org\//.test(line) || OTHER_REPO_WORDS.test(line)) { v = true; break; }
@@ -394,7 +458,7 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
   const reported = new Set<string>();
   const checked = new Set<string>();
   for (let i = start; i < doc.lines.count; i++) {
-    if (doc.fence[i]) continue;
+    if (doc.fence[i] || generated?.[i]) continue;
     const line = doc.lines.line(i);
     const h = HEADING.exec(line);
     if (h) {
@@ -410,7 +474,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     if (CONTEXT_SKIP.test(lead) || PATH_CONTEXT_SKIP.test(lead)) continue;
     const before = (a: number): string => {
       const own = line.slice(Math.max(0, a - 400), Math.max(0, a - 1));
-      return i > 0 && blockOf[i - 1] === blockOf[i] ? `${doc.lines.line(i - 1).slice(-300)} ${own}` : own;
+      const of = blocks();
+      return i > 0 && of[i - 1] === of[i] ? `${doc.lines.line(i - 1).slice(-300)} ${own}` : own;
     };
     for (const [a, b] of codeSpans(line)) {
       const t = pathCandidate(line.slice(a, b));
@@ -429,11 +494,9 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (!base) continue;
       const rel = rootRel(sandbox, base, t);
       if (rel === null || submodules.some((m) => rel === m || rel.startsWith(m + "/"))) continue;
-      if (ignores) {
-        const relParts = rel.split("/");
-        for (let d = 0; d < relParts.length; d++) await ignores.load(relParts.slice(0, d).join("/"));
-        if (ignores.tree.ignored(rel.replace(/\/$/, ""), t.endsWith("/"))) continue;
-      }
+      const relParts = rel.split("/");
+      for (let d = 0; d < relParts.length; d++) await ignores.load(relParts.slice(0, d).join("/"));
+      if (ignores.tree.ignored(rel.replace(/\/$/, ""), t.endsWith("/"))) continue;
       // Run output and per-developer files are missing from a clone by design, .gitignore or not
       // (the rule may not read it, and nested ignores are easy to miss). A folder path counts its last part.
       const folders = t.endsWith("/") ? segs : segs.slice(0, -1);
@@ -441,12 +504,18 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (LOCAL_NAME.test(segs[segs.length - 1]!.replace(FILE_EXT, ""))) continue;
       const idx = await repoIndex(sandbox);
       if (!idx.complete || existsSomewhere(idx, t)) continue;
-      if (blockOf[i]! >= 0 && (await foreign(blockOf[i]!))) continue;
+      const block = blocks()[i]!;
+      if (block >= 0 && (await foreign(block))) continue;
       // "src/handlers/" when src/handlers.py exists: the folder became a module, the reader still finds it.
       if (await siblingWithStem(rel)) continue;
       // The deepest part that exists, for the message.
       let have = lead + 1;
       while (have < segs.length && (await look(segs.slice(0, have + 1).join("/"), base)) === "exact") have++;
+      // A folder whose parent exists and holds almost nothing ("board/drafts/" next to "board/tasks/"
+      // and "board/config.yml"): git does not keep empty folders, so a tool's folder with nothing in
+      // it yet is missing from every clone. Under a busy parent ("src/shell/" in a src/ of 80
+      // folders) a missing folder is usually one that moved, so it is still reported.
+      if (t.endsWith("/") && have === segs.length - 1 && (await sparseFolder(segs.slice(0, have).join("/"), base))) continue;
       reported.add(t);
       out.add("warning", "stale-path", `${q(t, 200)} is not in the repository: ${q(segs.slice(0, have).join("/") + "/", 200)} exists but has no ${q(segs.slice(have).join("/"), 200)}. Update the path or remove it`, i + 1);
     }
@@ -684,7 +753,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
   }
 }
 
-/** Whether this call may read package.json, Makefile and .gitignore files (include "config" or "config-local"). */
+/** Whether this call may read package.json and Makefile files (include "config" or "config-local"). */
 function readsProjectFiles(grants: ReadonlySet<string>): boolean {
   return grants.has("config") || grants.has("config-local");
 }

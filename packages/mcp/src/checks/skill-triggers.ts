@@ -106,7 +106,7 @@ export function looksEnglish(text: string): boolean {
 
 const WHOLE_PLACEHOLDER = /^(?:todo|tbd|tbc|wip|fixme|x{3,}|n\/a|none|null|placeholder|description|desc|test|testing|example|sample|\.{2,}|-{1,}|_{1,}|\?{1,})[.!]?$/i;
 const PLACEHOLDER_PHRASE =
-  /\b(?:replace (?:this|me|with (?:a |the |your )?description)|describe (?:what|when) (?:this|your|the) skill|description (?:of|for) (?:this|your|the) skill and when|(?:your|a|add a|insert|enter) description here|lorem ipsum)\b|\[(?:description|todo|tbd)\b[^\]\n]{0,60}\]|<(?:description|todo)\b[^>\n]{0,60}>|\{\{\s{0,4}description\s{0,4}\}\}/i;
+  /\b(?:replace (?:this|me|with (?:a |the |your )?description)|describe (?:what|when) (?:this|your|the) skill|description (?:of|for) (?:this|your|the) skill and when|(?:your|a|add a|insert|enter) description here|lorem ipsum dolor)\b|^lorem ipsum\b|\[(?:description|todo|tbd)\b[^\]\n]{0,60}\]|<(?:description|todo)\b[^>\n]{0,60}>|\{\{\s{0,4}description\s{0,4}\}\}/i;
 
 export interface VagueResult {
   kind: "placeholder" | "generic";
@@ -120,7 +120,9 @@ export interface VagueResult {
 export function vagueDescription(text: string, maxWords: number = SKILL_TRIGGER_DEFAULTS.maxWords): VagueResult | null {
   const s = (text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text).trim();
   if (!s) return null; // missing-description reports an empty one
-  if (WHOLE_PLACEHOLDER.test(s) || PLACEHOLDER_PHRASE.test(s)) return { kind: "placeholder" };
+  // A placeholder phrase counts only as the description's own text: quoted, it is something the skill
+  // talks about, and "Lorem ipsum" in a list of anti-patterns to detect is a mention, not filler.
+  if (WHOLE_PLACEHOLDER.test(s) || PLACEHOLDER_PHRASE.test(stripQuotes(s).trim())) return { kind: "placeholder" };
   const raw = s.split(/\s+/);
   if (raw.length > maxWords) return null;
   let content = 0;

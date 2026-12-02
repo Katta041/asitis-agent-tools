@@ -13,7 +13,7 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [frontmatter-not-line-1](frontmatter-not-line-1.md) | error | Frontmatter does not start on line 1 |
 | [frontmatter-bom](frontmatter-bom.md) | warning | A byte order mark comes before the frontmatter |
 | [frontmatter-unclosed](frontmatter-unclosed.md) | error | Frontmatter opens with --- and never closes |
-| [frontmatter-yaml](frontmatter-yaml.md) | error | Frontmatter is not valid YAML |
+| [frontmatter-yaml](frontmatter-yaml.md) | error, varies | Frontmatter is not valid YAML |
 | [frontmatter-not-mapping](frontmatter-not-mapping.md) | error | Frontmatter is valid YAML but not a key: value mapping |
 | [frontmatter-too-large](frontmatter-too-large.md) | error | Frontmatter is too large to parse safely |
 | [frontmatter-value-cut](frontmatter-value-cut.md) | warning | An unquoted value is cut short at " #" |
