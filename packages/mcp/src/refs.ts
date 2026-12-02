@@ -317,16 +317,24 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     }
     await ignores.load("");
   }
+  // Only paths in code spans are checked, so a file without a backtick has nothing to report.
+  if (!doc.lines.text.includes("`")) return;
   const start = doc.frontmatter.present ? doc.frontmatter.endLine + 1 : 0;
   // Blocks: runs of non-blank lines outside fences and headings (a paragraph, a list, a table).
-  const blockOf = new Int32Array(doc.lines.count).fill(-1);
+  // Built on first use, like sectionOf below: it walks every line.
+  let blockOf: Int32Array | null = null;
   const blockStart: number[] = [];
-  for (let i = start, open = false; i < doc.lines.count; i++) {
-    const l = doc.lines.line(i);
-    if (doc.fence[i] || l.trim() === "" || HEADING.test(l)) { open = false; continue; }
-    if (!open) { blockStart.push(i); open = true; }
-    blockOf[i] = blockStart.length - 1;
-  }
+  const blocks = (): Int32Array => {
+    if (blockOf) return blockOf;
+    const of = new Int32Array(doc.lines.count).fill(-1);
+    for (let i = start, open = false; i < doc.lines.count; i++) {
+      const l = doc.lines.line(i);
+      if (doc.fence[i] || l.trim() === "" || HEADING.test(l)) { open = false; continue; }
+      if (!open) { blockStart.push(i); open = true; }
+      of[i] = blockStart.length - 1;
+    }
+    return (blockOf = of);
+  };
   const foreignCache = new Map<number, boolean>();
   /**
    * Whether a block is about another repository: it names one (`acme/sdk`, a github.com link, "the
@@ -337,7 +345,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     let v = foreignCache.get(block);
     if (v !== undefined) return v;
     v = false;
-    for (let i = blockStart[block]!; i < doc.lines.count && blockOf[i] === block && !v; i++) {
+    const of = blocks();
+    for (let i = blockStart[block]!; i < doc.lines.count && of[i] === block && !v; i++) {
       const line = doc.lines.line(i);
       if (line.length > 4000) continue;
       if (/github\.com\/|gitlab\.com\/|bitbucket\.org\//.test(line) || OTHER_REPO_WORDS.test(line)) { v = true; break; }
@@ -410,7 +419,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     if (CONTEXT_SKIP.test(lead) || PATH_CONTEXT_SKIP.test(lead)) continue;
     const before = (a: number): string => {
       const own = line.slice(Math.max(0, a - 400), Math.max(0, a - 1));
-      return i > 0 && blockOf[i - 1] === blockOf[i] ? `${doc.lines.line(i - 1).slice(-300)} ${own}` : own;
+      const of = blocks();
+      return i > 0 && of[i - 1] === of[i] ? `${doc.lines.line(i - 1).slice(-300)} ${own}` : own;
     };
     for (const [a, b] of codeSpans(line)) {
       const t = pathCandidate(line.slice(a, b));
@@ -441,7 +451,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (LOCAL_NAME.test(segs[segs.length - 1]!.replace(FILE_EXT, ""))) continue;
       const idx = await repoIndex(sandbox);
       if (!idx.complete || existsSomewhere(idx, t)) continue;
-      if (blockOf[i]! >= 0 && (await foreign(blockOf[i]!))) continue;
+      const block = blocks()[i]!;
+      if (block >= 0 && (await foreign(block))) continue;
       // "src/handlers/" when src/handlers.py exists: the folder became a module, the reader still finds it.
       if (await siblingWithStem(rel)) continue;
       // The deepest part that exists, for the message.
