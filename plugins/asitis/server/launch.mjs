@@ -2,7 +2,7 @@
 // AsItIs MCP server launcher for the Claude Code plugin.
 //
 // .mcp.json runs this file with plain `node` (no flags) and passes the exact Node
-// flags the server should run with. The launcher does three things, then starts
+// flags the server should run with. The launcher does four things, then starts
 // the server as a child process and gets out of the way:
 //
 // 1. Checks the Node version first. Node older than 22.13 rejects --permission
@@ -23,7 +23,13 @@
 //    folder is reached through a symlink, its real path is granted too: Node
 //    checks a read against the path as granted and does not follow the link, so
 //    a grant for the link alone let the server read nothing.
-// 4. Starts the bundled server (and only that file) under --permission, with
+// 4. Does the same for the plugin folder, and starts the server by its real
+//    path. On macOS a temp or config folder under /var is really under
+//    /private/var. Node resolves the main script's real path before running it
+//    and stats each link on the way (/var), which a grant for the plugin folder
+//    does not cover, so the server died before it started. Started by its real
+//    path, with the real plugin folder granted, Node never touches the link.
+// 5. Starts the bundled server (and only that file) under --permission, with
 //    stdin, stdout and stderr passed straight through, and exits with its code.
 //
 // It reads no files and makes no network calls. Dependency-free, and written
@@ -90,6 +96,26 @@ function inside(outer, inner) {
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
 
+/**
+ * After each --allow-fs-read folder that resolves somewhere else (it is, or sits
+ * under, a symlink), adds a grant for its real path, unless that is already
+ * granted. Nothing else is added: the real path holds the same files.
+ */
+export function withRealGrants(args, resolve = real) {
+  const PREFIX = "--allow-fs-read=";
+  const given = new Set(args.filter((a) => a.startsWith(PREFIX)).map((a) => path.resolve(a.slice(PREFIX.length))));
+  const out = [];
+  for (const a of args) {
+    out.push(a);
+    if (!a.startsWith(PREFIX)) continue;
+    const r = path.resolve(resolve(a.slice(PREFIX.length)));
+    if (given.has(r)) continue;
+    given.add(r);
+    out.push(PREFIX + r);
+  }
+  return out;
+}
+
 /** Removes --allow-fs-read folders already covered by another allowed folder (and exact repeats). */
 export function dedupeReadGrants(args) {
   const PREFIX = "--allow-fs-read=";
@@ -126,11 +152,12 @@ function main() {
   if (args[0] !== "--permission") fail("the launcher must be started with --permission as its first option (see the plugin's .mcp.json).", 2);
   const script = args.findIndex((a) => !a.startsWith("-"));
   if (script < 0 || real(args[script]) !== real(SERVER)) fail(`the launcher only starts ${SERVER}.`, 2);
-  const wild = args.slice(0, script).find((a) => a.startsWith("--allow-fs-read=") && a.includes("*"));
+  const flags = withRealGrants(args.slice(0, script));
+  const wild = flags.find((a) => a.startsWith("--allow-fs-read=") && a.includes("*"));
   // Node reads a "*" in a grant as a wildcard (a trailing /* grants every folder that starts with the prefix).
   if (wild) fail(`refusing ${wild}: a "*" in a read grant is a wildcard to Node and would allow more than the project folder. Start Claude Code from a folder whose path has no "*".`, 2);
-  const nodeFlags = dedupeReadGrants(args.slice(0, script));
-  const child = spawn(process.execPath, [...nodeFlags, ...args.slice(script)], { stdio: "inherit", windowsHide: true });
+  const nodeFlags = dedupeReadGrants(flags);
+  const child = spawn(process.execPath, [...nodeFlags, real(SERVER), ...args.slice(script + 1)], { stdio: "inherit", windowsHide: true });
   const forward = (sig) => () => {
     try {
       child.kill(sig);
