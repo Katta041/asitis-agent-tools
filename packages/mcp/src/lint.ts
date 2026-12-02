@@ -724,13 +724,16 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
   let blocks = 0;
   // Headings above the current line, the bold label line ("**Apple fields:**") under the last
   // one, and a plain label line ("Summary shown first:") that names only the list right after it.
-  let heads: SectionStep[] = [];
+  const heads: SectionStep[] = [];
   let boldLabel: SectionStep | null = null;
   let colonLabel: SectionStep | null = null;
-  let curPath: SectionPath = [];
+  // The path is built when a rule needs it, not at every heading: a file can have millions of
+  // headings and no rules. Every change to heads or a label calls setPath, so it is never stale.
+  let curPath: SectionPath | null = [];
   const setPath = (): void => {
-    curPath = [...heads, ...(boldLabel ? [boldLabel] : []), ...(colonLabel ? [colonLabel] : [])];
+    curPath = null;
   };
+  const pathNow = (): SectionPath => (curPath ??= [...heads, ...(boldLabel ? [boldLabel] : []), ...(colonLabel ? [colonLabel] : [])]);
   // Steering files repeat lines; a hostile one repeats a pair 100,000 times. Each distinct text
   // is analysed once (bounded cache).
   type Facts = { norm: string; rule: boolean; pos: ReturnType<typeof polarity> };
@@ -742,6 +745,20 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       if (analysed.size < 50_000) analysed.set(text, a);
     }
     return a;
+  };
+
+  // Headings repeat too ("## Examples" in every section), so each distinct heading line is read once.
+  type HeadingFacts = { level: number; title: string; neg: boolean };
+  const headings = new Map<string, HeadingFacts>();
+  const heading = (trimmed: string): HeadingFacts => {
+    let h = headings.get(trimmed);
+    if (!h) {
+      let level = 0;
+      while (trimmed.charCodeAt(level) === 35) level++;
+      h = { level, title: sectionTitle(trimmed.replace(/^#{1,6}/, "").replace(/#+\s*$/, "")), neg: NEGATIVE_CONTEXT.test(trimmed) };
+      if (headings.size < 50_000) headings.set(trimmed, h);
+    }
+    return h;
   };
 
   const flush = (): void => {
@@ -769,7 +786,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
     }
     if (b.lineAt.length === 1 && BOLD_LABEL.test(b.text)) return;
     // A paragraph with a bold lead-in ("**Round 1** - ask five questions") is its own sub-section.
-    const base = b.listItem ? b.path : curPath;
+    const base = b.listItem ? b.path : pathNow();
     const leadIn = b.listItem ? null : BOLD_LEAD.exec(b.text);
     const path: SectionPath = leadIn ? [...base, { level: 8, title: sectionTitle(leadIn[1]!), line: b.firstLine }] : base;
     // Sentences come in order, so one forward pointer maps offsets to lines.
@@ -822,13 +839,15 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
     if (HEADING.test(raw)) {
       flush();
       section = i;
-      const level = /^ {0,3}(#{1,6})/.exec(raw)![1]!.length;
-      while (heads.length && heads[heads.length - 1]!.level >= level) heads.pop();
-      heads = [...heads, { level, title: sectionTitle(trimmed.replace(/^#{1,6}/, "").replace(/#+\s*$/, "")), line: i }];
+      // HEADING matched, so trimmed starts with the 1 to 6 hashes of the heading.
+      const h = heading(trimmed);
+      while (heads.length && heads[heads.length - 1]!.level >= h.level) heads.pop();
+      // In place is safe: pathNow copies heads.
+      heads.push({ level: h.level, title: h.title, line: i });
       boldLabel = null;
       colonLabel = null;
       setPath();
-      negSection = NEGATIVE_CONTEXT.test(trimmed);
+      negSection = h.neg;
       parent = "";
       lead = false;
       continue;
@@ -839,7 +858,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       flush();
       if (!marker) parent = "";
       const text = trimmed.replace(/\s+/g, " ");
-      block = { text, lineAt: [0], firstLine: i, listItem: !!marker, nested: !!marker && /^\s+/.test(raw), ordered: !!marker && /^\s*\d/.test(raw), section, path: curPath };
+      block = { text, lineAt: [0], firstLine: i, listItem: !!marker, nested: !!marker && /^\s+/.test(raw), ordered: !!marker && /^\s*\d/.test(raw), section, path: pathNow() };
       continue;
     }
     // A wrapped continuation line of the current list item or paragraph.
@@ -847,7 +866,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
     if (b.text.length + 1 + trimmed.length > MAX_BLOCK_CHARS) {
       // A very long paragraph is compared in pieces, which keeps the work per block bounded.
       flush();
-      block = { text: trimmed.replace(/\s+/g, " "), lineAt: [0], firstLine: i, listItem: false, nested: false, ordered: false, section, path: curPath };
+      block = { text: trimmed.replace(/\s+/g, " "), lineAt: [0], firstLine: i, listItem: false, nested: false, ordered: false, section, path: pathNow() };
       continue;
     }
     b.lineAt.push(b.text.length + 1);
