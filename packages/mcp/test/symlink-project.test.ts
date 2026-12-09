@@ -5,7 +5,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -151,6 +151,58 @@ describe("plugin launcher with CLAUDE_PROJECT_DIR as a symlink", () => {
         expect(r.isError, p).toBe(true);
         expect(r.text).not.toMatch(/Not this project/);
       }
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+});
+
+describe("plugin launcher with CLAUDE_PLUGIN_ROOT reached through a symlink", () => {
+  // On macOS a fresh CLAUDE_CONFIG_DIR sits under /var, a link to /private/var. Node stats every
+  // link on the way to the main script's real path, so before this fix the server died with
+  // ERR_ACCESS_DENIED for /var and Claude Code showed CONNECTION_CLOSED.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let L: any;
+  let pluginReal: string;
+  let pluginVia: string;
+  let pluginLinked = false;
+  beforeAll(async () => {
+    L = await import(pathToFileURL(LAUNCHER).href);
+    // Like /var -> /private/var: a parent of the plugin folder is the link.
+    const base = path.join(realpathSync(t.dir), "private-var");
+    pluginReal = path.join(base, "plugins", "asitis");
+    mkdirSync(path.join(pluginReal, "server"), { recursive: true });
+    for (const f of ["launch.mjs", "asitis-mcp.mjs", "THIRD_PARTY_NOTICES.md", "VERSION"]) copyFileSync(path.join(PLUGIN, "server", f), path.join(pluginReal, "server", f));
+    pluginLinked = link(base, path.join(realpathSync(t.dir), "var"));
+    pluginVia = path.join(realpathSync(t.dir), "var", "plugins", "asitis");
+  });
+
+  test("adds the real path after a read grant that goes through a link, once", () => {
+    const resolve = (p: string) => (p === "/var/x/plugin" ? "/private/var/x/plugin" : p);
+    const realPlugin = path.resolve("/private/var/x/plugin"); // gets a drive letter on Windows
+    expect(L.withRealGrants(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/proj"], resolve)).toEqual(["--permission", "--allow-fs-read=/var/x/plugin", `--allow-fs-read=${realPlugin}`, "--allow-fs-read=/proj"]);
+    expect(L.withRealGrants(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/private/var/x/plugin"], resolve)).toEqual(["--permission", "--allow-fs-read=/var/x/plugin", "--allow-fs-read=/private/var/x/plugin"]);
+    expect(L.withRealGrants(["--permission", "--allow-fs-read=/proj"], resolve)).toEqual(["--permission", "--allow-fs-read=/proj"]);
+  });
+
+  test("the server starts from the linked plugin folder and reads the project", async () => {
+    if (!pluginLinked) return;
+    const args = MCP_JSON.args.map((a) => a.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginVia));
+    const transport = new StdioClientTransport({ command: process.execPath, args, stderr: "pipe", env: { ...(process.env as Record<string, string>), CLAUDE_PROJECT_DIR: real }, cwd: t.dir });
+    let err = "";
+    transport.stderr?.on("data", (d: Buffer) => (err += d.toString()));
+    const client = new Client({ name: "asitis-symlink-plugin-test", version: "0.0.0" });
+    try {
+      await client.connect(transport);
+    } catch (e) {
+      throw new Error(`server did not start: ${String(e)}\n${err}`);
+    }
+    try {
+      const found = await toResult(client, "find_steering_files", {});
+      expect(found.isError, found.text + err).toBe(false);
+      expect(found.text).toMatch(/CLAUDE\.md/);
+      const r = await toResult(client, "read_markdown", { path: path.join(outside, "CLAUDE.md") });
+      expect(r.isError).toBe(true);
     } finally {
       await client.close();
     }
