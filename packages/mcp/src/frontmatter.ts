@@ -8,7 +8,7 @@ export type FrontmatterProblem =
   | { rule: "frontmatter-bom"; line: number; message: string }
   | { rule: "frontmatter-not-line-1"; line: number; message: string }
   | { rule: "frontmatter-unclosed"; line: number; message: string }
-  | { rule: "frontmatter-yaml"; line: number; message: string }
+  | { rule: "frontmatter-yaml"; line: number; message: string; recovered?: boolean }
   | { rule: "frontmatter-not-mapping"; line: number; message: string }
   | { rule: "frontmatter-too-large"; line: number; message: string }
   | { rule: "frontmatter-value-cut"; line: number; message: string };
@@ -32,6 +32,26 @@ const isFence = (s: string): boolean => {
 };
 
 import type { Kind } from "./kinds.js";
+
+/** A top-level "key: value" line whose plain value holds ": " (description: Use when: ...). */
+const COLON_VALUE = /^([A-Za-z_][\w-]{0,60}):[ \t]+([^\s"'[{|>&*!#%@`][^\n]*?:[ \t][^\n]*)$/;
+
+/**
+ * Whether the YAML parses once every plain top-level value with ": " in it is quoted. Claude Code
+ * does this itself: on a parse error it retries with such values quoted, and loads the skill with its
+ * description (checked with Claude Code 2.1.334 on 2 December 2026: a skill whose description was
+ * "Checks zebra stripes. Use when: the user ..." unquoted was listed with that full description).
+ */
+function parsesWithColonValuesQuoted(lines: string[]): boolean {
+  let changed = false;
+  const fixed = lines.map((l) => {
+    const m = COLON_VALUE.exec(l);
+    if (!m) return l;
+    changed = true;
+    return `${m[1]}: ${JSON.stringify(m[2]!.trimEnd())}`;
+  });
+  return changed && parseDocument(fixed.join("\n"), { uniqueKeys: true, strict: true }).errors.length === 0;
+}
 
 /** What goes wrong when a file's frontmatter does not parse, in the words of the tool that reads it. */
 function unreadable(kind: Kind | undefined): string {
@@ -136,6 +156,15 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     const e = doc.errors[0]!;
     const lineInFm = Math.min(Math.max(e.linePos?.[0]?.line ?? 1, 1), Math.max(close - open - 1, 1));
     const msg = (e.message.split("\n")[0] ?? "parse error").replace(/\s+at line \d+, column \d+:?$/, "");
+    if (kind === "skill" && yamlText.length <= 200 && parsesWithColonValuesQuoted(yamlText)) {
+      out.problems.push({
+        rule: "frontmatter-yaml",
+        line: open + 1 + lineInFm,
+        recovered: true,
+        message: `Frontmatter YAML does not parse (${msg}): a value has ": " in it without quotes. Claude Code still reads it (it retries with the value quoted), but a reader with a strict YAML parser (another Agent Skills reader, a skill upload) may drop the name and description, so put the value in double quotes`,
+      });
+      return out;
+    }
     out.problems.push({
       rule: "frontmatter-yaml",
       line: open + 1 + lineInFm,

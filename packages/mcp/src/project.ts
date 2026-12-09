@@ -284,6 +284,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   }
 
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
+  groupRepeatedKeys(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
   // check wrote it. Quotes are already redacted where they are made (q() in escape.ts, preview()
   // in redact.ts); this catches a value a check put into a message some other way.
@@ -398,6 +399,41 @@ function dropSymlinkCopies(docs: Doc[], results: LintResult[]): void {
       const r = results[i]!;
       r.issues = r.issues.filter((x) => !seen.has(`${x.rule}\0${x.line}\0${x.message}`));
     }
+  }
+}
+
+/** Most other files named in a grouped unknown-key message. */
+const GROUP_NAMES = 3;
+
+/**
+ * unknown-key notes with the same message in several files ("version" in 18 SKILL.md files) become
+ * one finding on the first file that names how many others have it. Warnings (a likely typo) stay
+ * per file, since each needs its own edit. Runs after the config and baseline, so a hidden copy
+ * neither counts nor hides the rest.
+ */
+function groupRepeatedKeys(results: LintResult[]): void {
+  const first = new Map<string, { issue: Issue; more: string[] }>();
+  for (const r of results) {
+    const kept: Issue[] = [];
+    for (const i of r.issues) {
+      if (i.rule !== "unknown-key" || i.severity !== "info" || i.suppressed) {
+        kept.push(i);
+        continue;
+      }
+      const g = first.get(i.message);
+      if (!g) {
+        first.set(i.message, { issue: i, more: [] });
+        kept.push(i);
+      } else if (!g.more.includes(r.path)) g.more.push(r.path);
+      else kept.push(i); // the same key twice in one file is a YAML error, reported on its own
+    }
+    r.issues = kept;
+  }
+  for (const { issue, more } of first.values()) {
+    if (!more.length) continue;
+    const named = more.slice(0, GROUP_NAMES).map((p) => dp(p)).join(", ");
+    const rest = more.length > GROUP_NAMES ? ` and ${more.length - GROUP_NAMES} more` : "";
+    issue.message += `. The same key is in ${more.length} other ${more.length === 1 ? "file" : "files"} (${named}${rest}), listed here once`;
   }
 }
 

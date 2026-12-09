@@ -26,6 +26,7 @@ import { UserError } from "../paths.js";
 import { fullReadAllowed, SKILL_SCRIPT_MAX_BYTES, skillFolderOf } from "../policy/skill-script.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
+import { inTestTree } from "../places.js";
 import { binaryKind, scanScript, type ScriptHit, type ScriptSource } from "../scan-script.js";
 import { decode, LineIndex } from "../text.js";
 import { isOwnUrl, ownProject, type OwnProject } from "./own.js";
@@ -38,6 +39,8 @@ const MAX_DOC_BYTES = 1024 * 1024;
 /** Folders the walk never enters inside a skill (dependencies and caches, not the skill's code). */
 const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"]);
 const MD_EXT = new Set([".md", ".markdown", ".mdx"]);
+/** Product documentation inside a skill folder, relative to it: anything under docs/, or a design or history page. */
+const DOCS_PAGE = /^(?:.*\/)?docs?\/|^(?:.*\/)?(?:CHANGELOG|HISTORY|DESIGN|ARCHITECTURE|CONCEPTS|DECISIONS|CONTRIBUTING)\.md$/i;
 const SHELL_EXT = new Set([".sh", ".bash", ".zsh", ".ksh", ".fish"]);
 
 interface Stats {
@@ -240,6 +243,9 @@ async function listSkill(ctx: CheckContext, dirRel: string, stats: Stats, skillD
       if (type === "dir") {
         if (SKIP_DIRS.has(e.name) || depth + 1 > MAX_DEPTH) continue;
         if (skillDirs.has(child)) continue; // a nested skill is scanned on its own
+        // A SKILL.md at the top of a repository makes the whole repo its folder; the repo's own
+        // tests (tests/, fixtures/) are not code the skill runs.
+        if (dirRel === "." && inTestTree(`${child}/x`)) continue;
         queue.push({ rel: child, depth: depth + 1 });
       } else if (type === "file") {
         if (out.length >= MAX_FILES_PER_SKILL) {
@@ -274,7 +280,9 @@ async function scanFile(ctx: CheckContext, rel: string, stats: Stats, skillDoc: 
       const doc = analyse(f, rel);
       const source: ScriptSource = lower === "readme.md" ? "readme" : "skill-doc";
       stats.docs++;
-      const hits = scanScript(doc.text, source, doc.frontmatter.present ? { skipUntilLine: doc.frontmatter.endLine } : {});
+      const inSkill = skillDoc ? path.posix.relative(path.posix.dirname(skillDoc.file.rel), rel) : rel;
+      const docsPage = DOCS_PAGE.test(inSkill);
+      const hits = scanScript(doc.text, source, { ...(doc.frontmatter.present ? { skipUntilLine: doc.frontmatter.endLine } : {}), docsPage });
       reportExtra(ctx, rel, "markdown", doc.text, hits, source, held, own);
     } catch (e) {
       if (e instanceof UserError) stats.unread.push(rel);
