@@ -117,13 +117,15 @@ describe("frontmatter", () => {
   });
   test("a misspelt key is a warning; a key of the author's own is left alone", async () => {
     const root = temp({
-      [`${S}/typo.md`]: `${fm('inclusion: fileMatch\nfileMatchPattern: "**/*.ts"\nfileMatchPatterns: "**/*.tsx"')}# T\n`,
+      [`${S}/typo.md`]: `${fm('inclusion: fileMatch\nfileMatchPatterns: "**/*.tsx"')}# T\n`,
+      // Next to the real key it is the author's own: a key that is already there is never the one meant.
+      [`${S}/both.md`]: `${fm('inclusion: fileMatch\nfileMatchPattern: "**/*.ts"\nfileMatchPatterns: "**/*.tsx"')}# B\n`,
       [`${S}/own.md`]: `${fm("inclusion: always\ntitle: Product\nowner: platform")}# O\n`,
       "a.ts": "",
     });
     const fs = await lint(root);
-    expect(short(fs)).toEqual([`${S}/typo.md:4 warning unknown-key`]);
-    expect(fs[0]!.message).toContain('did you mean "fileMatchPattern"');
+    expect(short(fs)).toEqual([`${S}/typo.md:2 warning never-applied`, `${S}/typo.md:3 warning unknown-key`]);
+    expect(fs.find((f) => f.ruleId === "unknown-key")!.message).toContain('did you mean "fileMatchPattern"');
   });
 });
 
