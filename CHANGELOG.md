@@ -2,6 +2,25 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [0.4.9] - 2026-12-08
+
+Kiro steering files, fewer false alarms on small repos, and a plugin start fix.
+
+### Added
+- Kiro steering files (`.kiro/steering/`) are linted, with checks for their frontmatter (`inclusion`, `fileMatchPattern`, `name`, `description`) and their `#[[file:]]` and `#[[folder:]]` references. `asitis loads --tool kiro` shows what Kiro loads and when. All of this comes from Kiro's docs (read 2 December 2026) and hasn't been checked against Kiro itself yet.
+
+### Fixed
+- I hand-checked 217 findings on 16 small personal repos and cut the false positives behind most of them, in `stale-path`, `duplicate-rule`, `unknown-key`, `sec-skill-network`, `skill-description-vague` and `sec-safety-off`. On the 71-repo corpus, notes went from 1,993 to 763 (`unknown-key` notes that fit many files are now listed once with a count), no true positive was lost and errors plus warnings went from 821 to 819.
+- The plugin's server died at start when the plugin folder was reached through a symlink, as on macOS when `CLAUDE_CONFIG_DIR` is under `/var/folders`.
+- `lint_steering` on a 10 MB file of headings took about 770 ms locally and went just over the 3 s test budget on macOS CI. It now takes about 290 ms.
+
+### Changed
+- `frontmatter-yaml`: a SKILL.md whose only YAML problem is an unquoted `: ` in a value is a warning, not an error. Claude Code 2.1.334 still loads it.
+- The GitHub Action's SARIF upload uses `github/codeql-action/upload-sarif` 4.39.5.
+- Docs: `--consent` for scripted Gemini CLI installs, and the shared-folder catch with colima or a remote Docker host.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#049---2026-12-08) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#049---2026-12-08).
+
 ## [0.4.8] - 2026-11-24
 
 Fewer false alarms, and two cases where the linter and Claude Code disagreed about what loads.

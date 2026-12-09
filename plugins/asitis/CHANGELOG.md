@@ -2,6 +2,18 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.9] - 2026-12-08
+
+### Added
+- `/asitis:md-lint` lints Kiro steering files under `.kiro/steering/`, and `/asitis:md-loads` takes `kiro` as a tool.
+
+### Fixed
+- The server died at start (`CONNECTION_CLOSED`, `ERR_ACCESS_DENIED` for `/var`) when the plugin folder was reached through a symlink, as it is on macOS when `CLAUDE_CONFIG_DIR` is under `/var/folders`. `server/launch.mjs` now grants the plugin folder's real path too and starts the server by its real path. Seen on Node 22, 24 and 26.
+- Fewer false positives from `/asitis:md-lint` on small repos: `stale-path`, `duplicate-rule`, `unknown-key`, `sec-skill-network`, `skill-description-vague` and `sec-safety-off` (see the `@asitis/mcp` changelog).
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.9.
+
 ## [0.4.8] - 2026-11-24
 
 ### Fixed
