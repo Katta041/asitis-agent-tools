@@ -57,7 +57,7 @@ export interface LoadsArgs {
   allowBroadRoot: boolean;
 }
 
-export const LOADS_TOOLS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot"] as const;
+export const LOADS_TOOLS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "kiro"] as const;
 
 export type Parsed = LintArgs | BudgetArgs | LoadsArgs | { command: "help"; topic?: "lint" | "budget" | "loads" } | { command: "version" };
 

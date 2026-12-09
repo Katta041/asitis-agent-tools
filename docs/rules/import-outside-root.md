@@ -6,13 +6,15 @@
 
 ## What it catches
 
-@import reaches outside the project.
+An @import or a Kiro file reference reaches outside the project.
 
 An `@path` import that reaches outside the project: a home-folder path such as `@~/.claude/prefs.md`, or a relative path that climbs above the root.
 
+Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/` file that climbs out of the project, such as `#[[file:../shared/standards.md]]`. AsItIs does not read outside the project, so the reference is not checked, and a teammate or a cloud session may not have the file ([Kiro steering docs](https://kiro.dev/docs/steering/)).
+
 ## Why it matters
 
-Claude Code asks for approval before loading external imports, and teammates will not have the file.
+Claude Code asks for approval before loading external imports, and teammates will not have the file. The same goes for a Kiro #[[file:]] reference that leaves the workspace.
 
 ## Bad example
 

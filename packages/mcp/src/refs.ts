@@ -64,7 +64,7 @@ interface Sink {
 }
 
 /** Steering files that hold instructions for this repo. Skills, commands and agents count only in the project's own tool folders. */
-const PROJECT_KINDS = new Set(["claude-md", "agents-md", "gemini-md", "claude-rule", "cursor-rule", "cursor-legacy", "windsurf-rule", "cline-rule", "copilot-instructions", "copilot-scoped"]);
+const PROJECT_KINDS = new Set(["claude-md", "agents-md", "gemini-md", "claude-rule", "cursor-rule", "cursor-legacy", "windsurf-rule", "cline-rule", "kiro-steering", "copilot-instructions", "copilot-scoped"]);
 const OWN_INVOKED_KINDS = new Set(["skill", "claude-agent", "claude-command", "prompt-file", "custom-agent"]);
 const OWN_DIR = /^(?:\.claude|\.cursor|\.github|\.agents|\.codex|\.gemini|\.windsurf|\.clinerules)\//;
 

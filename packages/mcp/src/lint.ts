@@ -9,6 +9,8 @@ import { policyRefusal, type Sandbox } from "./paths.js";
 import { esc, hasUnsafe, q } from "./escape.js";
 import { extractImports, extractLinks, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, isExternalTarget, type ImportRef, scanComments, scanHiddenStyles, scanInvisible, scanRefComments } from "./scan.js";
 import { importsOf } from "./load/files.js";
+import { patternList } from "./load/glob.js";
+import { kiroFileRefs, kiroWorkspace } from "./load/kiro-refs.js";
 import { findSecrets } from "./redact.js";
 import { looksLikeSuppression } from "./suppress.js";
 import { lineOfByte } from "./text.js";
@@ -78,6 +80,8 @@ const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
   "copilot-scoped": { keys: ["applyTo", "description", "name", "excludeAgent"], reader: "VS Code Copilot instructions" },
   "prompt-file": { keys: ["description", "name", "mode", "agent", "model", "tools", "argument-hint"], reader: "VS Code prompt files" },
   "windsurf-rule": { keys: ["trigger", "globs", "description"], reader: "Windsurf rules" },
+  // Kiro steering docs: inclusion, fileMatchPattern, and name and description for inclusion: auto.
+  "kiro-steering": { keys: ["inclusion", "fileMatchPattern", "name", "description"], reader: "Kiro steering" },
   // Claude Code memory docs document type and modified; Claude Code's own memory files also carry name and description.
   "memory-topic": { keys: ["name", "description", "type", "modified", "created", "updated", "metadata"], reader: "Claude Code memory" },
 };
@@ -113,6 +117,7 @@ async function claudeReadsAgentsMd(doc: Doc, sandbox: Sandbox): Promise<boolean>
   }
   return true;
 }
+const KIRO_INCLUSION = ["always", "fileMatch", "manual", "auto"];
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Claude API skill upload rules (platform.claude.com Agent Skills overview): no reserved words, no XML tags. */
 const RESERVED_WORDS = ["anthropic", "claude"];
@@ -375,6 +380,25 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     // VS Code custom instructions docs: without applyTo the file is still found on demand through its
     // description; only with neither is it used just when attached manually.
     if (!data || (!data["applyTo"] && !data["description"])) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+  } else if (kind === "kiro-steering") {
+    // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
+    if (data) {
+      const mode = data["inclusion"];
+      if (mode !== undefined && !(typeof mode === "string" && KIRO_INCLUSION.includes(mode))) {
+        const near = typeof mode === "string" ? KIRO_INCLUSION.find((m) => m.toLowerCase() === mode.trim().toLowerCase()) : undefined;
+        const got = typeof mode === "string" ? q(mode, 60) : esc(JSON.stringify(mode) ?? "undefined", 60);
+        c.add("error", "field-type", `inclusion must be always, fileMatch, manual or auto, not ${got}${near ? ` (write it as ${near})` : ""}. Those four are the only modes in the Kiro docs, so this file may not load when you expect`, line("inclusion"));
+      }
+      const pattern = data["fileMatchPattern"];
+      if (pattern !== undefined && pattern !== null && !isStrOrList(pattern)) c.add("error", "field-type", "fileMatchPattern must be a glob string or a list of globs", line("fileMatchPattern"));
+      if (mode === "fileMatch" && !patternList(pattern).length) {
+        c.add("warning", "never-applied", "inclusion is fileMatch but there is no fileMatchPattern, so Kiro has nothing to match and never loads this file by itself. Add fileMatchPattern (a glob or a list of globs) or change inclusion", line("inclusion"));
+      }
+      if (mode === "auto") {
+        if (!str(data["name"])?.trim()) c.add("warning", "missing-name", "No name with inclusion: auto. The Kiro docs list name as required: it is the identifier Kiro shows and matches on", line("inclusion"));
+        if (!str(data["description"])?.trim()) c.add("warning", "missing-description", "No description with inclusion: auto. The Kiro docs list description as required: Kiro matches it against the request to decide when to load this file", line("inclusion"));
+      }
+    }
   } else if (kind === "memory-topic") {
     if (!fm.present && !fm.problems.length) c.add("info", "missing-frontmatter", "Memory topic files usually carry name, description and type frontmatter");
     if (data) {
@@ -399,6 +423,9 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
         continue;
       }
       const near = nearestKey(k, absent);
+      // The Kiro docs list the keys Kiro reads but do not say it ignores others, so only a near miss
+      // of a real key (fileMatchPatterns, inclusions) is reported.
+      if (kind === "kiro-steering" && !(near && valueFits(near, data[k]))) continue;
       // A near miss is a typo only when the value is the kind the real key takes: "user_invocable:
       // true" is user-invocable, but a list under "modes:" is custom data, not a misspelt "model:".
       if (near && valueFits(near, data[k]) && kind === "skill" && !SPEC_SKILL_DIR.test(doc.file.rel)) {
@@ -1348,6 +1375,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       }
     }
   }
+  if (doc.kind.kind === "kiro-steering") await checkKiroRefs(doc, sandbox, c);
   if (!IMPORT_KINDS.includes(doc.kind.kind) && !(doc.kind.kind === "agents-md" && (await claudeReadsAgentsMd(doc, sandbox)))) return;
   const tool = doc.kind.kind === "gemini-md" ? "gemini" : "claude";
   const imports = importsOf(doc, tool);
@@ -1412,6 +1440,32 @@ async function importsInHtmlBlocks(doc: Doc, agents: boolean, dir: string, sandb
     while (top > 0 && html[top - 1]) top--;
     const tag = doc.lines.line(top).trim().slice(0, 40);
     c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: Claude Code does not expand an @import inside an HTML block, and ${q(tag, 60)} on line ${top + 1} starts one. A tag line's block runs to the next blank line, so put a blank line after line ${top + 1} or move the import out of the block`, im.line);
+  }
+}
+
+/**
+ * Kiro file references in a steering file: #[[file:path]], with an optional :line or :start-end, and
+ * #[[folder:path]]. Kiro steering docs, "File references" (read 2 December 2026): workspace steering
+ * resolves them from the workspace root, and one that cannot be resolved is left as an
+ * unresolved-reference marker, so the file it was meant to pull in is missing from the context.
+ */
+async function checkKiroRefs(doc: Doc, sandbox: Sandbox, c: Collector): Promise<void> {
+  const workspace = kiroWorkspace(doc.file.rel);
+  if (workspace === null || doc.file.root.extra) return;
+  const base = workspace ? path.join(doc.file.root.real, workspace) : doc.file.root.real;
+  const seen = new Map<string, string>();
+  for (const r of kiroFileRefs(doc)) {
+    let state = seen.get(r.path);
+    if (state === undefined) {
+      state = (await sandbox.probe(r.path, base)).state;
+      seen.set(r.path, state);
+    }
+    const from = workspace ? `the workspace root, ${workspace}` : "the workspace root";
+    if (state === "missing") {
+      c.add("warning", "broken-import", `${q(r.raw, 200)} names a ${r.kind} that does not exist (Kiro resolves it from ${from}). Kiro leaves an unresolved-reference marker in its place, so that context is missing. Fix the path or remove the reference`, r.line);
+    } else if (state === "outside") {
+      c.add("warning", "import-outside-root", `${q(r.raw, 200)} points outside the project and was not checked. Teammates and cloud sessions will not have that ${r.kind}`, r.line);
+    }
   }
 }
 

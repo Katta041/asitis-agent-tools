@@ -2,13 +2,17 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | error | one file | no | yes |
+| format | error, varies (see below) | one file | no | yes |
+
+Severity: error; a warning for a Kiro steering file with inclusion: auto, a note for a memory topic file.
 
 ## What it catches
 
 Required description field is missing.
 
 A `SKILL.md` or subagent with no `description`, or an empty one. For a memory topic file this is a note, since Claude Code's own memory files carry a description but the docs do not require one.
+
+Also a Kiro steering file with `inclusion: auto` and no `description`. Kiro matches the description against the request to decide when to load the file ([Kiro steering docs](https://kiro.dev/docs/steering/)), so without one it has nothing to go on. This is a warning.
 
 ## Why it matters
 
