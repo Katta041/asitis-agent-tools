@@ -2,6 +2,30 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.9] - 2026-12-08
+
+### Added
+- Kiro steering files. Markdown under `.kiro/steering/` (subfolders too) is now linted as a steering file, with the checks every steering file gets (hidden text, invisible characters, secrets, stale paths, dead commands).
+- Frontmatter checks for those files, using existing rules: an `inclusion` value other than always, fileMatch, manual or auto (`field-type`), `inclusion: fileMatch` with no `fileMatchPattern` (`never-applied`), `inclusion: auto` without `name` or `description` (`missing-name`, `missing-description`), a misspelt key such as `fileMatchPatterns` when `fileMatchPattern` itself is not there (`unknown-key`), and a `fileMatchPattern` that names a folder with no files (`path-rule-matches-nothing`, a note for Kiro). The two auto checks are warnings, not errors.
+- `#[[file:path]]`, `#[[file:path:12-28]]` and `#[[folder:path]]` references in Kiro steering files are checked from the workspace root. A missing target is `broken-import`; one that leaves the project is `import-outside-root`.
+- `asitis loads --tool kiro` and `load_plan` with `tool: kiro`: always files and the root AGENTS.md at launch, fileMatch files with their patterns and how many files match now, manual and auto files under "only when picked". With no `--tool`, Kiro is shown only when the project has `.kiro/steering/`, and the same goes for `asitis budget` and `context_budget`, so output for other projects is unchanged.
+- All Kiro behaviour here comes from https://kiro.dev/docs/steering/ (page dated 21 October 2026, read 2 December 2026). None of it has been confirmed with a canary run yet. Two things the docs leave open are marked (assumed) and kept out of the totals: whether an AGENTS.md in a subfolder loads at launch, and what Kiro does with an `inclusion` value it does not know.
+- Files that `#[[file:]]` pulls in are not added to the token estimate.
+
+### Fixed
+- I hand-checked 217 findings on 16 small personal repos. Most of the noise came from a few rules, now quieter:
+  - `stale-path` (1 of 6 real): `.gitignore` is read in every run now, not only with `--include config`, so a gitignored local file isn't reported. "e.g." and "If `a/b.config.ts` exists" are recognised (a trailing `\b` and the dots in a file name broke both). Text between generator markers (`<!-- X START -->` / `<!-- X END -->`) is skipped, and so is a missing folder whose parent holds three entries or fewer, since git keeps no empty folders.
+  - `duplicate-rule` (4 of 12 real): lines ending in a colon are lead-ins at any length, and sibling sections that are alternatives (both named as cases, laid out with the same subsections, or the same step at the same position under two labels) aren't compared. A short non-instruction needs five words to be reported as a note.
+  - `unknown-key`: a key already in the frontmatter is never suggested ("did you mean model?" next to `model:`), OpenCode agent fields are reported as OpenCode's, and a note that fits many files (`version:` in 18 SKILL.md files) is listed once with a count.
+  - `sec-skill-network`: `nc` inside `'a\nb\nc'` is no longer netcat, and a SKILL.md at the repo root doesn't pull the repo's `tests/` into the skill scan.
+  - `skill-description-vague`: "Lorem ipsum" named as something to detect isn't placeholder text.
+  - `sec-safety-off`: a code block, or a flag in backticks that isn't an instruction, in a skill's docs pages is a note.
+- `lint_steering` on 10 MB of `# h` lines took about 770 ms locally and 3.0 to 3.2 s on the macos-latest runner, over the 3 s budget in `dos.test.ts`. `forEachRule` now reads each distinct heading's text once and builds the section path only when a rule needs it, and `checkStalePaths` returns early when a file has no backtick and builds its block map on first use. About 290 ms now; findings on the 71-repo corpus are unchanged by this.
+
+### Changed
+- `frontmatter-yaml`: a SKILL.md whose only YAML problem is an unquoted `: ` in a value is a warning, not an error. Claude Code 2.1.334 retries the parse with the value quoted and loads the full description (checked headless on 2 December 2026); stricter readers may not.
+- Dev dependencies: vitest 5.1.2, `@types/node` 26.6.11 and cross-spawn 7.1.2 (lockfile only). Nothing in the published bundles comes from them.
+
 ## [0.4.8] - 2026-11-24
 
 ### Fixed
