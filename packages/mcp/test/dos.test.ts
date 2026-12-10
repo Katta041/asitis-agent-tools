@@ -12,8 +12,13 @@ const CLI_BUNDLE = path.join(PKG, "dist/asitis.mjs");
 
 const MB = 1024 * 1024;
 const SIZE = 10 * MB;
-/** Per tool call. A quadratic scanner needs minutes to hours at 10 MB. */
-const BUDGET_MS = Number(process.env["ASITIS_DOS_BUDGET_MS"] ?? 3000);
+/**
+ * Per tool call. A quadratic scanner needs minutes to hours at 10 MB, so this only has to sit well
+ * above a healthy run. Shared CI runners are 3-5x slower than a laptop (lint_steering on setext took
+ * 3.5 s on macOS and code-case 3.0 s on Windows, both 0.9 s locally), so CI gets 6 s. The linear
+ * scaling tests below are the tight check and don't depend on machine speed.
+ */
+const BUDGET_MS = Number(process.env["ASITIS_DOS_BUDGET_MS"] ?? (process.env["CI"] ? 6000 : 3000));
 
 const fill = (unit: string, bytes = SIZE): string => unit.repeat(Math.ceil(bytes / Buffer.byteLength(unit)));
 /** Openers of the phrases in lang/hidden-phrases.ts, each cut before the part that would match. */
