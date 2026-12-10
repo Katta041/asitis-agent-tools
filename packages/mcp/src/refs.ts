@@ -38,6 +38,11 @@
 //   and the dots in a file name broke both), text between generator markers (<!-- X START --> and
 //   <!-- X END -->) is skipped, and so is a folder whose parent exists but holds three entries or
 //   fewer (a tool's data folder; git keeps no empty folders).
+// - From labelling the corpus for 0.4.9 (all 9 dead-command findings were wrong): a make target
+//   defined in any Makefile up to three folders deep counts as present, as scripts already did
+//   ("Run from `backend/`" in prose is not a cd). A trailing "..." on a script or target name is
+//   dropped ("pnpm test:e2e..." means "and its arguments"). An inline command is skipped when an
+//   earlier code span on the line changes folder (`cd ..`), as a cd in a fence already did.
 // Skills, commands and agents are checked only inside the project's own tool folders (.claude/,
 // .github/, .agents/, ...): a skill published for other repos talks about their paths.
 // Only node:path and the sandbox are used: nothing is written, run or fetched.
@@ -525,6 +530,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
 // ---------------------------------------------------------------------------
 // dead-command
 
+/** A command that changes folder. */
+const CD = /(?:^|[\s;&|(])(?:cd|pushd)\s/;
 /** Fence info strings whose lines are shell commands. */
 const SHELL_LANG = /^(?:|sh|bash|shell|console|zsh|terminal|shellsession|shell-session|fish)$/i;
 const PNPM_BUILTINS = new Set(["add", "i", "install", "remove", "rm", "uninstall", "un", "update", "up", "upgrade", "link", "ln", "unlink", "import", "rebuild", "rb", "prune", "fetch", "patch", "patch-commit", "patch-remove", "audit", "list", "ls", "outdated", "why", "licenses", "exec", "dlx", "create", "init", "publish", "pack", "env", "store", "server", "root", "bin", "config", "c", "get", "set", "setup", "deploy", "doctor", "self-update", "help", "start", "test", "t", "tst", "run", "run-script", "recursive", "multi", "m", "dedupe", "cat-file", "cat-index", "find-hash", "ignored-builds", "approve-builds", "version", "login", "logout", "whoami", "owner", "dist-tag", "docs", "home", "repo", "search", "view", "info", "show", "access", "token", "team", "org", "profile", "sbom", "cache", "catalog"]);
@@ -544,7 +551,7 @@ interface CommandRef {
 
 /** Package-manager script runs and make targets in one shell command string. */
 export function commandsIn(s: string): CommandRef[] {
-  if (s.length > 2000 || /(?:^|[\s;&|(])(?:cd|pushd)\s/.test(s)) return [];
+  if (s.length > 2000 || CD.test(s)) return [];
   const out: CommandRef[] = [];
   for (const part of s.split(/&&|\|\||[;|]|\$\(|`/)) {
     const m = /(?:^|\s)(npm|pnpm|yarn|bun|make)\s+([^\n]*)$/.exec(part.trim().replace(/^\$\s+/, ""));
@@ -571,6 +578,8 @@ export function commandsIn(s: string): CommandRef[] {
       name = toks.find((x) => !x.startsWith("-") && !x.includes("="));
       if (toks.some((x) => x.startsWith("-") && x !== "-j" && !/^-j\d*$/.test(x) && x !== "-s" && x !== "-k" && x !== "-n")) name = undefined;
     }
+    // "pnpm test:e2e..." is test:e2e plus arguments the author left out.
+    name = name?.replace(/(?:\.{3,}|\u2026)$/, "");
     if (!name || !/^[A-Za-z0-9][\w:.-]{0,80}$/.test(name)) continue;
     // A file to run (bun run src/x.ts, make out.o) or a placeholder (npm run <script> was dropped above).
     if (/\.[A-Za-z0-9]{1,5}$/.test(name) || (tool === "make" && name.includes("."))) continue;
@@ -590,6 +599,8 @@ interface ProjectIndex {
   manifests: Map<string, Manifest | null>;
   /** Script names defined in any package.json up to three folders below the root. */
   anyScripts: Promise<Set<string>> | null;
+  /** Targets defined in any Makefile up to three folders below the root. */
+  anyTargets: Promise<Set<string>> | null;
 }
 const projectCache = new WeakMap<Sandbox, ProjectIndex>();
 
@@ -612,57 +623,100 @@ async function readManifest(sandbox: Sandbox, idx: ProjectIndex, rel: string, gr
 
 const MAX_MANIFESTS = 400;
 
+const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
+
+/** Calls found(dir, names) for up to MAX_MANIFESTS folders, three deep at most, that hold one of the given files. */
+async function walkProjectFiles(sandbox: Sandbox, wanted: readonly string[], found: (dir: string, names: string[]) => Promise<void>): Promise<void> {
+  let seen = 0;
+  const visit = async (dir: string, depth: number): Promise<void> => {
+    if (seen >= MAX_MANIFESTS) return;
+    let list;
+    try {
+      list = await sandbox.listDir(dir || ".");
+    } catch {
+      return;
+    }
+    const names = wanted.filter((n) => list.entries.some((e) => e.name === n && e.type === "file"));
+    if (names.length) {
+      seen++;
+      await found(dir, names);
+    }
+    if (depth >= 3) return;
+    for (const e of list.entries) {
+      if (e.type !== "dir" || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+      await visit(dir ? `${dir}/${e.name}` : e.name, depth + 1);
+    }
+  };
+  await visit("", 0);
+}
+
 async function allScripts(sandbox: Sandbox, idx: ProjectIndex, grants: ReadonlySet<string>): Promise<Set<string>> {
   idx.anyScripts ??= (async () => {
     const names = new Set<string>();
-    let seen = 0;
-    const visit = async (dir: string, depth: number): Promise<void> => {
-      if (seen >= MAX_MANIFESTS) return;
-      let list;
-      try {
-        list = await sandbox.listDir(dir || ".");
-      } catch {
-        return;
-      }
-      if (list.entries.some((e) => e.name === "package.json" && e.type === "file")) {
-        seen++;
-        const m = await readManifest(sandbox, idx, dir ? `${dir}/package.json` : "package.json", grants);
-        for (const s of m?.scripts ?? []) names.add(s);
-      }
-      if (depth >= 3) return;
-      for (const e of list.entries) {
-        if (e.type !== "dir" || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
-        await visit(dir ? `${dir}/${e.name}` : e.name, depth + 1);
-      }
-    };
-    await visit("", 0);
+    await walkProjectFiles(sandbox, ["package.json"], async (dir) => {
+      const m = await readManifest(sandbox, idx, dir ? `${dir}/package.json` : "package.json", grants);
+      for (const s of m?.scripts ?? []) names.add(s);
+    });
     return names;
   })();
   return idx.anyScripts;
 }
 
-/** Targets of a Makefile, or null when it can define targets we cannot see (include, pattern rules, $(var) names). */
-export function makeTargets(text: string): Set<string> | null {
-  const out = new Set<string>();
+/**
+ * Targets of every Makefile the walk finds. "Run from `backend/`" in prose is not a cd, and a
+ * steering file in scripts/ may mean the Makefile in backend/. A Makefile with include lines or
+ * pattern rules still adds the targets it spells out.
+ */
+async function allTargets(sandbox: Sandbox, idx: ProjectIndex, grants: ReadonlySet<string>): Promise<Set<string>> {
+  idx.anyTargets ??= (async () => {
+    const names = new Set<string>();
+    await walkProjectFiles(sandbox, MAKEFILE_NAMES, async (dir, files) => {
+      // make reads the first of these that exists.
+      const rel = dir ? `${dir}/${files[0]!}` : files[0]!;
+      try {
+        const f = await sandbox.openAs("project-files", rel, { grants });
+        for (const t of scanMakefile(new TextDecoder("utf-8").decode(f.buf)).targets) names.add(t);
+      } catch {
+        // unreadable: adds nothing
+      }
+    });
+    return names;
+  })();
+  return idx.anyTargets;
+}
+
+/** The targets a Makefile spells out. partial: it can define others we cannot see (include, pattern rules, $(var) names). */
+function scanMakefile(text: string): { targets: Set<string>; partial: boolean } {
+  const targets = new Set<string>();
+  let partial = false;
   for (const raw of text.split(/\r?\n/)) {
     if (raw.length > 2000 || raw.startsWith("\t") || /^\s*#/.test(raw)) continue;
-    if (/^\s*-?s?include\s/.test(raw)) return null;
+    if (/^\s*-?s?include\s/.test(raw)) {
+      partial = true;
+      continue;
+    }
     const m = /^([^\s:=#][^:=#]*?)\s*::?(?!=)/.exec(raw);
     if (!m) continue;
     // A target-specific variable (x: VAR = 1) still names x.
     for (const name of m[1]!.trim().split(/\s+/)) {
-      if (name.includes("%") || name.includes("$")) return null;
-      out.add(name);
+      if (name.includes("%") || name.includes("$")) partial = true;
+      else targets.add(name);
     }
-    if (/^\s*\.PHONY\s*:/.test(raw)) for (const n of raw.replace(/^\s*\.PHONY\s*:/, "").trim().split(/\s+/)) if (n) out.add(n);
+    if (/^\s*\.PHONY\s*:/.test(raw)) for (const n of raw.replace(/^\s*\.PHONY\s*:/, "").trim().split(/\s+/)) if (n && !n.includes("$")) targets.add(n);
   }
-  return out;
+  return { targets, partial };
+}
+
+/** Targets of a Makefile, or null when it can define targets we cannot see (include, pattern rules, $(var) names). */
+export function makeTargets(text: string): Set<string> | null {
+  const m = scanMakefile(text);
+  return m.partial ? null : m.targets;
 }
 
 async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: ReadonlySet<string>): Promise<void> {
   let idx = projectCache.get(sandbox);
   if (!idx) {
-    idx = { manifests: new Map(), anyScripts: null };
+    idx = { manifests: new Map(), anyScripts: null, anyTargets: null };
     projectCache.set(sandbox, idx);
   }
   const fileRel = path.posix.dirname(doc.file.rel);
@@ -686,7 +740,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
     if (makefile !== undefined) return makefile;
     makefile = null;
     outer: for (const d of chain) {
-      for (const n of ["GNUmakefile", "makefile", "Makefile"]) {
+      for (const n of MAKEFILE_NAMES) {
         const rel = d ? `${d}/${n}` : n;
         const p = await sandbox.probe(rel, sandbox.primary.real);
         if (p.state !== "ok" || !p.rel?.endsWith(n)) continue;
@@ -710,6 +764,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
         const mk = await make();
         if (!mk || !mk.targets || mk.targets.has(c.name)) continue;
         if ((await sandbox.probe(mk.dir ? `${mk.dir}/${c.name}` : c.name, sandbox.primary.real)).state !== "missing") continue;
+        if ((await allTargets(sandbox, idx!, grants)).has(c.name)) continue;
         out.add("warning", "dead-command", `${q(c.text, 120)} names a target that ${mk.rel} does not define. Fix the command or add the target`, line);
         continue;
       }
@@ -749,7 +804,12 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
       continue;
     }
     if (exampleSection || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line)) continue;
-    for (const [a, b] of codeSpans(line)) await check(line.slice(a, b), i + 1);
+    for (const [a, b] of codeSpans(line)) {
+      const span = line.slice(a, b);
+      // "`cd .. && pnpm install` and then `bun run x`": what follows runs in that other folder.
+      if (CD.test(span)) break;
+      await check(span, i + 1);
+    }
   }
 }
 

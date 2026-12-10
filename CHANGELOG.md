@@ -2,6 +2,14 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [Unreleased]
+
+### Fixed
+- `dead-command`: all 9 findings on the 71-repo corpus were wrong, and they're gone now. A make target counts when any Makefile up to three folders deep defines it (before, only the nearest Makefile above the steering file was read, so `make test` under "Run from `backend/`" was reported). `pnpm test:e2e...` is read as `test:e2e`. A command that follows a `cd` earlier on the same line isn't checked.
+- `sec-remote-exec`: a script that saves a download to a temp file and passes the path to `python3 - "$FILE" <<'EOF'` is no longer reported. The code that runs there is the heredoc.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#unreleased).
+
 ## [0.4.9] - 2026-12-08
 
 Kiro steering files, fewer false alarms on small repos, and a plugin start fix.

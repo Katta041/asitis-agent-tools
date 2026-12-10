@@ -469,6 +469,51 @@ describe("dead-command", () => {
     expect(d.map((f) => f.path)).toEqual(["packages/web/CLAUDE.md"]);
     expect(d[0]!.message).toContain("packages/web/package.json does not define");
   });
+
+  // The next three come from labelling the corpus for 0.4.9: all 9 dead-command findings were wrong.
+  test("a make target defined in a subfolder Makefile counts, one defined nowhere is still reported", async () => {
+    const fs = await lintConfig(
+      project({
+        Makefile: "install:\n\tpip install -e .\n",
+        // The shard targets come from a variable, so this file alone is never checked, but lint and test are in plain sight.
+        "backend/Makefile": "SHARDS := shard-1 shard-2\n.PHONY: test $(SHARDS)\nlint:\n\truff check .\ntest:\n\tpytest\n$(SHARDS):\n\tpytest --shard $@\n",
+        "services/api/worker/GNUmakefile": "smoke:\n\t./smoke.sh\n",
+        "a/b/c/d/Makefile": "too-deep:\n",
+        ".github/copilot-instructions.md": "# Checks\n\nRun from `backend/`:\n\n```bash\nmake lint\nmake test\n```\n\nCI runs `make lint`, then `make smoke`, then `make publish` and `make too-deep`.\n",
+        "scripts/AGENTS.md": "# Scripts\n\nThe strict gate is `make test`.\n",
+      }),
+    );
+    const d = of(fs, "dead-command");
+    expect(d.map((f) => [f.path, f.line])).toEqual([
+      [".github/copilot-instructions.md", 10],
+      [".github/copilot-instructions.md", 10],
+    ]);
+    expect(d.map((f) => f.message.slice(0, 15))).toEqual(['"make publish" ', '"make too-deep"']);
+  });
+
+  test("a trailing ellipsis is not part of the script or target name", async () => {
+    expect(commandsIn("for i in {1..5}; do pnpm test:e2e...; done").map((c) => c.name)).toEqual(["test:e2e"]);
+    expect(commandsIn("npm run lint\u2026").map((c) => c.name)).toEqual(["lint"]);
+    expect(commandsIn("make build...").map((c) => c.name)).toEqual(["build"]);
+    expect(commandsIn("pnpm ...")).toEqual([]);
+    const fs = await lintConfig(
+      project({
+        "package.json": '{ "scripts": { "test:e2e": "playwright test", "lint": "eslint ." } }\n',
+        "AGENTS.md": "# Agents\n\n- Flaky? Repeat it: `for i in {1..5}; do pnpm test:e2e...; done`\n- `pnpm test:unit...` is gone.\n",
+      }),
+    );
+    expect(at(fs, "dead-command")).toEqual([["AGENTS.md", 4]]);
+  });
+
+  test("an inline command after a `cd` span on the same line is not checked", async () => {
+    const fs = await lintConfig(
+      project({
+        ...BASE,
+        "AGENTS.md": "# Agents\n\n- Then `cd .. && pnpm install` and run that checkout's `bun run build:bundle`.\n- `npm run build:bundle` first, then `cd docs`.\n",
+      }),
+    );
+    expect(at(fs, "dead-command")).toEqual([["AGENTS.md", 4]]);
+  });
 });
 
 describe("project-files read class", () => {

@@ -821,8 +821,12 @@ function trackDownloads(s: string, li: number, downloads: Download[], report: (d
     let target = words[0]!;
     if (SHELLS.has(cmd) || SCRIPTERS.has(cmd) || /^python\d/.test(cmd) || PWSH.has(cmd) || cmd === "source" || cmd === "." || cmd === "chmod") {
       if (cmd === "chmod") continue;
-      const arg = words.slice(1).find((w) => !w.startsWith("-"));
+      const rest = words.slice(1);
+      const arg = rest.find((w) => !w.startsWith("-"));
       if (!arg) continue;
+      // python3 - "$TMPFILE" <<'EOF': the program comes from stdin (the heredoc in the script) and
+      // the downloaded file is only an argument to it.
+      if ((SCRIPTERS.has(cmd) || /^python\d/.test(cmd)) && rest.slice(0, rest.indexOf(arg)).includes("-")) continue;
       target = arg;
     }
     const t = base(target);
