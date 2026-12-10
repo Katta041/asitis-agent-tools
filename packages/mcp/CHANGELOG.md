@@ -2,6 +2,16 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `dead-command` (`src/refs.ts`), from the corpus labels for 0.4.9, where all 9 findings were false positives:
+  - Make targets are now looked up like scripts: the nearest Makefile first, then every `Makefile`, `makefile` or `GNUmakefile` up to three folders below the root (same walk and 400-folder cap as `package.json`). A nested Makefile with `include` lines or `$(VAR)` targets still adds the targets it spells out. 7 of the 9 were `make lint` and `make test` in a file that says "Run from `backend/`" in prose.
+  - A trailing `...` or `…` is dropped from the script or target name, so `pnpm test:e2e...` is `test:e2e`.
+  - In prose, once a code span contains `cd` or `pushd`, later spans on that line aren't checked ("`cd .. && pnpm install` and run `bun run build:share`"). A `cd` inside a fence already did this.
+- `sec-remote-exec` (`src/scan-script.ts`): download-then-run no longer fires when the downloaded file is an argument to an interpreter that reads its program from stdin (`python3 - "$TMPFILE" <<'PY'`). `python3 "$TMPFILE"` and `bash - "$TMPFILE"` still do.
+- Corpus after these: errors and warnings 684 to 674, precision 89.7% to 91.0%, no true positive lost. The 15 `sec-remote-exec` findings labelled noise (vendor install one-liners such as rustup's) are unchanged: nothing on the line tells them apart from the one real finding.
+
 ## [0.4.9] - 2026-12-08
 
 ### Added
