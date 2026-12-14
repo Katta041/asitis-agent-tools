@@ -2,6 +2,14 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.10] - 2026-12-14
+
+### Fixed
+- Fewer false positives from `/asitis:md-lint`: `dead-command` finds make targets in Makefiles in subfolders and skips commands after a `cd`, and `sec-remote-exec` no longer fires on `python3 - "$FILE" <<'EOF'` (see the `@asitis/mcp` changelog).
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.10.
+
 ## [0.4.9] - 2026-12-08
 
 ### Added

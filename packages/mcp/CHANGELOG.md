@@ -2,7 +2,7 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.10] - 2026-12-14
 
 ### Fixed
 - `dead-command` (`src/refs.ts`), from the corpus labels for 0.4.9, where all 9 findings were false positives:
