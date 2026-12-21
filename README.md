@@ -7,11 +7,17 @@
 [![CI](https://github.com/Katta041/asitis-agent-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/Katta041/asitis-agent-tools/actions/workflows/ci.yml)
 [![Glama](https://glama.ai/mcp/servers/Katta041/asitis-agent-tools/badges/score.svg)](https://glama.ai/mcp/servers/Katta041/asitis-agent-tools)
 
+If a folder has a CLAUDE.md, Claude Code doesn't read the AGENTS.md next to it unless CLAUDE.md imports it with `@AGENTS.md`. I checked the 300 most-starred repos that have these files. 119 have both at the root, and in 25 of them CLAUDE.md doesn't import, link to or copy AGENTS.md, so Claude Code never sees it ([write-up](https://asitis.app/research/steering-files-300-repos)). Nothing on GitHub shows it. `asitis lint` reports it as [`agents-md-shadowed`](docs/rules/agents-md-shadowed.md), next to things like broken `@imports` and instructions hidden in HTML comments.
+
 Run it at the root of any repo. Nothing to install, and it only reads files:
 
 ```bash
 npx -y asitis@0.4.10 lint
 ```
+
+If it caught something in your repo, a star helps other people find it.
+
+<p align="center"><img src="https://raw.githubusercontent.com/Katta041/asitis-agent-tools/main/docs/img/agents-md-shadowed.png" width="640" alt="Cartoon: a bouncer labelled Claude Code lets a three-line CLAUDE.md into a club and stops AGENTS.md at the rope, saying &quot;Not tonight. There's a CLAUDE.md.&quot; Caption: 25 of 119 popular repos with both files never import AGENTS.md. Fix: add @AGENTS.md to CLAUDE.md."></p>
 
 Here it is on [`examples/monorepo`](examples/monorepo), a small made-up repo, with one line added to its AGENTS.md: an HTML comment, which GitHub hides when it renders the file. Two of the messages are cut short and one note is left out:
 
