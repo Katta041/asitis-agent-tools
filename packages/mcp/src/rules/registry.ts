@@ -10,6 +10,7 @@ import { FIX_RULES } from "./fixes.meta.js";
 import { SECURITY_RULES } from "./security.meta.js";
 import { SKILLS_RULES } from "./skills.meta.js";
 import { SKILL_TRIGGER_RULES } from "./skill-triggers.meta.js";
+import { SKILL_FILE_RULES } from "./skill-files.meta.js";
 import { SPEC_RULES } from "./spec.meta.js";
 import { SUPPRESS_RULES } from "./suppress.meta.js";
 import type { RuleMeta } from "./types.js";
@@ -26,6 +27,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "fixes", owner: "WP7", rules: FIX_RULES },
   { name: "spec", owner: "unassigned", rules: SPEC_RULES },
   { name: "skill-triggers", owner: "0.4.0 track 2", rules: SKILL_TRIGGER_RULES },
+  { name: "skill-files", owner: "0.4.14", rules: SKILL_FILE_RULES },
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
 ];
 

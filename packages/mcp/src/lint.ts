@@ -20,6 +20,7 @@ import { hygieneIssues } from "./fixes/hygiene.js";
 import { inFixtureTree, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs, gitignored } from "./refs.js";
+import { fenceKinds, message as skillFileMessage, reportedLinks, skillLinkTarget } from "./checks/skill-files.js";
 import type { FindingFix, Suppression } from "./findings.js";
 
 export type Severity = "error" | "warning" | "info";
@@ -1394,6 +1395,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     if (!f || f === "top" || /^l\d+(?:-l\d+)?$/.test(f)) return false;
     return !anchors.has(f) && !anchors.has(stripSelectors(f));
   };
+  let skillFences: Uint8Array | null = null;
+  const skillMissing = new Map<string, number[]>();
+  const skillTargets = new Map<string, string | null>();
   for (const l of links) {
     if (l.target.startsWith("#")) {
       own ??= anchorsOf(doc);
@@ -1440,7 +1444,19 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
         const as = verdict.as === t ? "" : ` as ${q(verdict.as, 200)}`;
         c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from ${q(verdict.folder + "/", 200)}${as}; an agent working in that folder finds it, but editors and Markdown viewers do not, so write the path relative to this file`, l.line);
       } else if (verdict === "broken") {
-        c.add("warning", "broken-link", `Relative link target not found: ${q(l.target, 200)}. Fix the path or remove the link`, l.line);
+        // A file the skill should ship (references/x.md): skill-file-missing, once per path.
+        let own: string | null = null;
+        if (doc.kind.kind === "skill") {
+          const key = `${t}\0${(skillFences ??= fenceKinds(doc))[l.line - 1] === 3 ? 1 : 0}`;
+          if (!skillTargets.has(key)) skillTargets.set(key, await skillLinkTarget(doc, sandbox, t, l.line, skillFences));
+          own = skillTargets.get(key)!;
+        }
+        if (own) {
+          const at = skillMissing.get(own);
+          if (at) at.push(l.line);
+          else skillMissing.set(own, [l.line]);
+        }
+        else c.add("warning", "broken-link", `Relative link target not found: ${q(l.target, 200)}. Fix the path or remove the link`, l.line);
       }
     }
     else if (state === "outside") c.add("info", "link-outside-root", `Link points outside the allowed folder and was not checked: ${q(l.target, 200)}`, l.line);
@@ -1460,6 +1476,8 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       }
     }
   }
+  for (const [rel, at] of skillMissing) c.add("warning", "skill-file-missing", skillFileMessage(rel, "link", at.length - 1), at[0]!);
+  if (skillMissing.size) reportedLinks.set(doc, new Set(skillMissing.keys()));
   if (doc.kind.kind === "kiro-steering") await checkKiroRefs(doc, sandbox, c);
   if (!IMPORT_KINDS.includes(doc.kind.kind) && !(doc.kind.kind === "agents-md" && (await claudeReadsAgentsMd(doc, sandbox)))) return;
   const tool = doc.kind.kind === "gemini-md" ? "gemini" : "claude";
