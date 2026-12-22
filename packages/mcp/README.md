@@ -1,6 +1,20 @@
 # @asitis/mcp
 
-**Read-only MCP server for markdown and AI agent steering files.** From [AsItIs](https://asitis.app/?ref=npm), the markdown editor that never rewrites your file. MIT licensed. Source, issues and the Claude Code plugin: [github.com/Katta041/asitis-agent-tools](https://github.com/Katta041/asitis-agent-tools).
+**Read-only linter and MCP server for CLAUDE.md, AGENTS.md, SKILL.md and the other files your coding agent reads.** MIT licensed. Source, issues and the Claude Code plugin: [github.com/Katta041/asitis-agent-tools](https://github.com/Katta041/asitis-agent-tools). Site: [asitis.app](https://asitis.app/?ref=npm).
+
+To see what it finds before you set anything up, run the CLI at the root of a repo. It installs nothing and only reads files:
+
+```bash
+npx -y asitis@0.4.10 lint
+```
+
+```text
+AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config
+
+Linted 2 files: 0 errors, 1 warning, 0 notes.
+```
+
+If it catches something in your repo, a [star on GitHub](https://github.com/Katta041/asitis-agent-tools) helps other people find it.
 
 It gives your coding agent seven tools to read, outline, lint, budget and suggest fixes for `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`, subagents, commands, rules, Cursor `.mdc` rules, Copilot instructions and memory files, without being able to change any of them. The same package has an `asitis` command for CI and pre-commit.
 
