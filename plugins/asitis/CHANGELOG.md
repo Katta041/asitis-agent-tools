@@ -4,6 +4,15 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-23
+
+### Fixed
+- `/asitis:md-lint` no longer says `@guide.md:` or `@guide.md.` loads nothing: Claude Code 2.1.339 and later load it (checked on 2.1.355).
+- Fewer false alarms from `/asitis:md-lint`, all from real repos (see the `@asitis/mcp` changelog): JSDoc and field lists read as repeated rules, AGENTS.md files that only point to CLAUDE.md, docs-builder heading ids, links in project templates and placeholder links, zero-width characters in translated docs, npm subpath imports, another tool's plugin keys and deliberate YAML comments.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.13.
+
 ## [0.4.12] - 2026-12-22
 
 ### Fixed

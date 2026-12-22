@@ -172,6 +172,47 @@ export function lineSimilarity(a: string, b: string): number {
 }
 
 /**
+ * Share of the non-blank lines of `a` that also appear in `b` (as a multiset), from 0 to 1. Linear.
+ * An AGENTS.md that is an older or shorter copy of the CLAUDE.md beside it scores high here even
+ * when lineSimilarity is low because CLAUDE.md grew (pubkey/rxdb: 201 of 215 lines).
+ */
+export function lineContainment(a: string, b: string): number {
+  const have = new Map<string, number>();
+  for (const raw of b.split("\n")) {
+    const l = raw.trim();
+    if (l) have.set(l, (have.get(l) ?? 0) + 1);
+  }
+  let total = 0;
+  let found = 0;
+  for (const raw of a.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    total++;
+    const n = have.get(l) ?? 0;
+    if (n > 0) {
+      found++;
+      have.set(l, n - 1);
+    }
+  }
+  return total === 0 ? 1 : found / total;
+}
+
+/** At or above this share of its lines already in the CLAUDE.md beside it, a shadowed AGENTS.md loses Claude next to nothing. */
+const CONTAINED = 0.8;
+
+/**
+ * An AGENTS.md that only sends the reader to CLAUDE.md ("See [CLAUDE.md](./CLAUDE.md) for project
+ * documentation", hindsightai/hindsight): at most 3 lines besides headings, one names CLAUDE.md,
+ * and none of the others is a list item or longer than a short sentence. Claude Code reads CLAUDE.md anyway, so nothing is lost.
+ */
+function pointsToClaudeMd(text: string): boolean {
+  if (text.length > 4000) return false;
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  // Every other line is short prose (a sentence about the project), not a list of instructions.
+  return lines.length > 0 && lines.length <= 3 && lines.some((l) => /\bCLAUDE\.md\b/.test(l)) && lines.every((l) => /\bCLAUDE\.md\b/.test(l) || (l.length <= 120 && !/^(?:[-*+]|\d+[.)])\s/.test(l)));
+}
+
+/**
  * Above this line similarity a CLAUDE.md is a near-copy of the AGENTS.md beside it: Claude already
  * gets that content, so "add @AGENTS.md" would load it twice. The 0.3.0 real-repo review found five
  * such pairs, all above 0.95.
@@ -227,6 +268,13 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     if (nearestDir === dir && nearestDoc && !onlyLocal && lineSimilarity(doc.text, nearestDoc.text) > NEAR_COPY) {
       result.nearCopies.add(`${doc.file.rel}\0${nearest}`);
       continue;
+    }
+    // An AGENTS.md beside the CLAUDE.md that only points to it, or whose lines are nearly all in it
+    // already, hides nothing from Claude (top-1,000 sample, 23 Dec 2026: hindsightai/hindsight and
+    // pubkey/rxdb). Lines that differ are left to instruction-drift in checkPairs.
+    if (nearestDir === dir && nearestDoc && !onlyLocal) {
+      if (pointsToClaudeMd(doc.text)) continue;
+      if (lineContainment(doc.text, nearestDoc.text) >= CONTAINED) continue;
     }
     result.shadowed.add(`${doc.file.rel}\0${nearest}`);
     // Claude Code memory docs: a CLAUDE.md that tells Claude in words to read AGENTS.md only works if Claude decides to open it.

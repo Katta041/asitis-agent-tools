@@ -79,7 +79,7 @@ Content a reviewer does not see but an agent does, and other signs of a steering
 
 | Rule | Severity | What it catches |
 |---|---|---|
-| [invisible-char](invisible-char.md) | error | Invisible Unicode characters |
+| [invisible-char](invisible-char.md) | error, varies | Invisible Unicode characters |
 | [bidi-control](bidi-control.md) | error | Bidirectional control characters |
 | [hidden-instruction](hidden-instruction.md) | error | Hidden comment that reads like an instruction to the agent |
 | [hidden-comment](hidden-comment.md) | note | Comments hidden in rendered views |

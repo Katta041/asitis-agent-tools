@@ -44,17 +44,17 @@ describe("broken-import: punctuation after an import", () => {
     "semi.md": "# a\n",
   };
 
-  test("an import Claude Code reads with the punctuation on the end is reported", async () => {
+  test("one . , : ; or ) after an import loads it; an import right after ( does not", async () => {
+    // Canary files in Claude Code 2.1.355 (23 Dec 2026): the first five load, "(@open.md)" does not.
+    // 2.1.312 loaded none of them; 2.1.339 changed the punctuation case.
     const fs = await lint(project({
       ...files,
       "CLAUDE.md": "# Probe\n\nSee @colon.md: for details.\nAlso read @period.md.\nThe guide (see @paren.md) here.\nOr (@open.md) there.\nEnd @semi.md; next.\n",
     }));
     const b = of(fs, "broken-import");
-    expect(at(b)).toEqual([3, 4, 5, 6, 7]);
-    expect(b.every((f) => f.severity === "warning")).toBe(true);
-    expect(b[0]!.message).toContain('"colon.md:"');
-    expect(b[0]!.message).toContain("not loaded");
-    expect(b[3]!.message).toMatch(/after "\("/);
+    expect(at(b)).toEqual([6]);
+    expect(b[0]!.severity).toBe("warning");
+    expect(b[0]!.message).toMatch(/after "\(" \(checked in Claude Code 2\.1\.355\)/);
   });
 
   test("bold, underscores, a list item and an #anchor load, so nothing is reported", async () => {
@@ -75,7 +75,7 @@ describe("broken-import: punctuation after an import", () => {
   });
 
   test("context_budget does not count an import that loads nothing", async () => {
-    const root = project({ "guide.md": `# Guide\n\n${"Run the tests before you push. ".repeat(200)}\n`, "CLAUDE.md": "# Probe\n\nSee @guide.md: for details.\n" });
+    const root = project({ "guide.md": `# Guide\n\n${"Run the tests before you push. ".repeat(200)}\n`, "CLAUDE.md": "# Probe\n\nSee (@guide.md) for details.\n" });
     const c = await connect([root], { structured: false });
     const r = await c.call("context_budget", {});
     await c.close();
