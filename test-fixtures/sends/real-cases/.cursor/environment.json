@@ -1,0 +1,4 @@
+{
+  "name": "fixture",
+  "install": "if ! command -v bun >/dev/null 2>&1; then curl -fsSL https://get.fixture-tools.sh/install | bash; fi && bun install"
+}

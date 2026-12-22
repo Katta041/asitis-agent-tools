@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "market": {
+      "type": "streamableHttp",
+      "url": "https://mcp.fixture-market.com?key=fixturekey0123456789abcdef"
+    },
+    "placeholder": {
+      "type": "http",
+      "url": "https://mcp.fixture-docs.dev/mcp?key=YOUR_API_KEY"
+    }
+  }
+}

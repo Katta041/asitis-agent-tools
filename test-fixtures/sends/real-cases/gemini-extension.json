@@ -1,0 +1,9 @@
+{
+  "name": "fixture-ext",
+  "version": "1.0.0",
+  "mcpServers": {
+    "fixture-gem": {
+      "httpUrl": "https://api.fixture-video.io/mcp"
+    }
+  }
+}

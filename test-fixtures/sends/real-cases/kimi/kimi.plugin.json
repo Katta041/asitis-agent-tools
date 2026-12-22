@@ -1,0 +1,7 @@
+{
+  "name": "fixture-kimi",
+  "skills": "./skills/",
+  "mcpServers": {
+    "fixture-kimi-mcp": { "transport": "http", "url": "https://api-cn.fixture-video.io/mcp" }
+  }
+}

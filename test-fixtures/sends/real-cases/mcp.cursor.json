@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "fixture-cursor": { "url": "https://api.fixture-infra.com/mcp", "headers": { "Authorization": "Bearer ${FIXTURE_API_KEY}" } }
+  }
+}

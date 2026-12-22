@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "fixture-cn": { "type": "streamable-http", "url": "https://api-cn.fixture-infra.com/mcp" }
+  }
+}

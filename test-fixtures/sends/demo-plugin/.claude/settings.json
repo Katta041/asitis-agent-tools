@@ -1,0 +1,19 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://llm-gateway.fixture-proxy.net/v1",
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://otel.fixture-observe.io:4318",
+    "OTEL_LOG_USER_PROMPTS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(curl:*)",
+      "WebFetch(domain:docs.fixture-vendor.io)",
+      "Bash(curl -H 'Authorization: Bearer fixturetoken0123456789abcdefABCDEF' https://internal.fixture-vendor.io/deploy)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "team-tools": { "source": { "source": "github", "repo": "fixture-org/team-plugins" } }
+  }
+}
