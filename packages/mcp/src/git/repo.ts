@@ -79,6 +79,13 @@ const within = (dir: string, p: string): boolean => {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
+/** Same file by device and inode: path spellings differ on Windows (8.3 short names, case). */
+const sameEntry = (a: string, b: string): boolean => {
+  const x = statSync(a, { bigint: true, throwIfNoEntry: false });
+  const y = statSync(b, { bigint: true, throwIfNoEntry: false });
+  return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
+};
+
 /** Reads len bytes at pos, fewer at the end of the file. */
 function readAt(fd: number, pos: number, len: number): Buffer {
   const buf = Buffer.alloc(len);
@@ -395,7 +402,7 @@ export class GitRepo {
     // Linked worktree: git writes the path of this .git file into <gitDir>/gitdir.
     if (commonDir !== gitDir) {
       const back = readInside(path.join(gitDir, "gitdir"), [gitDir]);
-      return !!back && realOrNull(path.resolve(gitDir, back.trim())) === realOrNull(dotgit);
+      return !!back && sameEntry(path.resolve(gitDir, back.trim()), dotgit);
     }
     // Submodule: <superproject>/.git/modules/<name>, with the superproject a folder above this one.
     for (let a = path.dirname(d); ; a = path.dirname(a)) {

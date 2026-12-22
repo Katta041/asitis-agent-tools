@@ -273,7 +273,7 @@ describe.skipIf(!hasGit)("budget --base", () => {
   test("warning lines in the Markdown are code spans too: no mention, autolink or HTML (review M3)", () => {
     const r = new Repo().write({ "AGENTS.md": words(5) });
     const base = r.commit();
-    const names = process.platform === "win32" ? ["@octocat x", "www.evil.example", "#1 :tada: ~~x~~"] : ["@octocat x", "www.evil.example", "<a href=https:/evil.example/x>click here</a>", "back\\slash `tick`"];
+    const names = process.platform === "win32" ? ["@octocat x", "www.evil.example", "#1 tada ~~x~~"] : ["@octocat x", "www.evil.example", "<a href=https:/evil.example/x>click here</a>", "back\\slash `tick`"];
     const big = "x".repeat(1_200_000);
     r.write(Object.fromEntries(names.map((n) => [`${n}/CLAUDE.md`, big])));
     const head = r.commit();

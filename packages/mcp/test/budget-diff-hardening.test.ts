@@ -27,9 +27,9 @@ interface Ran {
 
 /** Runs the CLI bundle and reports its peak memory (process.resourceUsage().maxRSS). */
 function run(cwd: string, ...args: string[]): Ran {
-  const script = `process.on("exit", () => process.stderr.write("\\nRSS " + process.resourceUsage().maxRSS + "\\n")); process.argv = [process.execPath, "asitis", ...JSON.parse(process.env.ASITIS_ARGS)]; await import(${JSON.stringify(pathToFileURL(CLI).href)});`;
+  const script = `process.on("exit", () => process.stderr.write("\\nRSS " + process.resourceUsage().maxRSS + "\\n")); process.argv = [process.execPath, "asitis", ...JSON.parse(process.env.ASITIS_ARGS)]; await import(process.env.ASITIS_CLI_URL);`;
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd, encoding: "utf8", env: { ...process.env, ASITIS_ARGS: JSON.stringify(["budget", "--root", cwd, ...args]), ASITIS_DEBUG: "" }, timeout: 60_000 });
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd, encoding: "utf8", env: { ...process.env, ASITIS_CLI_URL: pathToFileURL(CLI).href, ASITIS_ARGS: JSON.stringify(["budget", "--root", cwd, ...args]), ASITIS_DEBUG: "" }, timeout: 60_000 });
   const m = /\nRSS (\d+)\n$/.exec(r.stderr);
   return { code: r.status ?? -1, out: r.stdout, err: m ? r.stderr.slice(0, m.index) : r.stderr, rssMb: m ? Number(m[1]) / 1024 : -1, ms: Date.now() - t0 };
 }
