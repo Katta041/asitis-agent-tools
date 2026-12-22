@@ -456,6 +456,7 @@ npx -y asitis@0.4.12 lint CLAUDE.md AGENTS.md  # only these files
 npx -y asitis@0.4.12 lint --format sarif > asitis.sarif
 npx -y asitis@0.4.12 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
 npx -y asitis@0.4.12 budget                    # tokens each agent loads every session
+npx -y asitis@0.4.12 budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis@0.4.12 loads packages/api        # what each agent loads when it starts in packages/api
 npx -y asitis@0.4.12 sends                     # every outside host the agent setup here can send data to
 ```
@@ -511,6 +512,8 @@ repos:
 ```
 
 It is a static badge: it says you check your steering files with AsItIs, not that the last run passed. Pair it with the Action so it stays true.
+
+**Token change per pull request.** Add `budget-diff: true` to the Action (with `fetch-depth: 0` on checkout) and the job summary shows how many tokens each agent loads at session start before and after the pull request, file by file. `comment: true` also posts it as one pull request comment that later pushes edit. Details in [action/README.md](action/README.md#token-change-on-pull-requests).
 
 [`docs/ci.md`](docs/ci.md) covers the Action's inputs and SARIF upload, lefthook, husky and GitLab CI. Every flag and exit code is in [`docs/cli-contract.md`](docs/cli-contract.md).
 

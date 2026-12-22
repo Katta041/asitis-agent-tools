@@ -18,6 +18,7 @@ interface ActionInput {
 }
 interface ActionStep {
   id?: string;
+  name?: string;
   uses?: string;
   run?: string;
   shell?: string;
@@ -49,6 +50,9 @@ function tableNames(md: string, heading: string): string[] {
   const section = md.slice(start, end < 0 ? undefined : end);
   return [...section.matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]!);
 }
+
+/** Inputs read by the budget-diff step, not by run.sh. */
+const BUDGET_INPUTS = ["budget-diff", "budget-base", "comment", "github-token"];
 
 describe("action.yml", () => {
   test("is a composite action that runs the bundled CLI through action/run.sh", () => {
@@ -99,10 +103,29 @@ describe("action.yml", () => {
     const script = read("action/run.sh");
     for (const name of Object.keys(action.inputs)) {
       if (name === "upload-sarif") continue; // used by the upload step's if:, not by the script
+      if (BUDGET_INPUTS.includes(name)) continue; // the budget step's, below
       const v = `INPUT_${name.toUpperCase().replace(/-/g, "_")}`;
       expect(lint.env?.[v], v).toBe(`\${{ inputs.${name} }}`);
       expect(script, v).toContain(v);
     }
+  });
+
+  test("budget-diff is off by default and its step gets its inputs as INPUT_ variables", () => {
+    expect(action.inputs["budget-diff"]?.default).toBe("false");
+    expect(action.inputs["comment"]?.default).toBe("false");
+    const step = action.runs.steps.find((s) => s.id === "budget")!;
+    expect(step.if).toBe("inputs.budget-diff == 'true'");
+    expect(step.run).toBe('node "$GITHUB_ACTION_PATH/action/budget-diff.mjs"');
+    const script = read("action/budget-diff.mjs");
+    for (const name of [...BUDGET_INPUTS.filter((n) => n !== "budget-diff"), "root"]) {
+      const v = `INPUT_${name.toUpperCase().replace(/-/g, "_")}`;
+      expect(step.env?.[v], v).toBe(`\${{ inputs.${name} }}`);
+      expect(script, v).toContain(`env.${v}`);
+    }
+    // The lint step and the final pass or fail step are unchanged in order around it.
+    const ids = action.runs.steps.map((s) => s.id ?? s.name);
+    expect(ids.indexOf("budget")).toBe(ids.indexOf("lint") + 1);
+    expect(ids[ids.length - 1]).toBe("Fail on findings");
   });
 
   test("no run: block interpolates an input or step output, so file names cannot inject shell code", () => {
@@ -144,10 +167,21 @@ describe("example workflows ask for the least permission", () => {
 
   test("job-level permissions only add security-events: write (and actions: read for private repos)", () => {
     for (const w of workflows) {
-      for (const job of Object.values(w["jobs"] as Record<string, { permissions?: Record<string, string> }>)) {
-        for (const [k, v] of Object.entries(job.permissions ?? {})) expect(ALLOWED_JOB, `${k}: ${v}`).toContain(`${k}:${v}`);
+      for (const job of Object.values(w["jobs"] as Record<string, { permissions?: Record<string, string>; steps?: Array<{ with?: Record<string, unknown> }> }>)) {
+        // pull-requests: write only in a job that posts the budget comment.
+        const comments = (job.steps ?? []).some((s) => s.with?.["comment"] === true || s.with?.["comment"] === "true");
+        for (const [k, v] of Object.entries(job.permissions ?? {})) {
+          if (comments && `${k}:${v}` === "pull-requests:write") continue;
+          expect(ALLOWED_JOB, `${k}: ${v}`).toContain(`${k}:${v}`);
+        }
       }
     }
+  });
+
+  test("the budget-diff example fetches the history it compares with", () => {
+    const diffJobs = workflows.flatMap((w) => Object.values(w["jobs"] as Record<string, { steps?: Array<{ uses?: string; with?: Record<string, unknown> }> }>)).filter((j) => (j.steps ?? []).some((s) => s.with?.["budget-diff"] === true));
+    expect(diffJobs.length).toBeGreaterThan(0);
+    for (const j of diffJobs) expect(j.steps!.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
   });
 
   test("checkout never keeps the token, and setup-node comes before the action", () => {

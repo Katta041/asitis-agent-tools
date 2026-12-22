@@ -29,6 +29,8 @@ import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
+import { budgetDiff } from "../budget-diff.js";
+import { diffJson, diffMarkdown, diffText } from "./budget-diff.js";
 import { homeFromEnv, scanFolder, scanHome } from "../sends/scan.js";
 import { renderMarkdown, renderText, toJson } from "../sends/report.js";
 
@@ -75,7 +77,7 @@ Options for lint:
   --badge                  text: after a run with no errors or warnings, print a README badge
   --allow-partial          exit 0 or 1 as usual when the walk stops at a limit (default: exit 4)
 
-Options for budget: --root, --format text|json, --max-file-mb, --allow-broad-root.
+Options for budget: --root, --format text|json, --base <ref>, --head <ref>, --max-file-mb, --allow-broad-root.
 Options for loads: --root, --tool <list>, --format text|json, --max-file-mb, --allow-broad-root.
 Options for sends: --home, --json, --md, --all, --fail-on high|medium|info|never, --allow-partial.
 
@@ -119,7 +121,12 @@ every session, largest first. With a file, counts that file and what it imports.
 estimates. Exits 0 when the count ran, 2 on a usage or input error.
 
   --root <dir>             the one folder asitis may read (default: the current folder)
-  --format <f>             text (default) or json
+  --format <f>             text (default) or json; with --base also md (a table for a PR comment)
+  --base <ref>             compare with a branch, tag or commit (main, origin/main, HEAD~1, a SHA):
+                           per agent, per subfolder and per file. Reads the commit from .git
+                           directly: no checkout, no git binary, no network. A shallow clone
+                           needs the base fetched (actions/checkout fetch-depth: 0)
+  --head <ref>             with --base, compare with this commit instead of the working tree
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
 `;
@@ -416,6 +423,12 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
 async function budget(a: BudgetArgs, io: CliIO): Promise<number> {
   const { sandbox, rootShown } = await openSandbox(a.root, io, a);
   const deadline = new Deadline(RUN_BUDGET_MS);
+  if (a.base !== undefined) {
+    const d = await budgetDiff(sandbox, { base: a.base, ...(a.head !== undefined ? { head: a.head } : {}), deadline });
+    if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
+    io.out(a.format === "json" ? `${JSON.stringify(diffJson(d), null, 2)}\n` : a.format === "md" ? diffMarkdown(d) : diffText(d));
+    return EXIT.ok;
+  }
   if (a.path !== undefined) {
     const target = await namedFile(sandbox, a.path, io);
     const r = await fileBudgetReport(sandbox, target, deadline);

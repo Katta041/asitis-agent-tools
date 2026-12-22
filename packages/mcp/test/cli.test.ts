@@ -187,7 +187,7 @@ describe("one-line errors (exit 2)", () => {
     [["frobnicate"], /^asitis: unknown command "frobnicate"; the commands are lint, budget, loads and sends\n$/],
     [[], /^asitis: no command given; run asitis lint, asitis budget, asitis loads, asitis sends or asitis --help\n$/],
     [["budget", "--fail-on", "error"], /^asitis: --fail-on only applies to asitis lint\n$/],
-    [["budget", "--format", "sarif"], /^asitis: --format must be text or json, not "sarif"\n$/],
+    [["budget", "--format", "sarif"], /^asitis: --format must be text, json or md, not "sarif"\n$/],
   ])("%j", (args, pattern) => expectUserError(cli(args as string[]), pattern as RegExp));
   test("a file the user named that is not a steering file", () => {
     const dir = tmp({ "package.json": "{}\n" });

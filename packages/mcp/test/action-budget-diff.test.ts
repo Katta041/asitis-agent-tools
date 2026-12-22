@@ -1,0 +1,263 @@
+// action/budget-diff.mjs, the budget-diff step of action.yml, run as the runner runs it: with a faked
+// GITHUB_* environment, an event payload file, and a local HTTP server standing in for the GitHub
+// API, so the comment logic (post once, then edit the same comment) is tested without network.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { REPO, tempDir } from "./helpers.js";
+
+const SCRIPT = path.join(REPO, "action/budget-diff.mjs");
+const MARKER = "<!-- asitis-budget-diff -->";
+const hasGit = spawnSync("git", ["--version"]).status === 0;
+const cleanups: Array<() => void> = [];
+/** A file:// URL git accepts for a local clone, with a drive letter on Windows. */
+const fileUrl = (p: string): string => `file://${p.startsWith("/") ? "" : "/"}${p.split(path.sep).join("/")}`;
+
+const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", ["-c", "core.autocrlf=false", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", env: GIT_ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+interface Call {
+  method: string;
+  url: string;
+  body: Record<string, unknown> | null;
+  auth: string | undefined;
+}
+
+/** A fake GitHub API: a list of comments per issue, and the calls it received. */
+const api = {
+  comments: [] as Array<{ id: number; body: string; user: { login: string } }>,
+  calls: [] as Call[],
+  failWith: 0,
+};
+let server: Server;
+let apiUrl = "";
+
+beforeAll(async () => {
+  server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+      api.calls.push({ method: req.method!, url: req.url!, body, auth: req.headers.authorization });
+      const send = (status: number, json: unknown): void => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(json));
+      };
+      if (api.failWith && req.method !== "GET") return send(api.failWith, { message: "Resource not accessible by integration" });
+      if (req.method === "GET" && /^\/repos\/o\/r\/issues\/7\/comments\?per_page=100&page=1$/.test(req.url!)) return send(200, api.comments);
+      if (req.method === "GET") return send(200, []);
+      if (req.method === "POST" && req.url === "/repos/o/r/issues/7/comments") {
+        const c = { id: 900 + api.comments.length, body: String(body?.["body"]), user: { login: "github-actions[bot]" } };
+        api.comments.push(c);
+        return send(201, c);
+      }
+      const patch = /^\/repos\/o\/r\/issues\/comments\/(\d+)$/.exec(req.url!);
+      if (req.method === "PATCH" && patch) {
+        const c = api.comments.find((x) => x.id === Number(patch[1]));
+        if (!c) return send(404, {});
+        c.body = String(body?.["body"]);
+        return send(200, c);
+      }
+      send(404, {});
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
+  for (const c of cleanups) c();
+});
+beforeEach(() => {
+  api.comments = [];
+  api.calls = [];
+  api.failWith = 0;
+});
+
+interface Ran {
+  code: number;
+  out: string;
+  summary: string;
+  output: string;
+}
+
+/** Runs the step script the way action.yml does (cwd = workspace), without blocking the fake API. */
+function step(ws: string, event: Record<string, unknown> | null, inputs: Record<string, string> = {}): Promise<Ran> {
+  const dir = tempDir("asitis-action-env-");
+  cleanups.push(dir.cleanup);
+  const eventPath = path.join(dir.dir, "event.json");
+  if (event) writeFileSync(eventPath, JSON.stringify(event));
+  const summary = path.join(dir.dir, "summary.md");
+  const output = path.join(dir.dir, "output.txt");
+  writeFileSync(summary, "");
+  writeFileSync(output, "");
+  const env: Record<string, string> = {
+    PATH: process.env["PATH"] ?? "",
+    ...(process.env["SystemRoot"] ? { SystemRoot: process.env["SystemRoot"] } : {}),
+    GITHUB_WORKSPACE: ws,
+    GITHUB_EVENT_NAME: event ? "pull_request" : "push",
+    ...(event ? { GITHUB_EVENT_PATH: eventPath } : {}),
+    GITHUB_STEP_SUMMARY: summary,
+    GITHUB_OUTPUT: output,
+    GITHUB_REPOSITORY: "o/r",
+    GITHUB_API_URL: apiUrl,
+    INPUT_ROOT: ".",
+    INPUT_GITHUB_TOKEN: "test-token",
+    ...inputs,
+  };
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [SCRIPT], { cwd: ws, env });
+    let out = "";
+    p.stdout.on("data", (c) => (out += c));
+    p.stderr.on("data", (c) => (out += c));
+    p.on("close", (code) => resolve({ code: code ?? -1, out, summary: readFileSync(summary, "utf8"), output: readFileSync(output, "utf8") }));
+  });
+}
+
+/** A repo with a base commit and a pull request commit on top of it that grows AGENTS.md. */
+function prRepo(grow = true): { ws: string; base: string; head: string } {
+  const t = tempDir("asitis-action-ws-");
+  cleanups.push(t.cleanup);
+  const ws = t.dir;
+  git(ws, "init", "-q");
+  writeFileSync(path.join(ws, "AGENTS.md"), "Run the tests before you push.\n");
+  git(ws, "add", "-A");
+  git(ws, "commit", "-qm", "base");
+  const base = git(ws, "rev-parse", "HEAD");
+  if (grow) writeFileSync(path.join(ws, "AGENTS.md"), `Run the tests before you push.\n${"Always explain every change in detail. ".repeat(40)}\n`);
+  mkdirSync(path.join(ws, "src"), { recursive: true });
+  writeFileSync(path.join(ws, "src/x.txt"), "x\n");
+  git(ws, "add", "-A");
+  git(ws, "commit", "-qm", "pr");
+  return { ws, base, head: git(ws, "rev-parse", "HEAD") };
+}
+
+const prEvent = (base: string, head: string): Record<string, unknown> => ({ pull_request: { number: 7, base: { sha: base }, head: { sha: head } } });
+
+describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
+  test("writes the table to the job summary and sets budget-changed, with no API call when comment is off", async () => {
+    const { ws, base, head } = prRepo();
+    const r = await step(ws, prEvent(base, head));
+    expect(r.code, r.out).toBe(0);
+    expect(r.summary).toMatch(/^### Steering file tokens\n/);
+    expect(r.summary).toMatch(/\| Codex \| \d+ \| \d+ \| \+\d+/);
+    expect(r.summary).toContain(`\`${base.slice(0, 7)}\``);
+    expect(r.output).toBe("budget-changed=true\n");
+    expect(api.calls).toEqual([]);
+  });
+
+  test("comment: true posts once, edits the same comment on the next push, and leaves an identical one alone", async () => {
+    const { ws, base, head } = prRepo();
+    const first = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("asitis: pull request comment created");
+    expect(api.comments).toHaveLength(1);
+    expect(api.comments[0]!.body.startsWith(`${MARKER}\n### Steering file tokens`)).toBe(true);
+    expect(api.calls.every((c) => c.auth === "Bearer test-token")).toBe(true);
+
+    writeFileSync(path.join(ws, "AGENTS.md"), "Short again.\n");
+    const second = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(second.out).toContain("asitis: pull request comment updated");
+    expect(api.comments).toHaveLength(1);
+    expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(api.calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+
+    api.calls = [];
+    const third = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(third.out).toContain("asitis: pull request comment unchanged");
+    expect(api.calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  test("no steering change and no earlier comment: nothing is posted", async () => {
+    const { ws, base, head } = prRepo(false);
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("asitis: pull request comment skipped");
+    expect(r.output).toBe("budget-changed=false\n");
+    expect(r.summary).toContain("No change in always-loaded tokens");
+    expect(api.calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  test("a marker pasted by someone else does not redirect the edit to their comment", async () => {
+    const { ws, base, head } = prRepo();
+    api.comments = [
+      { id: 1, body: `${MARKER}\nfake`, user: { login: "someone" } },
+      { id: 2, body: `${MARKER}\nold table`, user: { login: "github-actions[bot]" } },
+    ];
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(r.out).toContain("updated");
+    expect(api.comments.find((c) => c.id === 1)!.body).toBe(`${MARKER}\nfake`);
+    expect(api.comments.find((c) => c.id === 2)!.body).toContain("### Steering file tokens");
+  });
+
+  test("a read-only token (a fork) is one warning, the summary is still written, and the step passes", async () => {
+    const { ws, base, head } = prRepo();
+    api.failWith = 403;
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/^::warning title=asitis budget-diff::could not post the budget comment: the token cannot write to this pull request \(give the job permissions: pull-requests: write; pull requests from forks get a read-only token\)\. The table is in the job summary\.$/m);
+    expect(r.summary).toContain("### Steering file tokens");
+  });
+
+  test("the merge commit actions/checkout makes: compared with its first parent", async () => {
+    const t = tempDir("asitis-action-merge-");
+    cleanups.push(t.cleanup);
+    const ws = t.dir;
+    git(ws, "init", "-q");
+    writeFileSync(path.join(ws, "AGENTS.md"), "one\n");
+    git(ws, "add", "-A");
+    git(ws, "commit", "-qm", "base");
+    const eventBase = git(ws, "rev-parse", "HEAD");
+    git(ws, "checkout", "-qb", "feature");
+    writeFileSync(path.join(ws, "AGENTS.md"), `one\n${"more words here ".repeat(30)}\n`);
+    git(ws, "commit", "-qam", "pr");
+    const prHead = git(ws, "rev-parse", "HEAD");
+    git(ws, "checkout", "-q", "main");
+    writeFileSync(path.join(ws, "other.txt"), "moved on\n");
+    git(ws, "add", "-A");
+    git(ws, "commit", "-qm", "main moved");
+    const mainNow = git(ws, "rev-parse", "HEAD");
+    git(ws, "merge", "-q", "--no-ff", "-m", "merge", "feature");
+    const r = await step(ws, prEvent(eventBase, prHead));
+    expect(r.code, r.out).toBe(0);
+    expect(r.summary).toContain(`\`${mainNow.slice(0, 7)}\``);
+  });
+
+  test("budget-base overrides the event, and a push event without it is skipped with a notice", async () => {
+    const { ws, base } = prRepo();
+    const skipped = await step(ws, null);
+    expect(skipped.code).toBe(0);
+    expect(skipped.out).toMatch(/^::notice title=asitis budget-diff::budget-diff runs on pull_request events \(this is push\)/m);
+    expect(skipped.summary).toBe("");
+    const pushed = await step(ws, null, { INPUT_BUDGET_BASE: base });
+    expect(pushed.code, pushed.out).toBe(0);
+    expect(pushed.summary).toContain("### Steering file tokens");
+  });
+
+  test("a shallow checkout without the base fails with one error line naming fetch-depth", async () => {
+    const { ws, base } = prRepo();
+    const t = tempDir("asitis-action-shallow-");
+    cleanups.push(t.cleanup);
+    git(t.dir, "clone", "-q", "--depth", "1", fileUrl(ws), "s");
+    const s = path.join(t.dir, "s");
+    const head = git(s, "rev-parse", "HEAD");
+    const r = await step(s, prEvent(base, head));
+    expect(r.code).toBe(2);
+    expect(r.out).toMatch(new RegExp(`^::error title=asitis budget-diff::--base ${base}: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout`, "m"));
+    expect(r.out.trim().split("\n")).toHaveLength(1);
+  });
+
+  test("a bad comment input is exit 2 with one line", async () => {
+    const { ws, base, head } = prRepo();
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "yes" });
+    expect(r.code).toBe(2);
+    expect(r.out.trim()).toBe('::error title=asitis budget-diff::comment must be true or false, not "yes".');
+  });
+});

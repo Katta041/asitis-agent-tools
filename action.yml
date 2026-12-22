@@ -59,6 +59,22 @@ inputs:
     description: Fail the job when the repo's .asitisrc.json (a rule turned off, a lower severity, an ignore pattern) or the baseline hides a security finding. Set to false to let them through.
     required: false
     default: "true"
+  budget-diff:
+    description: Set to true to write the change in always-loaded tokens per agent (this pull request against its base) to the job summary. Needs the base commit in the clone, so set fetch-depth 0 on actions/checkout.
+    required: false
+    default: "false"
+  budget-base:
+    description: The commit, branch or tag budget-diff compares with. Empty uses the pull request's base. Set it to run budget-diff on push events.
+    required: false
+    default: ""
+  comment:
+    description: With budget-diff, also post the table as one pull request comment and edit that comment on later pushes. Needs pull-requests write permission; never fails the job.
+    required: false
+    default: "false"
+  github-token:
+    description: Token for the pull request comment. Only used when comment is true.
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   exit-code:
@@ -76,6 +92,9 @@ outputs:
   sarif-file:
     description: Path of the SARIF file written, or empty.
     value: ${{ steps.lint.outputs.sarif-file }}
+  budget-changed:
+    description: With budget-diff, true when the always-loaded tokens of any agent changed, false when not, empty when budget-diff did not run.
+    value: ${{ steps.budget.outputs.budget-changed }}
 
 runs:
   using: composite
@@ -96,6 +115,19 @@ runs:
         INPUT_FAIL_ON_HIDDEN_SECURITY: ${{ inputs.fail-on-hidden-security }}
         INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+
+    # budget-diff: off by default, so the action does what it always did unless asked. Runs before
+    # the lint result fails the job, so the table is there even when the lint finds errors.
+    - id: budget
+      name: Token change for this pull request
+      if: inputs.budget-diff == 'true'
+      shell: bash
+      env:
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_BUDGET_BASE: ${{ inputs.budget-base }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/action/budget-diff.mjs"
 
     # continue-on-error: on a private repo without GitHub Code Security the upload returns 403
     # ("Code scanning is not enabled"). That must not turn a clean lint red, nor hide a failing one:
