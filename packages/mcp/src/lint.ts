@@ -89,8 +89,10 @@ const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
 /**
  * OpenCode agent fields (https://opencode.ai/docs/agents, read 2 December 2026): mode (primary,
  * subagent or all), steps, permissions, hidden, disabled, system and request, plus the legacy fields
- * the page still lists (temperature, top_p, prompt, permission, disable, maxSteps, and tools as a map
- * of tool names to true or false). A repo that shares one folder of agents between OpenCode and
+ * the page listed then (temperature, top_p, prompt, permission, disable, maxSteps, and tools as a map
+ * of tool names to true or false). Rechecked 22 December 2026: the page no longer lists the legacy
+ * fields; current ones are description, mode, model, system, permissions, steps, hidden, color,
+ * disabled and request. A repo that shares one folder of agents between OpenCode and
  * Claude Code writes them in .claude/agents too; they are another tool's format, not typos of Claude Code keys.
  */
 const OPENCODE_AGENT_KEYS = new Set(["mode", "steps", "permissions", "hidden", "disabled", "system", "request", "temperature", "top_p", "prompt", "permission", "disable", "maxSteps", "options"]);

@@ -1,6 +1,6 @@
 // field-type (review): write a yes/no-style word as a YAML boolean, for Cursor's alwaysApply.
-// Cursor rules docs (https://cursor.com/docs/context/rules, read 14 October 2026) show alwaysApply
-// as true or false; "yes" or a quoted "true" is a string there. Review, not safe: once it is a real
+// Cursor rules docs (now Grok Build, https://docs.grok.com/build/agents-window/rules, moved from
+// cursor.com/docs/context/rules; read 22 December 2026) show alwaysApply as true or false; "yes" or a quoted "true" is a string there. Review, not safe: once it is a real
 // boolean the rule may start applying to every chat, which is what the author meant but changes
 // behaviour. Other field-type findings (a list where a string belongs) have no mechanical fix.
 
