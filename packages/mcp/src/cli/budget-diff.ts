@@ -63,10 +63,10 @@ export function diffText(d: BudgetDiff): string {
 }
 
 /** A value for a Markdown table cell: escaped, in a code span, with no way to close the span or the cell. */
-export function mdCode(s: string, max = 120): string {
+export function mdCode(s: string, max = 120, table = true): string {
   // One pass: a backslash is doubled, so none can sit before the escaped | and turn it back into a
   // cell separator; a backtick would end the code span, so it becomes a quote.
-  const t = esc(s, max).replace(/[\\`|]/g, (c) => (c === "\\" ? "\\\\" : c === "`" ? "'" : "\\|"));
+  const t = table ? esc(s, max).replace(/[\\`|]/g, (c) => (c === "\\" ? "\\\\" : c === "`" ? "'" : "\\|")) : esc(s, max).replace(/`/g, "'");
   return `\`${t}\``;
 }
 
@@ -100,7 +100,9 @@ export function diffMarkdown(d: BudgetDiff): string {
   if (d.foldersNotCompared) out.push("", `${n(d.foldersNotCompared)} more subfolders with changed steering files were not compared.`);
   if (d.warnings.length) {
     out.push("");
-    for (const x of d.warnings.slice(0, 10)) out.push(`- ${esc(x, 300).replace(/[<>*_[\]`|@]/g, (c) => `\\${c}`)}`);
+    // Whole line in one code span, like the file names in the tables: a warning names files from the
+    // pull request, and nothing in a code span becomes a link, mention, emoji or HTML.
+    for (const x of d.warnings.slice(0, 10)) out.push(`- ${mdCode(x, 400, false)}`);
   }
   out.push("", `<sub>asitis ${VERSION}. Project files only: ~/.claude/CLAUDE.md, personal skills and plugins are not counted.</sub>`);
   return `${out.join("\n")}\n`;

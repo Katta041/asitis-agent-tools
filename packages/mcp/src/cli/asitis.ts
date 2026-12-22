@@ -122,7 +122,8 @@ estimates. Exits 0 when the count ran, 2 on a usage or input error.
 
   --root <dir>             the one folder asitis may read (default: the current folder)
   --format <f>             text (default) or json; with --base also md (a table for a PR comment)
-  --base <ref>             compare with a branch, tag or commit (main, origin/main, HEAD~1, a SHA):
+  --base <ref>             compare with a branch, tag or commit (main, origin/main, HEAD~1, a SHA,
+                           or main...HEAD for the merge base):
                            per agent, per subfolder and per file. Reads the commit from .git
                            directly: no checkout, no git binary, no network. A shallow clone
                            needs the base fetched (actions/checkout fetch-depth: 0)

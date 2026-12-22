@@ -10,7 +10,7 @@ import { TOOL_NAME } from "./kinds.js";
 import { scopeOf } from "./load/files.js";
 import { loadContext, plan, type LoadContext, type ToolId } from "./load/index.js";
 import { UserError, type Sandbox } from "./paths.js";
-import { GitRepo, MissingObject } from "./git/repo.js";
+import { GitDamaged, GitRepo, MissingObject } from "./git/repo.js";
 import { TreeSandbox, walkTree } from "./git/tree-sandbox.js";
 
 /** Most subfolders compared; a PR that touches more lists the first ones by name. */
@@ -63,9 +63,10 @@ const name = (t: string): string => TOOL_NAME[t] ?? t;
 const short = (sha: string): string => sha.slice(0, 7);
 
 /** "git fetch origin main" for a name or SHA; a rev with ~ or ^ steps cannot be fetched by name. */
-const fetchHint = (rev: string): string => (/[~^]/.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow (or git fetch origin ${rev})`);
+const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow (or git fetch origin ${rev})`);
 
 function missingMessage(repo: GitRepo, flag: string, rev: string): string {
+  if (repo.skippedAlternates) return `${flag} ${rev}: this clone borrows objects from another repository (objects/info/alternates), which asitis does not read; run git repack -a -d to copy them in, then try again`;
   if (repo.shallow) return `${flag} ${rev}: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchHint(rev)}`;
   if (repo.partial) return `${flag} ${rev}: this is a partial clone (--filter) and the files of that commit were never downloaded; clone without --filter (in GitHub Actions, leave filter unset on actions/checkout)`;
   return `${flag} ${rev}: this clone is missing objects for that commit; run git fetch origin and try again`;
@@ -73,23 +74,37 @@ function missingMessage(repo: GitRepo, flag: string, rev: string): string {
 
 function resolveRev(repo: GitRepo, flag: string, rev: string): string {
   if (!rev.trim()) throw new UserError(`${flag} needs a branch, tag or commit`);
-  if (rev.includes("..")) throw new UserError(`${flag} takes one commit, not a range; for a branch's changes pass the merge base: ${flag} "$(git merge-base main HEAD)"`);
+  if (rev.replace("...", "").includes("..")) throw new UserError(`${flag} takes one commit, not a range; for a branch's changes pass ${flag} main...HEAD (their merge base)`);
   let sha: string | null;
   try {
     sha = repo.resolve(rev);
   } catch (e) {
     if (e instanceof MissingObject) throw new UserError(missingMessage(repo, flag, rev));
-    throw e;
+    throw damaged(e, flag, rev);
   }
   if (sha) return sha;
   if (repo.shallow) throw new UserError(`${flag} ${rev}: not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run git fetch origin ${rev}`);
   throw new UserError(`${flag} ${rev}: no branch, tag or commit by that name here; check the spelling, or run git fetch origin ${rev} first`);
 }
 
-async function treeContext(like: Sandbox, repo: GitRepo, sub: string, commit: string, eolPeer: Sandbox | null, deadline: Deadline | undefined): Promise<LoadContext> {
+/**
+ * Anything other than a UserError or a missing object, thrown while reading git data, means the
+ * repository is damaged or not one git wrote: a one-line exit 2 that says to run git fsck, never
+ * "internal error, please report it". The reason never names a path.
+ */
+function damaged(e: unknown, flag: string, rev: string): unknown {
+  if (e instanceof UserError) return e;
+  const why = (e instanceof Error ? e.message : String(e)).replace(/(?:[A-Za-z]:\\|\/)\S*/g, "<path>").split("\n")[0]!.slice(0, 160);
+  if (e instanceof GitDamaged || e instanceof Error) return new UserError(`${flag} ${rev}: the git object store here could not be read (${why}); run git fsck`);
+  return e;
+}
+
+async function treeContext(like: Sandbox, repo: GitRepo, sub: string, commit: string, eolPeer: Sandbox | null, headTree: string | null, deadline: Deadline | undefined): Promise<LoadContext> {
   const rootTree = repo.subtree(repo.commit(commit).tree, sub);
-  const sb = TreeSandbox.over(like, repo, rootTree, eolPeer);
-  return loadContext(sb, deadline, walkTree(sb, deadline ? { deadline } : {}));
+  const sb = TreeSandbox.over(like, repo, rootTree, eolPeer, headTree);
+  const ctx = await loadContext(sb, deadline, walkTree(sb, deadline ? { deadline } : {}));
+  if (sb.damage) throw sb.damage;
+  return ctx;
 }
 
 interface FileSeen {
@@ -193,6 +208,7 @@ export async function budgetDiff(sandbox: Sandbox, opts: DiffOptions): Promise<B
   try {
     const sub = path.relative(repo.top, sandbox.primary.real).split(path.sep).join("/");
     if (sub === ".." || sub.startsWith("../") || path.isAbsolute(sub)) throw new UserError("the root folder is outside the git repository it was found in; pass a --root inside the repository");
+    repo.limits = { blobBytes: sandbox.maxFileBytes, ...(opts.deadline ? { deadline: opts.deadline } : {}) };
     const baseSha = resolveRev(repo, "--base", opts.base);
     const headSha = opts.head !== undefined ? resolveRev(repo, "--head", opts.head) : null;
     const side = async <T>(flag: string, rev: string, f: () => Promise<T>): Promise<T> => {
@@ -200,11 +216,21 @@ export async function budgetDiff(sandbox: Sandbox, opts: DiffOptions): Promise<B
         return await f();
       } catch (e) {
         if (e instanceof MissingObject) throw new UserError(missingMessage(repo, flag, rev));
-        throw e;
+        throw damaged(e, flag, rev);
       }
     };
-    const head = headSha ? await side("--head", opts.head!, () => treeContext(sandbox, repo, sub, headSha, null, opts.deadline)) : await loadContext(sandbox, opts.deadline);
-    const base = await side("--base", opts.base, () => treeContext(sandbox, repo, sub, baseSha, headSha ? null : sandbox, opts.deadline));
+    // For the working tree: HEAD's tree, so withPeerEol can tell a checkout's CRLF from a committed one.
+    let headTree: string | null = null;
+    if (!headSha) {
+      try {
+        const at = repo.resolve("HEAD");
+        headTree = at ? repo.subtree(repo.commit(at).tree, sub) : null;
+      } catch {
+        headTree = null;
+      }
+    }
+    const head = headSha ? await side("--head", opts.head!, () => treeContext(sandbox, repo, sub, headSha, null, null, opts.deadline)) : await loadContext(sandbox, opts.deadline);
+    const base = await side("--base", opts.base, () => treeContext(sandbox, repo, sub, baseSha, headSha ? null : sandbox, headTree, opts.deadline));
     return await side(headSha ? "--base or --head" : "--base", headSha ? `${opts.base} or ${opts.head}` : opts.base, () => compare(base, head, { ref: opts.base, commit: baseSha }, { ref: opts.head ?? "working tree", commit: headSha }));
   } finally {
     repo.close();

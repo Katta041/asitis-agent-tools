@@ -32,7 +32,7 @@ interface Call {
 
 /** A fake GitHub API: a list of comments per issue, and the calls it received. */
 const api = {
-  comments: [] as Array<{ id: number; body: string; user: { login: string } }>,
+  comments: [] as Array<{ id: number; body: string; user: { login: string; type: string } }>,
   calls: [] as Call[],
   failWith: 0,
 };
@@ -54,7 +54,7 @@ beforeAll(async () => {
       if (req.method === "GET" && /^\/repos\/o\/r\/issues\/7\/comments\?per_page=100&page=1$/.test(req.url!)) return send(200, api.comments);
       if (req.method === "GET") return send(200, []);
       if (req.method === "POST" && req.url === "/repos/o/r/issues/7/comments") {
-        const c = { id: 900 + api.comments.length, body: String(body?.["body"]), user: { login: "github-actions[bot]" } };
+        const c = { id: 900 + api.comments.length, body: String(body?.["body"]), user: { login: "github-actions[bot]", type: "Bot" } };
         api.comments.push(c);
         return send(201, c);
       }
@@ -188,8 +188,8 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
   test("a marker pasted by someone else does not redirect the edit to their comment", async () => {
     const { ws, base, head } = prRepo();
     api.comments = [
-      { id: 1, body: `${MARKER}\nfake`, user: { login: "someone" } },
-      { id: 2, body: `${MARKER}\nold table`, user: { login: "github-actions[bot]" } },
+      { id: 1, body: `${MARKER}\nfake`, user: { login: "someone", type: "User" } },
+      { id: 2, body: `${MARKER}\nold table`, user: { login: "github-actions[bot]", type: "Bot" } },
     ];
     const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
     expect(r.out).toContain("updated");
@@ -225,7 +225,7 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
     git(ws, "commit", "-qm", "main moved");
     const mainNow = git(ws, "rev-parse", "HEAD");
     git(ws, "merge", "-q", "--no-ff", "-m", "merge", "feature");
-    const r = await step(ws, prEvent(eventBase, prHead));
+    const r = await step(ws, prEvent(eventBase, prHead), { GITHUB_SHA: git(ws, "rev-parse", "HEAD") });
     expect(r.code, r.out).toBe(0);
     expect(r.summary).toContain(`\`${mainNow.slice(0, 7)}\``);
   });
@@ -241,6 +241,49 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
     expect(pushed.summary).toContain("### Steering file tokens");
   });
 
+  test("a marker comment by anyone but the bot is never edited, even when the bot has none (review S4)", async () => {
+    const { ws, base, head } = prRepo();
+    api.comments = [
+      { id: 1, body: `${MARKER}\nplanted`, user: { login: "pr-author", type: "User" } },
+      { id: 3, body: `${MARKER}\nlooks like the bot`, user: { login: "github-actions[bot]", type: "User" } },
+    ];
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true" });
+    expect(r.out).toContain("asitis: pull request comment created");
+    expect(api.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+    expect(api.comments.find((c) => c.id === 1)!.body).toBe(`${MARKER}\nplanted`);
+    // With comment-author set (a PAT or app token), only that account's comment is edited.
+    api.calls = [];
+    api.comments = [{ id: 5, body: `${MARKER}\nold`, user: { login: "my-app[bot]", type: "Bot" } }];
+    const own = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true", INPUT_COMMENT_AUTHOR: "my-app[bot]" });
+    expect(own.out).toContain("asitis: pull request comment updated");
+    expect(api.comments).toHaveLength(1);
+  });
+
+  test("with the pull request head checked out, the base is the merge base, not the moved base branch (review S5)", async () => {
+    const t = tempDir("asitis-action-headco-");
+    cleanups.push(t.cleanup);
+    const ws = t.dir;
+    git(ws, "init", "-q");
+    writeFileSync(path.join(ws, "AGENTS.md"), "one\n");
+    git(ws, "add", "-A");
+    git(ws, "commit", "-qm", "base");
+    const fork = git(ws, "rev-parse", "HEAD");
+    git(ws, "checkout", "-qb", "feature");
+    writeFileSync(path.join(ws, "CLAUDE.md"), "two words\n");
+    git(ws, "add", "-A");
+    git(ws, "commit", "-qm", "pr");
+    const prHead = git(ws, "rev-parse", "HEAD");
+    git(ws, "checkout", "-q", "main");
+    writeFileSync(path.join(ws, "AGENTS.md"), `one\n${"main moved on ".repeat(50)}\n`);
+    git(ws, "commit", "-qam", "main moved");
+    const mainNow = git(ws, "rev-parse", "HEAD");
+    git(ws, "checkout", "-q", "feature");
+    const r = await step(ws, prEvent(mainNow, prHead), { GITHUB_SHA: "f".repeat(40) });
+    expect(r.code, r.out).toBe(0);
+    expect(r.summary).toContain(`\`${fork.slice(0, 7)}\``);
+    expect(r.summary).toMatch(/\| Codex \| \d+ \| \d+ \| 0 \|/);
+  });
+
   test("a shallow checkout without the base fails with one error line naming fetch-depth", async () => {
     const { ws, base } = prRepo();
     const t = tempDir("asitis-action-shallow-");
@@ -250,7 +293,7 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
     const head = git(s, "rev-parse", "HEAD");
     const r = await step(s, prEvent(base, head));
     expect(r.code).toBe(2);
-    expect(r.out).toMatch(new RegExp(`^::error title=asitis budget-diff::--base ${base}: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout`, "m"));
+    expect(r.out).toMatch(new RegExp(`^::error title=asitis budget-diff::--base ${base}\\.\\.\\.HEAD: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout`, "m"));
     expect(r.out.trim().split("\n")).toHaveLength(1);
   });
 

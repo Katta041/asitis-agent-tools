@@ -71,6 +71,10 @@ inputs:
     description: With budget-diff, also post the table as one pull request comment and edit that comment on later pushes. Needs pull-requests write permission; never fails the job.
     required: false
     default: "false"
+  comment-author:
+    description: Login of the account that owns the budget comment. Only a comment by this account that starts with the hidden marker is ever edited. Change it when github-token is a PAT or an app token.
+    required: false
+    default: github-actions[bot]
   github-token:
     description: Token for the pull request comment. Only used when comment is true.
     required: false
@@ -116,19 +120,6 @@ runs:
         INPUT_ALLOW_PARTIAL: ${{ inputs.allow-partial }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
 
-    # budget-diff: off by default, so the action does what it always did unless asked. Runs before
-    # the lint result fails the job, so the table is there even when the lint finds errors.
-    - id: budget
-      name: Token change for this pull request
-      if: inputs.budget-diff == 'true'
-      shell: bash
-      env:
-        INPUT_ROOT: ${{ inputs.root }}
-        INPUT_BUDGET_BASE: ${{ inputs.budget-base }}
-        INPUT_COMMENT: ${{ inputs.comment }}
-        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: node "$GITHUB_ACTION_PATH/action/budget-diff.mjs"
-
     # continue-on-error: on a private repo without GitHub Code Security the upload returns 403
     # ("Code scanning is not enabled"). That must not turn a clean lint red, nor hide a failing one:
     # the next step decides the job from the lint exit code alone.
@@ -140,7 +131,25 @@ runs:
         sarif_file: ${{ steps.lint.outputs.sarif-file }}
         category: asitis
 
+    # budget-diff: off by default, so the action does what it always did unless asked. After the
+    # SARIF upload, so a budget failure (a shallow clone) never skips the upload, and before the lint
+    # result fails the job, so the table is there even when the lint finds errors.
+    - id: budget
+      name: Token change for this pull request
+      if: inputs.budget-diff == 'true'
+      shell: bash
+      env:
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_BUDGET_BASE: ${{ inputs.budget-base }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_COMMENT_AUTHOR: ${{ inputs.comment-author }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/action/budget-diff.mjs"
+
+    # Runs after a failed budget-diff step too, so the lint result is still reported; not after a
+    # failed lint step, which has already said why in its own error line.
     - name: Fail on findings
+      if: ${{ !cancelled() && steps.lint.outcome == 'success' }}
       shell: bash
       env:
         EXIT_CODE: ${{ steps.lint.outputs.exit-code }}

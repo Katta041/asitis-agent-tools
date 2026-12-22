@@ -11,7 +11,7 @@ import { dp } from "../escape.js";
 import { classify, inMemoryFolder, isSteering } from "../kinds.js";
 import { CAPS } from "../limits.js";
 import { commonRefusal, policyRefusal, READ_POLICIES, Sandbox, UserError, type OpenedFile, type ReadClass, type Resolved, type Root, type SandboxOptions } from "../paths.js";
-import { MissingObject, type GitRepo, type TreeEntry } from "./repo.js";
+import { GitDamaged, MissingObject, type GitRepo, type TreeEntry } from "./repo.js";
 
 type Look =
   | { state: "file" | "dir"; rel: string; sha: string | null; symlink: boolean }
@@ -32,15 +32,17 @@ export class TreeSandbox extends Sandbox {
     readonly repo: GitRepo,
     /** The tree at the root folder, or null when the folder did not exist in that commit. */
     readonly rootTree: string | null,
-    /** The working copy, to read a blob with the line endings the checkout has (see open). */
+    /** The working copy, to read a blob with the line endings the checkout has (see withPeerEol). */
     private readonly eolPeer: Sandbox | null,
+    /** The root folder's tree at HEAD, which tells a checkout's CRLF from a committed one. */
+    private readonly headTree: string | null,
   ) {
     super(roots, opts);
   }
 
   /** A sandbox over `rootTree`, shown and resolved at the same paths as `like` (the disk sandbox). */
-  static over(like: Sandbox, repo: GitRepo, rootTree: string | null, eolPeer: Sandbox | null): TreeSandbox {
-    return new TreeSandbox([like.primary], { maxFileBytes: like.maxFileBytes }, repo, rootTree, eolPeer);
+  static over(like: Sandbox, repo: GitRepo, rootTree: string | null, eolPeer: Sandbox | null = null, headTree: string | null = null): TreeSandbox {
+    return new TreeSandbox([like.primary], { maxFileBytes: like.maxFileBytes }, repo, rootTree, eolPeer, headTree);
   }
 
   private entries(treeSha: string | null): TreeEntry[] {
@@ -68,6 +70,8 @@ export class TreeSandbox extends Sandbox {
         if (!e) return { state: "missing" };
         const last = i === pending.length - 1;
         if (e.type === "symlink" && (!last || followLast)) {
+          // git keeps a symlink's target in a blob; a real one is a short path.
+          if (this.repo.info(e.sha).size > 4096) return { state: "outside" };
           const target = this.repo.read(e.sha).data.toString("utf8");
           if (!target || path.posix.isAbsolute(target) || /^[A-Za-z]:[\\/]/.test(target) || target.includes("\0")) return { state: "outside" };
           symlink = true;
@@ -116,6 +120,13 @@ export class TreeSandbox extends Sandbox {
     return { real: this.abs(l.rel), rel: l.rel, root: this.primary };
   }
 
+  /**
+   * The first damaged or missing object a read hit. loadContext turns a failed open into "not read",
+   * which would make a broken base look like a base without that file, so budgetDiff checks this
+   * after the walk and fails with one line instead.
+   */
+  damage: Error | null = null;
+
   override async open(p: string, baseDir?: string): Promise<OpenedFile> {
     return this.read(p, baseDir, (rel) => policyRefusal(rel), () => this.maxFileBytes, " (raise it with --max-file-mb)", undefined, true);
   }
@@ -129,7 +140,16 @@ export class TreeSandbox extends Sandbox {
     return this.read(p, opts.baseDir, refuse, limit, ` for ${policy.label}`, opts.headBytes, false);
   }
 
-  private async read(
+  private async read(...args: Parameters<TreeSandbox["readUnchecked"]>): Promise<OpenedFile> {
+    try {
+      return await this.readUnchecked(...args);
+    } catch (e) {
+      if (e instanceof GitDamaged || e instanceof MissingObject) this.damage ??= e;
+      throw e;
+    }
+  }
+
+  private async readUnchecked(
     p: string,
     baseDir: string | undefined,
     refuse: (rel: string) => string | null | Promise<string | null>,
@@ -154,7 +174,7 @@ export class TreeSandbox extends Sandbox {
     if (headBytes === undefined && size > maxBytes) throw new UserError(`File too large: ${input} is ${mb(size)}; the limit is ${mb(maxBytes)}${limitHint}.`);
     let buf = this.repo.read(l.sha).data;
     if (headBytes !== undefined) buf = buf.subarray(0, Math.max(0, Math.min(buf.length, headBytes)));
-    else if (matchEol && this.eolPeer && lex) buf = await this.withPeerEol(buf, lex.abs);
+    else if (matchEol && this.eolPeer && lex) buf = await this.withPeerEol(buf, lex.abs, lex.rel);
     const out: OpenedFile = { ...r, buf, stat: fakeStats(buf.length) };
     if (lex && lex.rel && lex.rel.toLowerCase() !== r.rel.toLowerCase()) {
       out.linkTarget = r.rel;
@@ -166,11 +186,14 @@ export class TreeSandbox extends Sandbox {
 
   /**
    * A checkout on Windows (core.autocrlf, or eol=crlf in .gitattributes) turns LF into CRLF, and the
-   * token estimate counts the extra characters. When the same file in the working copy uses CRLF and
-   * the stored blob has none, the base gets CRLF too, so an unchanged file never shows a change.
+   * token estimate counts the extra characters. When the working copy uses CRLF, and the file as
+   * committed at HEAD has no CR either (so the CRLF came from the checkout, not from a commit), the
+   * base is read with CRLF too, so an unchanged file never shows a change.
    */
-  private async withPeerEol(buf: Buffer, abs: string): Promise<Buffer> {
-    if (buf.includes(13) || !buf.includes(10)) return buf;
+  private async withPeerEol(buf: Buffer, abs: string, rel: string): Promise<Buffer> {
+    if (buf.includes(13) || !buf.includes(10) || !this.headTree) return buf;
+    const atHead = this.repo.blobAt(this.headTree, rel);
+    if (!atHead || this.repo.info(atHead).size > this.maxFileBytes || this.repo.read(atHead).data.includes(13)) return buf;
     const peer = await this.eolPeer!.open(abs).catch(() => null);
     if (!peer || !peer.buf.includes(13)) return buf;
     const crlf = peer.buf.toString("latin1").split("\r\n").length - 1;

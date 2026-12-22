@@ -52,7 +52,7 @@ function tableNames(md: string, heading: string): string[] {
 }
 
 /** Inputs read by the budget-diff step, not by run.sh. */
-const BUDGET_INPUTS = ["budget-diff", "budget-base", "comment", "github-token"];
+const BUDGET_INPUTS = ["budget-diff", "budget-base", "comment", "comment-author", "github-token"];
 
 describe("action.yml", () => {
   test("is a composite action that runs the bundled CLI through action/run.sh", () => {
@@ -124,8 +124,11 @@ describe("action.yml", () => {
     }
     // The lint step and the final pass or fail step are unchanged in order around it.
     const ids = action.runs.steps.map((s) => s.id ?? s.name);
-    expect(ids.indexOf("budget")).toBe(ids.indexOf("lint") + 1);
+    // After the SARIF upload, so a failed budget step (a shallow clone) never skips the upload; the
+    // final step still reports the lint result after a failed budget step, but not after a failed lint.
+    expect(ids.indexOf("budget")).toBe(ids.indexOf("Upload SARIF to code scanning") + 1);
     expect(ids[ids.length - 1]).toBe("Fail on findings");
+    expect(action.runs.steps[action.runs.steps.length - 1]!.if).toBe("${{ !cancelled() && steps.lint.outcome == 'success' }}");
   });
 
   test("no run: block interpolates an input or step output, so file names cannot inject shell code", () => {

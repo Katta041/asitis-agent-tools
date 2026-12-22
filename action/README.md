@@ -101,6 +101,7 @@ The upload uses `github/codeql-action/upload-sarif`, pinned to a commit inside `
 | `budget-diff` | `false` | `true` writes the change in always-loaded tokens per agent, this pull request against its base, to the job summary. Needs `fetch-depth: 0` on checkout. See [Token change on pull requests](#token-change-on-pull-requests). |
 | `budget-base` | empty | The commit, branch or tag `budget-diff` compares with. Empty uses the pull request's base. Set it to use `budget-diff` on push events. |
 | `comment` | `false` | With `budget-diff`, also post the table as a pull request comment, and edit that same comment on later pushes. Needs `pull-requests: write`. A failed post is a warning, never a failure. |
+| `comment-author` | `github-actions[bot]` | The account that owns the budget comment. Only a comment by this account that starts with the hidden marker is edited, never anyone else's. Set it when `github-token` is a personal or app token. |
 | `github-token` | `${{ github.token }}` | Token for that comment. Only read when `comment` is `true`. |
 
 ## Outputs
@@ -161,6 +162,10 @@ jobs:
           comment: true
 ```
 
+Which commit is the base: with the default pull request checkout (the merge commit GitHub makes), its first parent, so the table shows exactly this pull request's change. If you check out the pull request's head instead, the merge base of the base branch and that head, so commits that landed on the base branch since the branch was cut do not show up reversed. `budget-base` overrides both.
+
+Don't switch to `pull_request_target` to get comments on fork pull requests unless you have to. The Action never runs code from the checkout, but under that trigger the token can write to your repo. If you do use it: keep the job's `permissions` to `contents: read` and `pull-requests: write`, keep `persist-credentials: false`, and run nothing else from the pull request's files in that job.
+
 The counts are estimates (about 4 characters per token), and only project files count: `~/.claude/CLAUDE.md`, personal skills and plugins are not in the repo. Locally, `asitis budget --base main` prints the same comparison against the working tree.
 
 ## Adopting it on a repo with existing findings
@@ -206,8 +211,8 @@ The badge is static. It says the repo's steering files are checked by this Actio
 1. Checks that `node --version` is 22.13 or later. If not, it prints one line telling you to add `actions/setup-node`, and exits 2.
 2. Runs `node action/asitis.mjs lint --format github` (or the format you chose), with `--fail-on-hidden-security` unless you turned it off. Each finding becomes one `::error`, `::warning` or `::notice` line. Text from your files is escaped, so a file cannot start a workflow command of its own.
 3. If `sarif-file` is set, runs a second pass with `--format sarif` into that file.
-4. If `budget-diff` is `true`, runs `node action/budget-diff.mjs`: `asitis budget --base <base>` twice (JSON for the `budget-changed` output, Markdown for the job summary) and, with `comment: true`, one GitHub API call to list the pull request's comments and one to post or edit its own. That comment is the only network call the Action makes itself.
-5. If `upload-sarif` is `true`, uploads the file. A failed upload is a warning, not a failure.
+4. If `upload-sarif` is `true`, uploads the file. A failed upload is a warning, not a failure.
+5. If `budget-diff` is `true`, runs `node action/budget-diff.mjs`: `asitis budget --base <base>` twice (JSON for the `budget-changed` output, Markdown for the job summary) and, with `comment: true`, one GitHub API call to list the pull request's comments and one to post or edit its own (only a comment by `comment-author`). The token is never passed to the CLI. That comment is the only network call the Action makes itself.
 6. Fails the step if the lint pass exited non-zero. A partial run (exit 4) still writes the counts and the SARIF file first.
 
 Inputs are handed to the script as environment variables, never pasted into shell code, so a strange path or file name cannot run commands.

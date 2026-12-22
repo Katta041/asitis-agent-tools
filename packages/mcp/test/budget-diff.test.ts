@@ -270,6 +270,51 @@ describe.skipIf(!hasGit)("budget --base", () => {
     expect(mdCode("a\\|b`c")).toBe("`a\\\\\\|b'c`");
   });
 
+  test("warning lines in the Markdown are code spans too: no mention, autolink or HTML (review M3)", () => {
+    const r = new Repo().write({ "AGENTS.md": words(5) });
+    const base = r.commit();
+    const names = process.platform === "win32" ? ["@octocat x", "www.evil.example", "#1 :tada: ~~x~~"] : ["@octocat x", "www.evil.example", "<a href=https:/evil.example/x>click here</a>", "back\\slash `tick`"];
+    const big = "x".repeat(1_200_000);
+    r.write(Object.fromEntries(names.map((n) => [`${n}/CLAUDE.md`, big])));
+    const head = r.commit();
+    const res = cli(["budget", "--root", r.dir, "--base", base, "--head", head, "--format", "md", "--max-file-mb", "1"], r.dir);
+    expect(res.code, res.err).toBe(0);
+    const md = res.out;
+    const warnings = md.split("\n").filter((l) => l.startsWith("- "));
+    expect(warnings.length, md).toBe(names.length);
+    for (const w of warnings) {
+      expect(w).toMatch(/^- `[^`]+`$/);
+      expect(w).toContain("File too large");
+    }
+  });
+
+  test("a commit that really changes LF to CRLF still shows, as with --head (review S7)", () => {
+    const r = new Repo().write({ "AGENTS.md": "one\ntwo\nthree\nfour\n".repeat(20) });
+    r.commit();
+    r.write({ "AGENTS.md": "one\r\ntwo\r\nthree\r\nfour\r\n".repeat(20) });
+    r.commit();
+    const wt = r.json("--base", "HEAD~1");
+    const two = r.json("--base", "HEAD~1", "--head", "HEAD");
+    expect(tool(wt, "codex")!.change).toBeGreaterThan(0);
+    expect(wt["tools"]).toEqual(two["tools"]);
+  });
+
+  test("main...HEAD compares with the merge base, so later commits on main do not show reversed", () => {
+    const r = new Repo().write({ "AGENTS.md": words(10) });
+    const fork = r.commit();
+    git(r.dir, "checkout", "-qb", "feature");
+    r.write({ "CLAUDE.md": words(30) });
+    r.commit();
+    git(r.dir, "checkout", "-q", "main");
+    r.write({ "AGENTS.md": words(400) });
+    r.commit();
+    git(r.dir, "checkout", "-q", "feature");
+    const j = r.json("--base", "main...HEAD");
+    expect(j["base"]["commit"]).toBe(fork);
+    expect(tool(j, "codex")!.change).toBe(0);
+    expect(r.json("--base", "main...")["base"]["commit"]).toBe(fork);
+  });
+
   test("Markdown escapes file names from the pull request", () => {
     const r = new Repo().write({ "AGENTS.md": words(5) });
     const base = r.commit();

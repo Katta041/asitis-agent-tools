@@ -50,25 +50,38 @@ function readEvent() {
   }
 }
 
-function git(root, ...args) {
-  const r = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+/** The commit checked out in the workspace, read from .git/HEAD (no git process), or "". */
+function checkedOut(ws) {
+  const read = (rel) => {
+    try {
+      return readFileSync(path.join(ws, ".git", rel), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const head = read("HEAD").trim();
+  if (/^[0-9a-f]{40}$/.test(head)) return head;
+  const ref = /^ref: (refs\/[\w./-]+)$/.exec(head)?.[1];
+  if (!ref || ref.includes("..")) return "";
+  const loose = read(ref).trim();
+  if (/^[0-9a-f]{40}$/.test(loose)) return loose;
+  return read("packed-refs").split("\n").map((l) => l.split(" ")).find((p) => p[1] === ref)?.[0] ?? "";
 }
 
 /**
- * The commit to compare with. For the merge commit actions/checkout makes on pull_request, its
- * first parent is the base branch as GitHub merged it, so the diff is exactly this pull request's
- * change. Otherwise the base SHA from the event.
+ * The commit to compare with. With the default pull_request checkout (GITHUB_SHA, the merge commit
+ * GitHub made), its first parent is the base branch as GitHub merged it, so the diff is exactly this
+ * pull request's change. With the pull request's head checked out instead, the merge base of the
+ * base branch and HEAD, so commits that landed on the base branch later do not show up reversed.
  */
-function pickBase(root, pr) {
+function pickBase(pr) {
   const given = (env.INPUT_BUDGET_BASE ?? "").trim();
   if (given) return given;
-  const headSha = pr?.head?.sha;
-  if (headSha && git(root, "rev-parse", "--verify", "-q", "HEAD^2") === headSha) {
-    const first = git(root, "rev-parse", "--verify", "-q", "HEAD^1");
-    if (/^[0-9a-f]{40}$/.test(first)) return first;
-  }
-  return pr?.base?.sha ?? "";
+  const merge = env.GITHUB_SHA ?? "";
+  const ws = env.GITHUB_WORKSPACE || process.cwd();
+  if (pr?.head?.sha && /^[0-9a-f]{40}$/.test(merge) && merge !== pr.head.sha && checkedOut(ws) === merge) return "HEAD^1";
+  const baseSha = pr?.base?.sha ?? "";
+  return /^[0-9a-f]{40}$/.test(baseSha) ? `${baseSha}...HEAD` : "";
 }
 
 function runCli(args) {
@@ -93,7 +106,7 @@ async function api(method, url, token, body) {
 }
 
 /** Posts the comment, or edits the one this step posted before. Returns what it did, for the log and tests. */
-export async function upsertComment({ apiUrl, repo, number, token, body, changed }) {
+export async function upsertComment({ apiUrl, repo, number, token, body, changed, author = "github-actions[bot]" }) {
   const base = `${apiUrl.replace(/\/+$/, "")}/repos/${repo}`;
   let mine = null;
   for (let page = 1; page <= 20; page++) {
@@ -101,8 +114,11 @@ export async function upsertComment({ apiUrl, repo, number, token, body, changed
     if (r.status !== 200 || !Array.isArray(r.json)) return { action: "failed", status: r.status };
     for (const c of r.json) {
       if (typeof c?.body !== "string" || !c.body.startsWith(MARKER)) continue;
-      // Prefer the Actions bot's own comment; someone pasting the marker cannot redirect the edit.
-      if (!mine || (c.user?.login === "github-actions[bot]" && mine.user?.login !== "github-actions[bot]")) mine = c;
+      // Only the comment-author's own comment (by default the Actions bot, which must be a Bot
+      // account): a comment by anyone else that starts with the marker is never edited.
+      if (c.user?.login !== author) continue;
+      if (author === "github-actions[bot]" && c.user?.type !== "Bot") continue;
+      mine = c;
     }
     if (r.json.length < 100) break;
   }
@@ -110,7 +126,7 @@ export async function upsertComment({ apiUrl, repo, number, token, body, changed
     if (mine.body === body) return { action: "unchanged", id: mine.id };
     const r = await api("PATCH", `${base}/issues/comments/${mine.id}`, token, { body });
     if (r.status === 200) return { action: "updated", id: mine.id };
-    if (r.status !== 403 && r.status !== 404) return { action: "failed", status: r.status };
+    return { action: "failed", status: r.status };
   }
   // No comment yet and nothing changed: say nothing, so pull requests that do not touch steering
   // files get no comment at all.
@@ -120,11 +136,15 @@ export async function upsertComment({ apiUrl, repo, number, token, body, changed
 }
 
 async function main() {
+  // The token stays in this process: the CLI runs without it.
+  const token = env.INPUT_GITHUB_TOKEN ?? "";
+  delete process.env.INPUT_GITHUB_TOKEN;
   const root = rootInput();
   const comment = bool("comment", env.INPUT_COMMENT, "false");
+  const author = (env.INPUT_COMMENT_AUTHOR ?? "").trim() || "github-actions[bot]";
   const event = readEvent();
   const pr = event?.pull_request ?? null;
-  const base = pickBase(root, pr);
+  const base = pickBase(pr);
   if (!base) {
     say("notice", `budget-diff runs on pull_request events (this is ${env.GITHUB_EVENT_NAME || "not a pull request"}); set budget-base to compare with a commit on other events. Skipped.`);
     return;
@@ -148,7 +168,6 @@ async function main() {
   if (!comment) return;
   const number = pr?.number;
   const repo = env.GITHUB_REPOSITORY ?? "";
-  const token = env.INPUT_GITHUB_TOKEN ?? "";
   if (!number || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     say("warning", "comment: true only works on pull_request events; the table is in the job summary.");
     return;
@@ -159,7 +178,7 @@ async function main() {
   }
   let r;
   try {
-    r = await upsertComment({ apiUrl: env.GITHUB_API_URL || "https://api.github.com", repo, number, token, body, changed });
+    r = await upsertComment({ apiUrl: env.GITHUB_API_URL || "https://api.github.com", repo, number, token, body, changed, author });
   } catch {
     r = { action: "failed", status: 0 };
   }
