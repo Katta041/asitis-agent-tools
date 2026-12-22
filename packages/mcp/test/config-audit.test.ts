@@ -155,7 +155,8 @@ describe("sec-permission-mode", () => {
   });
   test("other modes give nothing; skipDangerousModePermissionPrompt counts only in the local file", async () => {
     for (const m of ["default", "acceptEdits", "plan", "dontAsk", "auto"]) expect(await audit(folder(settings({ permissions: { defaultMode: m } })))).toEqual([]);
-    expect(await audit(folder(settings({ skipDangerousModePermissionPrompt: true })))).toEqual([]);
+    // In the project file it does nothing, which claude-settings-key-ignored says (a note), not sec-permission-mode.
+    expect(ids(await audit(folder(settings({ skipDangerousModePermissionPrompt: true }))))).toEqual(["claude-settings-key-ignored:note"]);
     const local = folder({ ".claude/settings.local.json": J({ skipDangerousModePermissionPrompt: true }) });
     expect(ids(await audit(local, ["config-local"]))).toEqual(["sec-permission-mode:warning"]);
   });
@@ -513,7 +514,8 @@ describe("hostile JSON stays within budget", () => {
     const t0 = performance.now();
     const f = await audit(dir);
     expect(performance.now() - t0).toBeLessThan(BUDGET_MS);
-    expect(ids(f)).toEqual(["config-json-invalid:error"]);
+    // "a" is not a hook event, so hook-event-unknown reports it once; the nesting is not walked further.
+    expect(ids(f)).toEqual(["hook-event-unknown:warning", "config-json-invalid:error"]);
   });
 
   test("hook commands and launcher args of 200 KB stay linear", async () => {

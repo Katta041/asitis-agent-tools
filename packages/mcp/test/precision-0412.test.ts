@@ -39,8 +39,9 @@ const of = (fs: Finding[], rule: string, sev?: Finding["severity"]): Finding[] =
 const short = (fs: Finding[]): string[] => fs.map((f) => `${f.path}:${f.line} ${f.ruleId} ${f.severity}`).sort();
 const skill = (name: string, body: string, description = "Does one thing. Use when asked for it."): string => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 const sends = async (root: string, all = false): Promise<SendsResult> => scanFolder(await Sandbox.create([root]), path.basename(root), null, { all });
-const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const rnd = (n: number): string => Array.from({ length: n }, () => ALNUM[Math.floor(Math.random() * ALNUM.length)]).join("");
+// A fixed, made-up key body. It used to be random, and failed once on Windows when the random text
+// happened to contain xxxx, your or fake, which placeholderKey treats as a placeholder.
+const KEY_BODY = ["Q7vM2pLx9TzR4kWn", "8bJd3HsY6fGc1NqA5rVe"].join("") + "0uKm";
 
 describe("sends: evasion is off by default", () => {
   // langchain-azure, a citation policy and a writing guide: wording the check matched, none of it evasion
@@ -184,7 +185,7 @@ describe("lint: examples and test material", () => {
   });
 
   test("a sample key under a VULNERABLE comment is a note; an abc123def456 key is skipped; a real-shaped one is an error", async () => {
-    const key = `sk-proj-${rnd(40)}`;
+    const key = `sk-proj-${KEY_BODY}`;
     const root = project({
       ".claude/skills/secure-coding/SKILL.md": skill("secure-coding", ["```javascript", "// ===== BAD: Hardcoded API key =====", "// VULNERABLE: key visible in source", `const API_KEY = '${key}';`, "```"].join("\n")),
       ".claude/skills/detecting-secrets/SKILL.md": skill("detecting-secrets", ["```json", '{ "apiKey": "sk-proj-abc123def456ghi789jkl012mno345pqr678stu901vwx" }', "```"].join("\n")),

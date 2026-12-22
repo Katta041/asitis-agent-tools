@@ -310,3 +310,26 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     expect(plan.tools[0]!.steps.filter((s) => s.counted).map((s) => s.path)).not.toContain("guide.md");
   });
 });
+
+describe("files over the size limit are named relative to the project", () => {
+  const big = (): string => temp({ "CLAUDE.md": "# Root\n", "docs/AGENTS.md": `# Big\n\n${"word ".repeat(230_000)}\n` });
+
+  test("asitis budget: the Not read line has no absolute path", async () => {
+    const root = big();
+    const r = await cli(["budget", "--root", root, "--max-file-mb", "1"], root);
+    expect(r.code).toBe(0);
+    const notRead = r.out.split("\n").find((l) => l.startsWith("Not read:"));
+    expect(notRead).toBe("Not read: docs/AGENTS.md: File too large: docs/AGENTS.md is 1.1 MB; the limit is 1.0 MB (raise it with --max-file-mb).");
+    expect(r.out).not.toContain(root);
+  });
+
+  test("context_budget: text and structured output have no absolute path", async () => {
+    const root = big();
+    const c = await connect([root], { maxFileBytes: 1024 * 1024 });
+    const r = await c.call("context_budget", {});
+    await c.close();
+    expect(r.text).toContain("Not read: docs/AGENTS.md: File too large: docs/AGENTS.md is");
+    expect(r.text).not.toContain(root);
+    expect(JSON.stringify(r.structured)).not.toContain(root);
+  });
+});

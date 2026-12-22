@@ -4,6 +4,20 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-23
+
+### Added
+- `/asitis:md-lint` reports Claude Code config that loads and does nothing: removed or wrong-case tool names, hooks in a shape Claude Code skips, unknown hook events, permission rules that can't match and subagent skills that aren't there. Settings files need `/asitis:md-lint config`, which now also reads `.claude/settings.json` in subfolders and plugin `hooks/hooks.json`.
+- Steering files no tool loads: a loose `.claude/skills/x.md`, a `skill.md` or root `claude.md` in the wrong case, a `.mdc` outside `.cursor/rules`, Copilot files missing their suffix, a plugin's own CLAUDE.md.
+- `skill-file-missing`: a skill links to or runs a file it doesn't ship. In SKILL.md it replaces the `broken-link` finding for those links.
+- REVIEW.md checks from the Code Review docs, `kiro-steering-size`, and Copilot CLI's `.copilot/skills` and `.copilot/mcp-config.json`.
+
+### Fixed
+- The `context_budget` tool no longer shows an absolute path for a file over the size limit.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.14.
+
 ## [0.4.13] - 2026-12-23
 
 ### Fixed

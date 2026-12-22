@@ -24,6 +24,8 @@
 //   now the legacy editor-managed format and Copilot's native file is a root .mcp.json with mcpServers)
 // - Cursor .cursor/mcp.json uses "mcpServers" and ${env:NAME}: https://docs.grok.com/build/agents-window/mcp
 //   (Cursor is now Grok Build; moved from cursor.com/docs/context/mcp, rechecked 22 December 2026)
+// - Copilot CLI .copilot/mcp-config.json uses "mcpServers"; projects load it from 1.0.129 (18 December
+//   2026): https://github.com/github/copilot-cli/blob/main/changelog.md
 // - Gemini CLI settings.json mcpServers (command, args, env, url, httpUrl, headers, trust; "trust"
 //   bypasses all tool call confirmations): https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
 // - CVE-2025-59536 (project code ran before the trust dialog), CVE-2026-21852 (ANTHROPIC_BASE_URL
@@ -63,7 +65,7 @@ import { findSecrets, redact, redactValue } from "../redact.js";
 import { auditLeakFiles } from "./agent-leaks.js";
 import { maskSecrets, permissionSecrets } from "./permission-secrets.js";
 
-type Tool = "claude-settings" | "claude-local" | "claude-mcp" | "cursor" | "grok" | "vscode" | "gemini";
+type Tool = "claude-settings" | "claude-local" | "claude-mcp" | "cursor" | "grok" | "vscode" | "gemini" | "copilot-cli";
 
 const TOOL_OF: Record<string, Tool> = {
   ".claude/settings.json": "claude-settings",
@@ -73,6 +75,7 @@ const TOOL_OF: Record<string, Tool> = {
   ".grok/config.toml": "grok",
   ".vscode/mcp.json": "vscode",
   ".gemini/settings.json": "gemini",
+  ".copilot/mcp-config.json": "copilot-cli",
 };
 
 const TOOL_NAME: Record<Tool, string> = {
@@ -83,6 +86,7 @@ const TOOL_NAME: Record<Tool, string> = {
   grok: "Grok Build",
   vscode: "VS Code",
   gemini: "Gemini CLI",
+  "copilot-cli": "Copilot CLI",
 };
 
 /** How each tool reads a variable, for the "move it to an environment variable" hint. */
@@ -94,12 +98,15 @@ const ENV_REF: Record<Tool, string> = {
   grok: "your shell",
   vscode: "${input:name} or ${env:NAME}",
   gemini: "$NAME",
+  // Copilot CLI changelog: env values that start with $ are "treated as references to environment variables".
+  "copilot-cli": "$NAME",
 };
 
 // VS Code reads mcp.json as JSON with comments. Gemini CLI strips comments from settings.json.
 // Cursor does not document its parser, so it gets the lenient mode too: a false
 // config-json-invalid would be worse than a missed one. Claude Code files are strict JSON.
-const JSONC: ReadonlySet<Tool> = new Set<Tool>(["vscode", "gemini", "cursor"]);
+// Copilot CLI reads mcp-config.json with comments and trailing commas (changelog, 1.0.12x).
+const JSONC: ReadonlySet<Tool> = new Set<Tool>(["vscode", "gemini", "cursor", "copilot-cli"]);
 
 export const AGENT_CONFIG_CHECK: ProjectCheck = {
   id: "agent-config",
