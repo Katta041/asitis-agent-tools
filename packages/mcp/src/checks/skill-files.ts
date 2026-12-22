@@ -25,7 +25,8 @@
 // that exists from the skill folder or any folder above it (a project skill may run the repo's own
 // scripts/x.py from the root, a plugin skill one from the plugin root), placeholders (<x>, {x}, $X,
 // your-, example, path/to), a path the skill says to create, write or output anywhere in the file,
-// .gitignore'd paths, build output and dot folders other than the skill's own, runs after a cd to
+// .gitignore'd paths, build output and dot folders other than the skill's own, a run the lines just
+// above say to copy into the project first ("copy references/x.py into ./scripts/"), runs after a cd to
 // another folder in the same block, code inside an example markdown block (```markdown, including
 // one whose inner fence closes it early), skills in test, fixture and template folders, and any
 // path whose first folder is neither a usual bundle folder (scripts, references, assets, templates
@@ -454,12 +455,98 @@ const PROJECT_BLOCK = /(?:^|[\s"'=(])(?:\.\/)?(?:src|tests?|apps?|packages|k8s|c
 /** Words before a path that make it an example or optional: "e.g.", "such as", "if it exists". */
 const HEDGED = /\b(?:e\.g\.|i\.e\.|eg[,:]|(?:for example|for instance|such as|like|similar to|if (?:it |they |the scripts? |scripts? )?(?:exists?|is present|are present|available)|if present|when available|(?:its|their) own)\b)/i;
 
+/** Words that put a file somewhere before it runs: "copy x into ./scripts/", "cp x scripts/", "download x to". */
+const COPY_WORDS = /\b(?:cop(?:y|ies|ied|ying)|cp|mv|mov(?:e|es|ed|ing)|install(?:s|ed|ing)?|download(?:s|ed|ing)?|curl|wget)\b/i;
+/** How many lines before a run a copy step may sit (same line included): a comment above the command, the list item before. */
+const COPY_LOOKBACK = 4;
+/** How far up a shell block the copy step may be. */
+const BLOCK_LOOKBACK = 40;
+/** Copy-step lookups per document, so a file that repeats one missing run thousands of times stays linear. Past it, runs are reported as before. */
+const MAX_COPY_LOOKUPS = 200;
+/** A path-like word ending in a file name, for finding the copy's source on the copy line. */
+const FILE_WORD = /[\w.@+-]+(?:\/[\w.@+-]+)*\.[A-Za-z0-9]{1,10}/g;
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const clip = (t: string): string => (t.length > 2000 ? t.slice(0, 2000) : t);
+
+/**
+ * The lines a copy step for the run on line i may be on: that line, the lines above it in the same
+ * shell block (a "# copy x into ./scripts/" comment at the top covers every run below it), and the
+ * few non-blank lines above that, stopping at a heading.
+ */
+function copyWindow(doc: Doc, kinds: Uint8Array, i: number, body: number): string[] {
+  const out = [clip(doc.lines.line(i))];
+  let j = i - 1;
+  if (kinds[i] === 1) {
+    for (; j >= body && kinds[j] === 1; j--) {
+      const t = doc.lines.line(j);
+      if (/^ {0,3}(?:`{3,}|~{3,})/.test(t)) break;
+      if (i - j > BLOCK_LOOKBACK) return out;
+      out.push(clip(t));
+    }
+  }
+  for (let prose = 0; j >= body && prose < COPY_LOOKBACK - 1; j--) {
+    const t = doc.lines.line(j);
+    if (!t.trim() || /^ {0,3}(?:`{3,}|~{3,})/.test(t)) continue;
+    if (kinds[j] === 0 && /^ {0,3}#{1,6}\s/.test(t)) break;
+    out.push(clip(t));
+    prose++;
+  }
+  return out;
+}
+
+/**
+ * Whether the text before a run says to copy the file into the reader's project first: "copy
+ * references/check.py from this skill into ./scripts/", then `python ./scripts/check.py`. The run is
+ * then about the project, not the skill folder. Two of three must hold on a line with a copy word:
+ * it names the file, it names the run's folder (or the project) as where the copy goes, and the skill
+ * ships a file of that name somewhere else. One alone ("install the deps", "copy the output") is not enough.
+ */
+async function copiedFirst(s: SkillCtx, doc: Doc, kinds: Uint8Array, i: number, body: number, rel: string): Promise<boolean> {
+  const base = path.posix.basename(rel);
+  const dir = path.posix.dirname(rel);
+  const named = new RegExp(`(?:^|[^\\w.-])${escapeRe(base)}(?![\\w-])`);
+  const dest = new RegExp(`(?:\\b(?:into|to|under|in)\\s+(?:the\\s+|your\\s+)?[\`"']?(?:\\./)?${escapeRe(dir)}/?(?:[\\s\`"'.,:;)]|$)|\\b(?:into|to|in)\\s+(?:the\\s+|your\\s+)(?:own\\s+)?(?:project|repo|repository|workspace|working (?:directory|folder))\\b)`, "i");
+  const cpTo = new RegExp(`\\s(?:\\./)?${escapeRe(dir)}/?$`);
+  let ships: boolean | undefined;
+  for (const line of copyWindow(doc, kinds, i, body)) {
+    if (!COPY_WORDS.test(line)) continue;
+    const n = named.test(line);
+    const d = dir !== "." && (dest.test(line) || (/\b(?:cp|mv)\s/.test(line) && cpTo.test(line.trimEnd())));
+    if (n && d) return true;
+    if (!n && !d) continue;
+    ships ??= await shipsElsewhere(s, line, rel, base);
+    if (ships) return true;
+  }
+  return false;
+}
+
+/** Whether the skill has a file named base at another path: one the copy line names, or one in a bundle folder or next to SKILL.md. */
+async function shipsElsewhere(s: SkillCtx, line: string, rel: string, base: string): Promise<boolean> {
+  const tried = new Set<string>([rel]);
+  const candidates: string[] = [];
+  for (const m of line.matchAll(FILE_WORD)) {
+    const p = m[0].replace(/^(?:\.\/)+/, "");
+    if (path.posix.basename(p) === base && !p.includes("..")) candidates.push(p);
+  }
+  candidates.push(base);
+  for (const d of s.top) if (BUNDLE_DIRS.test(d)) candidates.push(`${d}/${base}`);
+  for (const c of candidates) {
+    if (tried.has(c)) continue;
+    tried.add(c);
+    if (await exists(s, c, s.dir)) return true;
+  }
+  return false;
+}
+
 /** Runs in one document: code spans outside fences and lines of shell fences. */
 async function scanRuns(s: SkillCtx, doc: Doc, display: string, extra: boolean, hits: Hit[]): Promise<void> {
   const kinds = fenceKinds(doc);
   const body = doc.frontmatter.present ? doc.frontmatter.endLine + 1 : 0;
   const ownSkillDir = !SETS_SKILL_DIR.test(doc.text.length > 2_000_000 ? doc.text.slice(0, 2_000_000) : doc.text);
   const seen = new Set<string>(); // distinct paths looked at, capped so a huge file stays linear
+  let copyLookups = 0;
   let moved = false; // a cd earlier in this shell block went somewhere other than the skill folder
   let project = false; // this shell block works on a project (see PROJECT_BLOCK)
   for (let i = body; i < doc.lines.count; i++) {
@@ -496,6 +583,7 @@ async function scanRuns(s: SkillCtx, doc: Doc, display: string, extra: boolean, 
           if (k === 0 && HEDGED.test(line.slice(Math.max(0, at - 60), at))) continue;
           if (createdInDoc(doc, r.rel) || testedInDoc(doc, r.rel)) continue;
           if (!(await runMissing(s, r))) continue;
+          if (copyLookups++ < MAX_COPY_LOOKUPS && (await copiedFirst(s, doc, kinds, i, body, r.rel))) continue;
           hits.push({ display, doc, extra, line: i + 1, rel: r.rel, how: "run", onlySkill: r.from === "skill" });
         }
       }

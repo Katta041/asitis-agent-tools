@@ -171,6 +171,38 @@ describe("skill-file-missing: not flagged", () => {
     quiet(skill("See [metrics](references/metrics.md).\n", { "skills/demo/references/metrics.md": "See [cli](docs/source/cli.md) and [ViT](../model_doc/vit).\n" })));
 });
 
+// From github/awesome-copilot skills/foundry-agentic-loop/references/rbac-preflight.md: the skill
+// ships references/check_rbac_preflight.py and tells the reader to copy it into the project's
+// ./scripts/ before running it there. The run is about the project, not the skill folder.
+describe("skill-file-missing: a run the skill says to copy into the project first", () => {
+  const PAGE = "# RBAC preflight\n\n## Running it\n\n```bash\n# Reference check: copy references/check_rbac_preflight.py from the foundry-agentic-loop skill into ./scripts/\n# SDD (greenfield): subscription only\npython ./scripts/check_rbac_preflight.py --subscription \"$AZURE_SUBSCRIPTION_ID\"\n# Rapid prototyping (existing project): add the group and project\npython ./scripts/check_rbac_preflight.py --subscription \"$AZURE_SUBSCRIPTION_ID\" \\\n  --resource-group \"$RESOURCE_GROUP\" --ai-project \"$FOUNDRY_PROJECT\"\n```\n";
+  const foundry = (page: string, extra: Record<string, string> = {}): Record<string, string> =>
+    withScripts("See [preflight](references/rbac-preflight.md).\n", { "skills/demo/references/rbac-preflight.md": page, "skills/demo/references/check_rbac_preflight.py": "", ...extra });
+  const found = async (files: Record<string, string>): Promise<string[]> => short((await lint(project(files))).filter((f) => f.ruleId === "skill-file-missing"));
+
+  test.each([
+    ["the awesome-copilot case", foundry(PAGE)],
+    ["a list item before the run that names the file and the folder", withScripts("1. Copy `check.py` into `scripts/` in your project.\n2. Run `python scripts/check.py`.\n")],
+    ["a copy to the project of a file the skill ships", foundry("Copy the checker into your project, then run `python ./scripts/check_rbac_preflight.py`.\n")],
+    ["a cp command into the run's folder", foundry("```bash\ncp references/check_rbac_preflight.py scripts/\npython scripts/check_rbac_preflight.py\n```\n")],
+    ["a download into the run's folder", withScripts("Download `lint.sh` from the release page into `scripts/`:\n\n```bash\nbash scripts/lint.sh\n```\n")],
+  ])("%s", async (_, files) => {
+    expect(await found(files)).toEqual([]);
+  });
+
+  test.each([
+    ["a copy word with neither the file nor the folder", withScripts("Copy the output somewhere safe.\n\n```bash\npython scripts/missing.py\n```\n"), "skills/demo/SKILL.md:11"],
+    ["an install step above the run", withScripts("```bash\npip install requests\npython scripts/missing.py\n```\n"), "skills/demo/SKILL.md:10"],
+    ["the copy names the file but the skill does not ship it and no folder is named", withScripts("Copy `missing.py` as well.\n\nRun `python scripts/missing.py`.\n"), "skills/demo/SKILL.md:10"],
+    ["the copy is under an earlier heading", withScripts("Copy `missing.py` into `scripts/`.\n\n## Run\n\nRun `python scripts/missing.py`.\n"), "skills/demo/SKILL.md:12"],
+    ["the copy is in an earlier shell block", withScripts("```bash\n# copy missing.py into ./scripts/\necho one\n```\n\nOne.\n\nTwo.\n\nThree.\n\n```bash\npython scripts/missing.py\n```\n"), "skills/demo/SKILL.md:20"],
+    ["the copy is too far above", withScripts("Copy `missing.py` into `scripts/`.\n\nOne.\n\nTwo.\n\nThree.\n\nRun `python scripts/missing.py`.\n"), "skills/demo/SKILL.md:16"],
+    ["a copy of a different file into the folder, nothing shipped under that name", withScripts("Copy `other.py` into `scripts/`.\n\nRun `python scripts/missing.py`.\n"), "skills/demo/SKILL.md:10"],
+  ])("still flagged: %s", async (_, files, at) => {
+    expect(await found(files)).toEqual([`${at} skill-file-missing`]);
+  });
+});
+
 describe("broken-link keeps what is not a bundled file", () => {
   test("a link to the repo's source from a skill", async () => {
     const root = project(skill("See [app](src/app.ts).\n"));
