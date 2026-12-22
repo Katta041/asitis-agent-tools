@@ -11,7 +11,10 @@
 //   AGENTS.local.md, AGENTS.override.md, or anything under a .agents/ directory". The Project
 //   instructions value claude-md-and-agents-md makes Claude read both. Rechecked 15 October 2026:
 //   memory, "Choose which instruction files load", says to type /config and set Project
-//   instructions to claude-md-and-agents-md, so the messages below can point there.
+//   instructions to claude-md-and-agents-md, so the messages below can point there. Rechecked
+//   22 December 2026: still true; the setting now has four values (claude-md-or-agents-md, the
+//   default, claude-md-and-agents-md, claude-md, managed-only). Devin Desktop (Windsurf) does read
+//   AGENTS.local.md as an always-on rule (https://docs.devin.ai/desktop/devin-local/customizations).
 // - claude-code issue 96117: a CLAUDE.local.md alone switches the AGENTS.md fallback off.
 // - Codex AGENTS.md guide (https://learn.chatgpt.com/docs/agent-configuration/agents-md) and
 //   codex-rs/core/src/agents_md.rs: from the project root down to the working folder, one file per

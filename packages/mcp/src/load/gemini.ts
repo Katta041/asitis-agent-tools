@@ -1,7 +1,8 @@
 // Gemini CLI: GEMINI.md from the Git root down to the start folder at launch, and subfolder files
 // just in time.
 //
-// Gemini CLI docs (DOC.geminiMd) and memoryDiscovery.ts (DOC.geminiDiscovery), read 15 November 2026:
+// Gemini CLI docs (DOC.geminiMd) and memoryDiscovery.ts (DOC.geminiDiscovery), read 15 November 2026,
+// rechecked 22 December 2026:
 // - at launch, GEMINI.md in the workspace folder and each folder above it, stopping at the Git root
 //   (the nearest folder with .git; without one, only the workspace folder), root first;
 // - just in time: when a tool reads a file, GEMINI.md files from that file's folder up to the Git

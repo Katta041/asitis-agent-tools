@@ -10,7 +10,8 @@
 // arguments inside !`...` commands) and subagents (no tools list, bypassPermissions).
 // Sources, read 14 October 2026:
 // - Claude Code skills docs (https://code.claude.com/docs/en/skills): allowed-tools "grants permission
-//   for the listed tools ... so Claude can use them without prompting you for approval"; !`<command>`
+//   for the listed tools ... so Claude can use them without prompting you for approval" (rechecked
+//   22 December 2026, now worded: it "lets Claude use the listed tools without prompting you for approval"); !`<command>`
 //   and ```! blocks run before the skill content is sent to Claude.
 // - Claude Code permissions docs (https://code.claude.com/docs/en/permissions): "Bash" and "Bash(*)" match
 //   all Bash commands; ":*" is a trailing wildcard; WebFetch(domain:...) scopes WebFetch.

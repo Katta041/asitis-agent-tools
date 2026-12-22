@@ -1,7 +1,8 @@
 // Kiro (IDE and CLI): workspace steering files and AGENTS.md, for the folder opened as the
 // workspace (the start folder).
 //
-// Kiro steering docs (DOC.kiroSteering, page dated 21 October 2026, read 2 December 2026):
+// Kiro steering docs (DOC.kiroSteering, page dated 21 October 2026, read 2 December 2026; rechecked
+// 22 December 2026, page now dated 21 December 2026, the points below unchanged):
 // - workspace steering is .kiro/steering/ in the project root; global steering is ~/.kiro/steering/;
 // - inclusion in frontmatter is always (the default), fileMatch with fileMatchPattern (one glob or a
 //   list), manual (#name in chat or the / menu) or auto (picked from name and description);

@@ -22,10 +22,13 @@
 // - ~/.claude holds .credentials.json, projects/<project>/<session>.jsonl transcripts (everything
 //   that passed through a tool, in plain text), projects/<project>/memory/, history.jsonl,
 //   file-history/, shell-snapshots/ and todos/; ~/.claude.json holds account details and
-//   per-project state: https://code.claude.com/docs/en/claude-directory
+//   per-project state: https://code.claude.com/docs/en/claude-directory (rechecked 22 December 2026:
+//   todos/ is now listed as a legacy folder Claude Code no longer writes to; tasks/ is current)
 // - Codex keeps sign-in in ~/.codex/auth.json and sessions as
 //   ~/.codex/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl, plus history.jsonl:
-//   https://learn.chatgpt.com/docs/agent-configuration
+//   https://learn.chatgpt.com/docs/agent-configuration (404 on 22 December 2026; auth.json and
+//   history.jsonl are now at https://learn.chatgpt.com/docs/auth and
+//   https://learn.chatgpt.com/docs/config-file/config-advanced; the sessions path is not on a current page)
 // - Gemini CLI keeps OAuth credentials in ~/.gemini/oauth_creds.json and chats, logs and
 //   checkpoints under ~/.gemini/tmp/<project hash>/: https://geminicli.com/docs/reference/configuration
 // - Aider writes .aider.chat.history.md and .aider.input.history in the repo and adds .aider* to

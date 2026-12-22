@@ -1,6 +1,15 @@
 // Where each piece of loading behaviour comes from. Every behaviour a model encodes has an id here
 // with the URL of its doc, read 15 November 2026, and, when a canary run confirmed it, the tool version
 // and date. Recheck these when a vendor changes its docs; scripts/canary/ has the canary recipe.
+//
+// Rechecked 22 December 2026. These URLs now redirect (the old ones still resolve, the facts noted in
+// each loader still hold unless the loader says otherwise):
+// - cursorRules: https://docs.grok.com/build/agents-window/rules (Cursor is now Grok Build)
+// - cursorCliChangelog: https://grok.com/product/build/changelog#terminal-ui (the cited entry is gone)
+// - githubRepoInstructions: https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions
+// - vscodeSkills: https://code.visualstudio.com/docs/agent-customization/agent-skills
+// - antigravityRules: https://antigravity.google/docs/rules/
+// - windsurf: https://docs.devin.ai/desktop/devin-local/customizations
 
 import type { Basis } from "./types.js";
 

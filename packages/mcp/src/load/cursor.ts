@@ -1,12 +1,19 @@
 // Cursor: project rules, the legacy .cursorrules and AGENTS.md, for the folder opened as the
 // workspace (the start folder).
 //
-// Cursor rules docs (DOC.cursorRules, read 15 November 2026): alwaysApply: true loads in every chat;
+// Cursor rules docs (DOC.cursorRules, read 15 November 2026; rechecked 22 December 2026 at
+// https://docs.grok.com/build/agents-window/rules, where cursor.com/docs/context/rules now
+// redirects after Cursor became Grok Build): alwaysApply: true loads in every chat;
 // globs attach the rule when a matching file is in context; a description alone lets the agent pull
 // it in when relevant; neither means only when @-mentioned. AGENTS.md is supported in the project
 // root and subfolders; a nested one applies when working with files in that folder. The Cursor CLI
 // changelog (DOC.cursorCliChangelog, undated) says nested AGENTS.md and nested always-apply rules
-// apply when the agent edits a file in that folder.
+// apply when the agent edits a file in that folder. On 22 December 2026 that URL redirected to
+// https://grok.com/product/build/changelog#terminal-ui, which no longer has the entry.
+// This models the Agents Window. The Terminal UI (https://docs.grok.com/build/features/project-rules,
+// read 22 December 2026) reads differently: plain .md files directly in .cursor/rules, .claude/rules
+// and .grok/rules load in full every session; .mdc rules in subfolders are not read; CLAUDE.md,
+// CLAUDE.local.md and AGENTS.md load from the repo root down to the working folder.
 
 import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";

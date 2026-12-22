@@ -7,7 +7,8 @@
 //
 // Sources, all read 14 October 2026:
 // - Snyk ToxicSkills (https://snyk.io/blog/toxicskills-malicious-ai-agent-skills-clawhub/) and
-//   OpenSourceMalware, "Malicious ClawHub Skills" (https://opensourcemalware.com/blog/clawdbot-skills-ganked-your-crypto):
+//   OpenSourceMalware, "Malicious ClawHub Skills" (https://opensourcemalware.com/blog/malicious-clawhub-skills-target-openclaw-users,
+//   moved from /blog/clawdbot-skills-ganked-your-crypto; link rechecked 22 December 2026):
 //   "Prerequisites" sections with curl piped to bash, base64-decoded one-liners, password-protected
 //   ZIPs, scripts that download, chmod +x and run (threat catalogue T10, T13, T24).
 // - Snyk, "Weaponizing AI coding agents in the Nx package"
@@ -15,7 +16,8 @@
 //   claude --dangerously-skip-permissions, gemini --yolo and q chat --trust-all-tools (T21).
 // - Claude Code CLI reference (https://code.claude.com/docs/en/cli-reference): --dangerously-skip-permissions
 //   is "Equivalent to --permission-mode bypassPermissions"; --allow-dangerously-skip-permissions adds it to the mode cycle.
-// - Codex CLI reference (https://developers.openai.com/codex/cli/reference): --dangerously-bypass-approvals-and-sandbox,
+// - Codex CLI reference (https://learn.chatgpt.com/docs/developer-commands?surface=cli, moved from
+//   developers.openai.com/codex/cli/reference; rechecked 22 December 2026): --dangerously-bypass-approvals-and-sandbox,
 //   alias --yolo, "Run every command without approvals or sandboxing"; sandbox mode danger-full-access.
 // - Gemini CLI reference (docs/cli/cli-reference.md in google-gemini/gemini-cli): --yolo "Auto-approve all
 //   actions", and --approval-mode yolo.

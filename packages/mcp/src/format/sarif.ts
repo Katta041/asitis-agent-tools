@@ -5,8 +5,9 @@
 // percent-encoded (3.4.3); columnKind utf16CodeUnits matches how findings count columns (3.14.22);
 // suppressed results stay in the log with suppressions[] (3.27.23). GitHub code scanning uses
 // partialFingerprints and properties["security-severity"]:
-// https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning
-// (read 14 October 2026).
+// https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support (moved
+// from .../integrating-with-code-scanning/sarif-support-for-code-scanning; read 14 October 2026, link
+// rechecked 22 December 2026).
 
 import type { Category, Finding, FindingSeverity, LintReport } from "../findings.js";
 import { activeRules, type RuleMeta } from "../rules/registry.js";

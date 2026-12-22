@@ -1,6 +1,7 @@
 // Claude Code: what loads when a session starts in a folder, and what loads later.
 //
-// Claude Code memory docs (DOC.claudeMemoryLoad, read 15 November 2026):
+// Claude Code memory docs (DOC.claudeMemoryLoad, read 15 November 2026; rechecked 22 December 2026,
+// still matching, with two additions noted below):
 // - CLAUDE.md and CLAUDE.local.md in the working folder and every folder above it load at launch,
 //   root first; within a folder CLAUDE.local.md comes after CLAUDE.md. .claude/CLAUDE.md counts as a
 //   project CLAUDE.md. We cannot see above the --root folder.
@@ -23,6 +24,10 @@
 //   sits in the working folder or above; then every AGENTS.md and .claude/AGENTS.md from there up
 //   loads at launch, and a subfolder's AGENTS.md when Claude reads a file there and that subfolder
 //   has none of the three CLAUDE.md files. AGENTS.override.md, AGENTS.local.md and .agents/ are never read.
+//   22 December 2026: the docs now say a subfolder AGENTS.md loads when Claude "opens a file there
+//   with the Read tool" (a subfolder CLAUDE.md also loads on write or edit), and that AGENTS.md is
+//   not read before v2.1.277, with the built-in plugin off, or under the claude-md project
+//   instructions setting.
 // Skills docs (DOC.claudeSkills): .claude/skills in the working folder and every parent load at
 // launch (names and descriptions in the listing); nested ones the first time Claude reads or edits a
 // file in that folder.

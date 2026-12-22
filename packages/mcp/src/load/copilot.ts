@@ -1,7 +1,11 @@
 // GitHub Copilot (VS Code and the Copilot agents): repository instructions, scoped instruction
 // files, AGENTS.md and CLAUDE.md, for the folder opened as the workspace (the start folder).
 //
-// Sources, read 15 November 2026:
+// Sources, read 15 November 2026. Rechecked 22 December 2026: the VS Code page now says
+// chat.useAgentsMdFile, chat.useNestedAgentsMdFiles and chat.useClaudeMdFile apply only to the Local
+// harness, which is deprecated ("These Local settings don't change Copilot or Codex discovery"); in
+// the Copilot harness AGENTS.md is read with no setting and CLAUDE.md is not listed. The GitHub and
+// VS Code skills URLs below redirect (see sources.ts).
 // - GitHub repository instructions (DOC.githubRepoInstructions): .github/copilot-instructions.md
 //   applies to every request in the repository.
 // - VS Code custom instructions and reference (DOC.vscodeInstructions, DOC.vscodeInstructionsRef):

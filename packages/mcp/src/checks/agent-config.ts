@@ -19,8 +19,11 @@
 //   https://code.claude.com/docs/en/permissions
 // - .mcp.json format and ${VAR} expansion: https://code.claude.com/docs/en/mcp
 // - VS Code .vscode/mcp.json uses the root key "servers", types stdio/http/sse, ${input:...} for
-//   secrets: https://code.visualstudio.com/docs/copilot/reference/mcp-configuration
-// - Cursor .cursor/mcp.json uses "mcpServers" and ${env:NAME}: https://cursor.com/docs/context/mcp
+//   secrets: https://code.visualstudio.com/docs/agents/reference/mcp-configuration (moved from
+//   /docs/copilot/reference/mcp-configuration; rechecked 22 December 2026, where .vscode/mcp.json is
+//   now the legacy editor-managed format and Copilot's native file is a root .mcp.json with mcpServers)
+// - Cursor .cursor/mcp.json uses "mcpServers" and ${env:NAME}: https://docs.grok.com/build/agents-window/mcp
+//   (Cursor is now Grok Build; moved from cursor.com/docs/context/mcp, rechecked 22 December 2026)
 // - Gemini CLI settings.json mcpServers (command, args, env, url, httpUrl, headers, trust; "trust"
 //   bypasses all tool call confirmations): https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
 // - CVE-2025-59536 (project code ran before the trust dialog), CVE-2026-21852 (ANTHROPIC_BASE_URL
@@ -28,13 +31,18 @@
 //   commands), CVE-2025-6514 (mcp-remote 0.0.5 to 0.1.15, OS command injection): NVD and the
 //   JFrog advisory https://research.jfrog.com/vulnerabilities/mcp-remote-command-injection-rce-jfsa-2025-001290844/
 // - npx installs without a prompt when stdin is not a TTY, which is how MCP clients start
-//   servers: https://docs.npmjs.com/cli/commands/npx
+//   servers: https://docs.npmjs.com/cli/commands/npx (rechecked 22 December 2026: that page no longer
+//   says it; https://docs.npmjs.com/cli/commands/npm-exec/ does: "When standard input is not a TTY or
+//   a CI environment is detected, --yes is assumed")
 //
 // Added in 0.4.0, read 15 November 2026:
 // - "Yes, and don't ask again" saves the approved Bash command as an allow rule in
 //   .claude/settings.local.json: https://code.claude.com/docs/en/settings
 // - Cursor CLI keeps allow and deny rules (Shell(...), Read(...), WebFetch(...), Mcp(...)) under
-//   "permissions" in .cursor/cli.json: https://cursor.com/docs/cli/reference/permissions
+//   "permissions" in .cursor/cli.json: https://cursor.com/docs/cli/reference/permissions (on
+//   22 December 2026 that URL redirected to https://docs.grok.com/build/features/permissions, the
+//   Grok Build Terminal UI page, which documents [permission] rules in .grok/config.toml and
+//   ~/.grok/config.toml and no longer mentions .cursor/cli.json)
 // - Gemini CLI lists tools that skip confirmation in tools.allowed, and restricts or hides tools
 //   with tools.core and tools.exclude, entries like "run_shell_command(git status)"; older
 //   versions used allowedTools, coreTools and excludeTools at the top level:
