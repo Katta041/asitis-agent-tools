@@ -1,6 +1,6 @@
 # asitis rules
 
-One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 90 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
+One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 101 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
 
 Severity is the default; `.asitisrc.json` can change it. Where it says "depends on location" or "varies", the rule reports some findings at a lower severity (a note in a README, a note for a CLAUDE.md just over 200 lines); the rule page says when. Security rules can be turned off in `.asitisrc.json` or in a baseline, never with a comment in the file.
 
@@ -45,11 +45,22 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [orphan-memory](orphan-memory.md) | warning | Memory topic file is not linked from MEMORY.md |
 | [trailing-whitespace](trailing-whitespace.md) | note | Lines end in spaces or tabs that change nothing when rendered |
 | [final-newline](final-newline.md) | note | File with line breaks does not end with one |
+| [skill-filename-case](skill-filename-case.md) | warning | SKILL.md is not spelled in upper case |
 | [skill-shadowed-command](skill-shadowed-command.md) | warning | A .claude/commands file has the same name as a skill, so the command never runs |
+| [empty-instructions](empty-instructions.md) | note | Instruction file is empty or whitespace |
+| [plugin-claude-md-ignored](plugin-claude-md-ignored.md) | warning | CLAUDE.md at a plugin root |
 | [cursor-rule-md-ignored](cursor-rule-md-ignored.md) | warning | Plain .md file in .cursor/rules: Agents Window ignores it, Terminal UI always loads it |
+| [cursor-legacy-deprecated](cursor-legacy-deprecated.md) | note | .cursorrules is the legacy format |
+| [prompt-mode-deprecated](prompt-mode-deprecated.md) | note | Prompt file uses mode |
+| [chatmode-renamed](chatmode-renamed.md) | note | *.chatmode.md file |
 | [skill-description-vague](skill-description-vague.md) | note | Skill description is a placeholder or says nothing specific about what the skill does |
 | [skill-description-person](skill-description-person.md) | note | Skill description speaks as the skill ("I can help you") instead of in third person |
 | [skill-description-overlap](skill-description-overlap.md) | note, varies | Two skills that load together have descriptions that share most of their key words |
+| [skill-not-in-folder](skill-not-in-folder.md) | warning | A loose .md file in a skills folder, which no tool loads as a skill |
+| [mdc-outside-rules](mdc-outside-rules.md) | warning, depends on location | A .mdc rule file outside .cursor/rules, where Grok Build (formerly Cursor) doesn't read it |
+| [instructions-suffix-missing](instructions-suffix-missing.md) | warning | A file in .github/instructions without the .instructions.md suffix, which Copilot skips |
+| [prompt-suffix-missing](prompt-suffix-missing.md) | note | A file in .github/prompts without the .prompt.md suffix, which VS Code doesn't list as a prompt |
+| [steering-file-case](steering-file-case.md) | warning | A root instruction file with the wrong case (agents.md, claude.md), missed on Linux |
 
 ## Context budget
 
