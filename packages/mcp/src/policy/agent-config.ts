@@ -8,6 +8,8 @@
 // (.cursor/cli.json was on this list until 22 December 2026, when no Grok Build page documented it any
 // more; the Terminal UI keeps allow and deny rules in .grok/config.toml.)
 // and, for the project's own name and URLs only, the root package.json and pyproject.toml.
+// checks/claude-config.ts (0.4.14) also reads .claude/settings.json in subfolders and files named
+// hooks/hooks.json (only a Claude plugin's are used), for hooks and settings that do nothing.
 // The leak audit (checks/agent-leaks.ts) also reads, with the same opt-in:
 //   - files named exactly .gitignore, at any depth, to tell whether local agent files are ignored;
 //   - the first 4 KB of files named <uuid>.jsonl, to tell a Claude Code session transcript from
@@ -50,6 +52,9 @@ export const AGENT_CONFIG_POLICY: ReadPolicy = {
       return ctx.grants.has("config-local") ? null : `${relPosix} holds personal settings and often tokens; it is read only with include "config-local"`;
     }
     if (AGENT_CONFIG_FILES.includes(lower)) return null;
+    // Claude Code settings in a subfolder (a project inside the repo) and a plugin's hooks/hooks.json,
+    // read by checks/claude-config.ts for hooks that never run. Same opt-in as the files above.
+    if (/(?:^|\/)\.claude\/settings\.json$/.test(lower) || /(?:^|\/)hooks\/hooks\.json$/.test(lower)) return null;
     // The project's own manifest, read only for its name and URLs (checks/own.ts), so the audit can
     // tell the repo's own MCP server and install script from third-party ones.
     if (AGENT_CONFIG_MANIFESTS.includes(lower)) return null;
