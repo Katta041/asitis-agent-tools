@@ -4,6 +4,32 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-23
+
+Fewer false alarms again, from two sources: the 0.4.12 rescan of the top 1,000 repos on 22 Dec, and a hand-labelled sample of 150 of its errors and warnings on 23 Dec (8 were wrong; this fixes 7). One message was out of date with Claude Code and is fixed too.
+
+### Fixed
+- `broken-import`: an import followed by `.`, `,`, `:`, `;` or `)` was reported as not loading ("@guide.md:" read as a file named `guide.md:`). That was true in Claude Code 2.1.312, but 2.1.339 changed it. I checked with canary files in Claude Code 2.1.355 on 23 Dec, two runs each: all five load. `(@guide.md)`, written right after a parenthesis, still loads nothing and is still a warning, and the message now says which version I checked.
+- `duplicate-rule`: JSDoc blocks pasted into a skill outside a code fence (`/**`, then `* @param ...` lines) aren't rules. Two field lists that share a field (`- Type: number` under two questions, `align: ...` under two components) aren't a repeated rule either; a field list copied whole still is. On the 1,000-repo files this drops 133 of 247 warnings, 81 from windmill's generated script skills and 50 from CopilotKit's component reference.
+- `agents-md-shadowed`: an AGENTS.md next to CLAUDE.md that only says "see CLAUDE.md", or whose lines are 80% or more already in CLAUDE.md, isn't reported. Claude gets nothing less. 15 of 231 on the 1,000-repo files, all of them pointers or older copies when I read them.
+- `broken-link`:
+  - Elastic docs-builder heading ids (`### Index sorting [index-sorting]`) count as anchors, like `{#id}` already did.
+  - A tag inside a code span in a heading stays in its anchor, as GitHub writes it (``### Overrides - `paths.<prefix>` `` is `#overrides---pathsprefix`). The old anchor without it still counts, since crewAI's docs link that one.
+  - A missing link in a project template's AGENTS.md, CLAUDE.md, memory or rule file (`packages/templates/app-template-default/`, `agent_templates/`) is a note: it points into the project the template creates. Skills kept in a `templates` folder are still checked in full.
+  - A target named like a placeholder (`../related-skill-1/`, `your-skill/`, `path/to/`) is a note.
+- `invisible-char`:
+  - One zero-width space or joiner next to Khmer, Thai, Malayalam or similar text, in a file written mostly in such a script, is a note. Machine translation leaves these after punctuation, after a heading's `###` and next to digits (Microsoft's translated AGENTS.md files). A run of them, or one between Latin letters, is still an error.
+  - In a security skill's SKILL.md, characters shown in a code block or code span are a note (a prompt-injection skill showing the characters it strips). In its prose they're still an error.
+- `broken-import`: `@scope/name/subpath` (`@superset-ui/core/components`) is a note when there's no folder named like the scope, the same as `@scope/name`.
+- `unknown-key`: a near-miss key in `plugins/<name>/skills/` is a note when that plugin has no Claude Code, Codex or Cursor manifest and the repo has no plugin marketplace. agent-zero's own loader reads `allowed_tools` there.
+- `frontmatter-value-cut`: a comment set off with two spaces, or written in capitals or as NOTE/TODO (`scope: ~/.claude/**  # DOCUMENTATION ONLY`), is a comment on purpose.
+
+On the 71-repo corpus, errors and warnings go from 662 to 654. All 8 that went are the `@x.md:` imports above, which were labelled true and are now wrong. With those 8 relabelled, precision goes from 91.9% to 93.0%; against the old labels it's 93.1% to 93.0%. No other finding changed, and the synthetic evalset stays at 100% precision and recall. On the steering files I kept from the top-1,000 scan, errors and warnings go from 27,367 to 27,157 with none added (the kept files leave out most link targets, so `broken-link` is inflated there in both).
+
+Not in this release: `skill-description-overlap` on two SDK skills that share template words, `sec-safety-off` on another CLI's flag, `mcp-unpinned` on `npx nx mcp` (it needs `sends` to read package.json, which it doesn't today), and `stale-path` on paths in "files you'll create" lists.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0413---2026-12-23) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0413---2026-12-23).
+
 ## [0.4.12] - 2026-12-22
 
 Fewer false alarms, mostly from `asitis sends` and the security rules, all found by running 0.4.10 and 0.4.11 on public repos on 22 Dec.

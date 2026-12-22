@@ -18,6 +18,7 @@ import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
 import { importsOf } from "./load/files.js";
 import { inTestFolder } from "./places.js";
+import { INVISIBLE_NAMES, isVariationSelector } from "./scan.js";
 
 /** Opt-in scans. config-local also reads .claude/settings.local.json and implies config. */
 // Include, INCLUDE_VALUES and findingPath live in findings.ts so config.ts can use them without an
@@ -286,6 +287,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
 
   // Only on a walk: a file named on the command line is checked at full severity wherever it is.
   if (discovered) demoteExamples(results, docs);
+  await demoteOtherPluginKeys(results, sandbox);
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
   groupRepeatedKeys(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
@@ -342,10 +344,13 @@ function demoteExamples(results: LintResult[], docs: Doc[]): void {
     const words = `${typeof data["name"] === "string" ? data["name"] : ""} ${typeof data["description"] === "string" ? data["description"] : ""}`;
     if (SECURITY_SKILL.test(words)) securitySkills.push(path.posix.dirname(d.file.rel) + "/");
   }
+  const byPath = new Map(docs.map((d) => [d.path, d]));
   for (const r of results) {
     const rel = r.path.replace(/\\/g, "/");
     const test = inTestFolder(rel);
-    const reference = !test && /\.mdx?$/i.test(rel) && !/(?:^|\/)SKILL\.md$/i.test(rel) && securitySkills.some((dir) => dir !== "./" && rel.startsWith(dir));
+    const inSecuritySkill = !test && /\.mdx?$/i.test(rel) && securitySkills.some((dir) => dir !== "./" && rel.startsWith(dir));
+    const reference = inSecuritySkill && !/(?:^|\/)SKILL\.md$/i.test(rel);
+    if (inSecuritySkill && !reference) demoteCodeExamples(r, byPath.get(r.path));
     if (!test && !reference) continue;
     for (const i of r.issues) {
       if (i.severity === "info" || categoryOf(i.rule) !== "security") continue;
@@ -353,6 +358,77 @@ function demoteExamples(results: LintResult[], docs: Doc[]): void {
       i.message = `${test ? "In a test or fixture folder, so a note" : "In a reference page of a security skill, which quotes attacks to teach them, so a note"}: ${i.message}`;
     }
   }
+}
+
+/**
+ * A skill under plugins/<name>/skills/ is treated as a Claude Code plugin's skill, where a misspelt
+ * key is surely ignored. When plugins/<name>/ has no plugin manifest for Claude Code, Codex or Cursor,
+ * and the repo has no plugin marketplace, it belongs to another tool, whose loader may read that spelling (agent0ai/agent-zero reads
+ * allowed_tools from plugins/_desktop/skills/: top-1,000 sample, 23 Dec 2026). Those near-miss
+ * warnings become the same note given to skills outside the usual folders. One probe per plugin folder.
+ */
+async function demoteOtherPluginKeys(results: LintResult[], sandbox: Sandbox): Promise<void> {
+  const manifests = new Map<string, Promise<boolean>>();
+  const hasManifest = (dir: string): Promise<boolean> => {
+    let p = manifests.get(dir);
+    if (!p) {
+      p = (async () => {
+        for (const m of [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"]) {
+          if ((await sandbox.probe(`${dir}/${m}`, sandbox.primary.real).catch(() => null))?.state !== "missing") return true;
+        }
+        return false;
+      })();
+      manifests.set(dir, p);
+    }
+    return p;
+  };
+  // A marketplace can list plugins that have no plugin.json of their own ("strict": false).
+  let marketplace: Promise<boolean> | null = null;
+  const inMarketplace = (): Promise<boolean> =>
+    (marketplace ??= (async () => {
+      for (const m of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
+        if ((await sandbox.probe(m, sandbox.primary.real).catch(() => null))?.state !== "missing") return true;
+      }
+      return false;
+    })());
+  for (const r of results) {
+    const m = /^((?:.*\/)?plugins\/[^/]+)\/skills\//.exec(r.path.replace(/\\/g, "/"));
+    if (!m || /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|gemini)\/skills\//.test(m[1]!)) continue;
+    for (const i of r.issues) {
+      if (i.rule !== "unknown-key" || i.severity !== "warning") continue;
+      const typo = /^(Frontmatter key .+? is not read by .+?); did you mean (.+)\? As written it is ignored$/.exec(i.message);
+      if (!typo || (await hasManifest(m[1]!)) || (await inMarketplace())) continue;
+      i.severity = "info";
+      i.message = `${typo[1]}, which spell it ${typo[2]}. ${m[1]}/ has no Claude Code, Codex or Cursor plugin manifest, so it may be another tool's plugin; check whether that tool's loader reads this spelling`;
+    }
+  }
+}
+
+/**
+ * Invisible characters shown on purpose in a security skill's SKILL.md: in a code block or inside a
+ * code span, the way a prompt-injection skill shows the zero-width characters it strips
+ * (mukul975/Anthropic-Cybersecurity-Skills, zhaoxuya520/reverse-skill: top-1,000 scan, 22 Dec 2026).
+ * Only invisible-char, and only when every invisible character on the line is in code: one hidden
+ * in the prose of a security skill keeps its severity.
+ */
+function demoteCodeExamples(r: LintResult, doc: Doc | undefined): void {
+  if (!doc) return;
+  for (const i of r.issues) {
+    if (i.rule !== "invisible-char" || i.severity === "info" || i.line === undefined || i.line < 1 || i.line > doc.lines.count) continue;
+    if (!doc.fence[i.line - 1] && !invisibleOnlyInCode(doc.lines.line(i.line - 1))) continue;
+    i.severity = "info";
+    i.message = `In a code example in a security skill, which shows these characters on purpose, so a note: ${i.message}`;
+  }
+}
+
+/** Every invisible character on the line sits inside a `code span`. */
+function invisibleOnlyInCode(line: string): boolean {
+  if (line.length > 4000 || !line.includes("`")) return false;
+  for (const ch of line.replace(/`[^`]*`/g, "")) {
+    const cp = ch.codePointAt(0)!;
+    if (INVISIBLE_NAMES[cp] !== undefined || isVariationSelector(cp) || (cp >= 0xe0000 && cp <= 0xe007f)) return false;
+  }
+  return true;
 }
 
 /**
