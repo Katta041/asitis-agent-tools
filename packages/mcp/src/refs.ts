@@ -244,7 +244,7 @@ export function pathCandidate(raw: string): string | null {
 }
 
 /** A name in the repository, lower case, mapped to every root-relative path that ends in it. */
-interface RepoIndex {
+export interface RepoIndex {
   byName: Map<string, string[]>;
   complete: boolean;
 }
@@ -257,7 +257,7 @@ const INDEX_MAX_ENTRIES = 400_000;
  * root ("test/x.test.ts" written relative to tools/build/) is not reported. complete is false when
  * the walk hit its limit, and then nothing is reported.
  */
-function repoIndex(sandbox: Sandbox): Promise<RepoIndex> {
+export function repoIndex(sandbox: Sandbox): Promise<RepoIndex> {
   let p = indexCache.get(sandbox);
   if (!p) {
     p = (async () => {
@@ -291,7 +291,7 @@ function repoIndex(sandbox: Sandbox): Promise<RepoIndex> {
 }
 
 /** Whether some file or folder in the repository ends with this path, in any letter case. */
-function existsSomewhere(idx: RepoIndex, t: string): boolean {
+export function existsSomewhere(idx: RepoIndex, t: string): boolean {
   const want = t.replace(/^(?:\.\.\/)+/, "").replace(/\/$/, "").toLowerCase();
   const name = want.slice(want.lastIndexOf("/") + 1);
   return (idx.byName.get(name) ?? []).some((p) => {

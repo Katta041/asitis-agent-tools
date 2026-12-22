@@ -41,8 +41,10 @@ describe("broken-link", () => {
       ".claude/skills/q/references/b.md.jinja": "# x\n",
       ".claude/skills/q/references/c.md.hbs": "# x\n",
     });
-    const f = of(await lint(root), "broken-link", "warning");
-    expect(f.map((x) => x.message)).toEqual([expect.stringContaining('"references/gone.md"')]);
+    // 0.4.14: a missing file inside the skill folder is skill-file-missing, not broken-link.
+    const all = await lint(root);
+    expect(of(all, "broken-link", "warning")).toEqual([]);
+    expect(of(all, "skill-file-missing").map((x) => x.message)).toEqual([expect.stringContaining('"references/gone.md"')]);
   });
   test("{baseDir} is the skill folder: the rest of the path is checked from there", async () => {
     const root = project({
@@ -50,8 +52,10 @@ describe("broken-link", () => {
       ".claude/skills/a/references/x.md": "# x\n",
       ".claude/skills/a/y.md": "# y\n",
     });
-    const f = of(await lint(root), "broken-link", "warning");
-    expect(f.map((x) => x.message)).toEqual([expect.stringContaining('"{baseDir}/references/z.md"')]);
+    // 0.4.14: a missing file inside the skill folder is skill-file-missing, not broken-link.
+    const all = await lint(root);
+    expect(of(all, "broken-link", "warning")).toEqual([]);
+    expect(of(all, "skill-file-missing").map((x) => x.message)).toEqual([expect.stringContaining('"references/z.md"')]);
   });
   test("placeholders, an ellipsis and escaped brackets are not links", async () => {
     const root = project({
