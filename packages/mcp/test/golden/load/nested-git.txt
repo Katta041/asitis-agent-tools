@@ -15,8 +15,8 @@ launch (not counted) file AGENTS.md [assumed]
 on-read (not counted) file libs/x/AGENTS.md [documented]
 
 ## copilot from (root)
+launch file AGENTS.md [documented]
 on-read (not counted) file libs/x/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]
@@ -39,8 +39,8 @@ launch (not counted) file libs/x/AGENTS.md [assumed]
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from libs/x
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file libs/x/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file libs/x/AGENTS.md [documented]
 
 ## grok-tui from libs/x
 launch file libs/x/AGENTS.md [documented]

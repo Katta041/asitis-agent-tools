@@ -15,11 +15,11 @@ on-read (not counted) file pkg/AGENTS.md [documented]
 
 ## copilot from (root)
 launch file .github/copilot-instructions.md [documented]
+launch file AGENTS.md [documented]
 on-read (not counted) file pkg/AGENTS.md [documented]
 on-match (not counted) file .github/instructions/none.instructions.md matches 0 [documented]
 on-match (not counted) file .github/instructions/py.instructions.md matches 1 [documented]
 on-invoke (not counted) file .github/instructions/manual.instructions.md [documented]
-setting (not counted) file AGENTS.md [documented]
 setting (not counted) file CLAUDE.md [documented]
 skipped docs/stray.instructions.md: not in .github/instructions, the default instructions folder (chat.instructionsFilesLocations can add folders) [documented]
 
@@ -45,8 +45,8 @@ skipped CLAUDE.md: in the project root, outside the opened folder [assumed]
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from pkg
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file pkg/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
 skipped .github/copilot-instructions.md: Copilot reads .github/copilot-instructions.md only at the workspace root [documented]
 skipped docs/stray.instructions.md: not in pkg/.github/instructions, the default instructions folder (chat.instructionsFilesLocations can add folders) [documented]
 skipped .github/instructions/manual.instructions.md: not in pkg/.github/instructions, the default instructions folder (chat.instructionsFilesLocations can add folders) [documented]

@@ -10,7 +10,7 @@ skipped AGENTS.md: Codex reads AGENTS.override.md in this folder instead [docume
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-setting (not counted) file AGENTS.md [documented]
+launch file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]

@@ -221,19 +221,22 @@ function fixtureDirs(): string[] {
 
 describe("context_budget is a view of plan(\"\")", () => {
   const strip = (b: Awaited<ReturnType<typeof legacyBudget>>) => b.tools.map((t) => ({ tool: t.tool, tokens: t.tokens, entries: t.entries, warnings: t.warnings }));
-  // Two changes on purpose since 0.3.0, from the Grok Build docs read 22 December 2026: the Agents
-  // Window (tool cursor) counts a root CLAUDE.md, which "is always applied to every conversation", and
-  // the Terminal UI (grok-tui) is a new tool. Both are left out here so every other number still
-  // has to match 0.3.0; vendor-drift-1222.test.ts checks them.
-  const beforeGrok = (b: ReturnType<typeof strip>): ReturnType<typeof strip> =>
+  // Changes on purpose since 0.3.0, from vendor docs read 22 December 2026: the Grok Build Agents
+  // Window (tool cursor) counts a root CLAUDE.md, which "is always applied to every conversation"; the
+  // Grok Build Terminal UI (grok-tui) is a new tool; VS Code's Copilot harness reads AGENTS.md with no
+  // setting, so copilot counts it. These are left out here so every other number still has to match
+  // 0.3.0; vendor-drift-1222.test.ts checks them.
+  const NEW_ENTRY: Record<string, RegExp> = { cursor: /(?:^|\/)CLAUDE\.md$/, copilot: /(?:^|\/)AGENTS\.md$/ };
+  const beforeDec22 = (b: ReturnType<typeof strip>): ReturnType<typeof strip> =>
     b
       .filter((t) => t.tool !== "grok-tui")
       .map((t) => {
-        if (t.tool !== "cursor") return t;
-        const entries = t.entries.filter((e) => !/(?:^|\/)CLAUDE\.md$/.test(e.path));
+        const re = NEW_ENTRY[t.tool];
+        if (!re) return t;
+        const entries = t.entries.filter((e) => !re.test(e.path));
         return { ...t, entries, tokens: entries.reduce((a, e) => a + e.tokens, 0) };
       })
-      .filter((t) => t.tool !== "cursor" || t.entries.length || t.warnings.length);
+      .filter((t) => !NEW_ENTRY[t.tool] || t.entries.length || t.warnings.length);
   test("on every layout: totals equal the counted launch steps, and 0.3.0 numbers unless the layout says why not", async () => {
     let compared = 0;
     for (const [name, l] of Object.entries(LAYOUTS)) {
@@ -251,7 +254,7 @@ describe("context_budget is a view of plan(\"\")", () => {
         expect(strip(now), `${name}: listed as a budget change (${l.budgetChange}) but nothing changed`).not.toEqual(strip(old));
       } else {
         const keep = (b: ReturnType<typeof strip>) => (l.warningChange ? b.map(({ warnings: _, ...rest }) => rest) : b);
-        expect(keep(beforeGrok(strip(now))), name).toEqual(keep(strip(old)));
+        expect(keep(beforeDec22(strip(now))), name).toEqual(keep(strip(old)));
         compared++;
       }
     }
@@ -273,7 +276,7 @@ describe("context_budget is a view of plan(\"\")", () => {
       const rel = path.relative(FIXTURES, dir).split(path.sep).join("/");
       if (changed[rel]) continue;
       const keep = (b: ReturnType<typeof strip>) => (reworded[rel] ? b.map(({ warnings: _, ...rest }) => rest) : b);
-      expect(keep(beforeGrok(strip(now))), rel).toEqual(keep(strip(old)));
+      expect(keep(beforeDec22(strip(now))), rel).toEqual(keep(strip(old)));
     }
   }, 60_000);
 });

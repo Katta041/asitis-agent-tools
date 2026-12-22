@@ -276,12 +276,13 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     const other = await cli(["loads", ".", "--tool", "copilot,cursor"], root);
     expect(other.code).toBe(0);
     const [copilot, cursor] = other.out.split("\nCursor: ");
+    // VS Code's Copilot harness reads AGENTS.md with no setting; CLAUDE.md only in the Local harness (22 December 2026).
+    expect(group(copilot!, "At launch")).toEqual(["    1. AGENTS.md, about 8 tokens, AGENTS.md (the deprecated Local harness needs chat.useAgentsMdFile)"]);
     expect(group(copilot!, "Only when picked (by description or by you)")).toEqual([
-      "    1. .github/instructions/db.instructions.md, about 11 tokens, when the agent decides it is relevant from its description",
+      "    2. .github/instructions/db.instructions.md, about 11 tokens, when the agent decides it is relevant from its description",
     ]);
     expect(group(copilot!, "Only if a setting is on (not counted)")).toEqual([
-      "    2. AGENTS.md, about 8 tokens, at launch when chat.useAgentsMdFile is on (Copilot agents read it by default)",
-      "    3. CLAUDE.md, about 14 tokens, at launch when chat.useClaudeMdFile is on",
+      "    3. CLAUDE.md, about 14 tokens, only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness does not read it",
     ]);
     expect(group(cursor!, "At launch")).toEqual(["    1. CLAUDE.md, about 14 tokens, CLAUDE.md, always applied to every conversation"]);
     expect(group(cursor!, "At launch, but not counted in the total")).toEqual([

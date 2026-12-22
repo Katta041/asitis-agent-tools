@@ -10,7 +10,7 @@ warning AGENTS.md is 52,890 bytes; Codex reads only the first 32,768 bytes (32 K
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-setting (not counted) file AGENTS.md [documented]
+launch file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]

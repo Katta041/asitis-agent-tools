@@ -22,11 +22,11 @@ on-read (not counted) file packages/web/AGENTS.md [documented]
 on-read (not counted) file packages/api/sub/AGENTS.md [documented]
 
 ## copilot from (root)
+launch file AGENTS.md [documented]
 on-read (not counted) file packages/api/AGENTS.md [documented]
 on-read (not counted) file packages/empty/AGENTS.md [documented]
 on-read (not counted) file packages/web/AGENTS.md [documented]
 on-read (not counted) file packages/api/sub/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]
@@ -59,9 +59,9 @@ skipped packages/empty/AGENTS.md: in packages/empty, outside the opened folder [
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/api
+launch file AGENTS.md [documented]
+launch file packages/api/AGENTS.md [documented]
 on-read (not counted) file packages/api/sub/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file packages/api/AGENTS.md [documented]
 skipped packages/empty/AGENTS.md: in packages/empty, which is not the workspace folder, above it or below it [documented]
 skipped packages/web/AGENTS.md: in packages/web, which is not the workspace folder, above it or below it [documented]
 
@@ -96,8 +96,8 @@ skipped packages/empty/AGENTS.md: in packages/empty, outside the opened folder [
 skipped packages/api/sub/AGENTS.md: in packages/api/sub, outside the opened folder [assumed]
 
 ## copilot from packages/web
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file packages/web/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file packages/web/AGENTS.md [documented]
 skipped packages/api/AGENTS.md: in packages/api, which is not the workspace folder, above it or below it [documented]
 skipped packages/empty/AGENTS.md: in packages/empty, which is not the workspace folder, above it or below it [documented]
 skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the workspace folder, above it or below it [documented]
@@ -133,8 +133,8 @@ skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assu
 skipped packages/api/sub/AGENTS.md: in packages/api/sub, outside the opened folder [assumed]
 
 ## copilot from packages/empty
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file packages/empty/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file packages/empty/AGENTS.md [documented]
 skipped packages/api/AGENTS.md: in packages/api, which is not the workspace folder, above it or below it [documented]
 skipped packages/web/AGENTS.md: in packages/web, which is not the workspace folder, above it or below it [documented]
 skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the workspace folder, above it or below it [documented]

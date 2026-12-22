@@ -14,7 +14,7 @@ skipped AGENTS.local.md: Codex does not read AGENTS.local.md [documented]
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-setting (not counted) file AGENTS.md [documented]
+launch file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]

@@ -231,3 +231,21 @@ describe("Devin Desktop and CLI (formerly Windsurf)", () => {
     expect(f.find((x) => x.path === "AGENTS.override.md")!.message).toContain("Codex reads this file instead of the AGENTS.md beside it");
   });
 });
+
+describe("VS Code: Copilot harness vs the deprecated Local harness (custom instructions reference)", () => {
+  test("AGENTS.md from the root to the start folder is counted with no setting; nested ones load when the agent works there", async () => {
+    const root = project({ "AGENTS.md": "# Root\n", "pkg/AGENTS.md": "# Pkg\n", "pkg/sub/AGENTS.md": "# Sub\n", ".github/copilot-instructions.md": "# Repo\n" }, [".git"]);
+    const p = await planFor(root, "pkg", "copilot");
+    expect(counted(p).sort()).toEqual(["AGENTS.md", "pkg/AGENTS.md"]);
+    expect(stepOf(p, "pkg/sub/AGENTS.md")).toMatchObject({ trigger: "on-read", counted: false });
+    expect(stepOf(p, "pkg/sub/AGENTS.md")!.when).not.toContain("chat.useNestedAgentsMdFiles");
+    expect(p.notes.join(" ")).toContain("The Local harness is deprecated");
+  });
+  test("CLAUDE.md stays uncounted: only the Local harness reads it, with chat.useClaudeMdFile", async () => {
+    const root = project({ "CLAUDE.md": "# C\n", ".github/copilot-instructions.md": "# Repo\n" }, [".git"]);
+    const p = await planFor(root, "", "copilot");
+    expect(counted(p)).toEqual([".github/copilot-instructions.md"]);
+    expect(stepOf(p, "CLAUDE.md")).toMatchObject({ trigger: "setting", counted: false });
+    expect(stepOf(p, "CLAUDE.md")!.when).toContain("the Copilot harness does not read it");
+  });
+});

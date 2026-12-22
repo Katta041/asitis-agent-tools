@@ -80,7 +80,7 @@ skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, outside the opene
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/web/src
-setting (not counted) file packages/web/AGENTS.md [documented]
+launch file packages/web/AGENTS.md [documented]
 
 ## grok-tui from packages/web/src
 launch file CLAUDE.md [documented]

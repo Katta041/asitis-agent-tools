@@ -18,8 +18,8 @@ on-invoke (not counted) file .cursor/rules/manual.mdc [documented]
 skipped pkg/.cursorrules: legacy .cursorrules below the workspace root; Cursor reads it at the root only (it recommends .cursor/rules) [assumed]
 
 ## copilot from (root)
+launch file AGENTS.md [documented]
 on-read (not counted) file pkg/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]
@@ -49,8 +49,8 @@ skipped .cursor/rules/ts.mdc: rules in the project root apply when that folder i
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from pkg
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file pkg/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
 
 ## grok-tui from pkg
 launch file AGENTS.md [documented]
