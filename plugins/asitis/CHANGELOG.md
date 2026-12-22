@@ -4,8 +4,18 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-24
+
 ### Added
 - The bundled server has an eighth tool, `sends`: every outside host the project's agent setup can send data to (skills, hooks, MCP servers, gateways, OTel exporters), with file and line. Read-only, project folder only. See the `@asitis/mcp` changelog.
+- `/asitis:md-loads` takes `grok-tui` for the Grok Build Terminal UI (Cursor was renamed Grok Build).
+
+### Fixed
+- Fewer false alarms from `/asitis:md-lint` on a first run: on 30 repos it hadn't seen, 55 of 84 errors and warnings were real before and 55 of 58 are now (`stale-path`, `duplicate-rule`, `broken-link`, `missing-frontmatter`, `sec-safety-off`).
+- A nested AGENTS.md under a root CLAUDE.md: the finding now says Claude Code never loads it (tested 22 Dec 2026, Claude Code 2.1.355) and gives the fix that does load it, a CLAUDE.md next to it with `@AGENTS.md`, or a symlink.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.11.
 
 ## [0.4.10] - 2026-12-14
 

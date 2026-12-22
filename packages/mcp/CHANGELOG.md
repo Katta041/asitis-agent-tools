@@ -4,6 +4,8 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-24
+
 ### Added
 - `asitis sends [dir]` (`src/cli/asitis.ts`, `src/sends/`) and the `sends` MCP tool (`src/server.ts`), ported from the sendsto prototype. Same scanner, same findings: on the 50-repo check (22 December 2026) the port gives the prototype's output finding for finding, 477 at medium and high (233 high), 351 of 356 in-scope labels found.
   - Every read goes through the sandbox with a new read class, `sends` (`src/policy/sends.ts`): markdown, scripts and agent config files by name, 512 KB at most, inside the root. `.claude.json` is read only with the `home` grant, which only `asitis sends --home` passes. The MCP tool scans the primary root only, lists at most 25 hosts per section and cuts its text at 24,000 characters; `--structured` adds the JSON with at most 300 findings.
@@ -23,6 +25,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
   - In scripts, a mode compared with `===`, `==`, `!==` or `case` isn't reported.
   - In reference pages of a skill (not only docs pages), a hit in a code span or table row on a line that doesn't start with run, use, set and similar is a note. Code blocks there still warn.
 - Skill folder scan (`src/checks/skills.ts`): hits in a test file (`.test.*`, `.spec.*`, `_test.*`, `test_*.py`, or under a test folder of the skill) are notes unless SKILL.md names the file. `sec-safety-off` keeps its severity there, since it's reported once per skill and a note would only pass the finding to the next file.
+- `agents-md-shadowed` (`src/checks/drift.ts`) for a nested AGENTS.md under a CLAUDE.md in a folder above, with no CLAUDE.md beside it: the message says Claude Code never loads it, that an `@AGENTS.md` import in the CLAUDE.md above loads only the file it names, and that reading a file in that folder doesn't load it either, citing the canary (22 Dec 2026, Claude Code 2.1.355, 6 of 6 runs) and the "When Claude Code reads AGENTS.md" docs section. The fix it gives is a CLAUDE.md next to it with `@AGENTS.md`, or that CLAUDE.md as a symlink to AGENTS.md; both loaded the nested file on read in 3 of 3 runs each. The `/config` suggestion is gone from the nested message (not tested for that case). Same-folder findings are unchanged.
 - Corpus: errors and warnings 674 to 666, precision 91.0% to 92.3%, no true positive lost. One new finding (a `claude -p --permission-mode bypassPermissions` recipe in lobehub that a dropped list item used to hide) is a true positive. Evalset still 100%.
 
 ### Changed
