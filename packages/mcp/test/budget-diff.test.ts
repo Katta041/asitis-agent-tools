@@ -267,7 +267,7 @@ describe.skipIf(!hasGit)("budget --base", () => {
 
   test("mdCode keeps a backslash from undoing the escaped |", async () => {
     const { mdCode } = await import("../src/cli/budget-diff.js");
-    expect(mdCode("a\\|b`c")).toBe("`a\\u005C\\|b'c`");
+    expect(mdCode("a\\|b`c")).toBe("`a\\\\\\|b'c`");
   });
 
   test("Markdown escapes file names from the pull request", () => {
