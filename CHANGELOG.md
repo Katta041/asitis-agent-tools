@@ -13,6 +13,16 @@ All notable changes to this repository are documented here. The format follows [
   - `sec-safety-off`: a line that lists mode names (`default`, `acceptEdits`, `bypassPermissions`), tells you to look for a flag, calls it a misconfiguration, or continues a "Do not use ... or" from the line before is no longer reported. Code comparing a mode (`mode === "bypassPermissions"`) isn't either. In a skill's reference pages, a flag in a code span on a line that doesn't tell anyone to use it is a note; code blocks still warn.
   - Skill scripts that are tests (`x.test.sh`, `test_x.py`) and aren't named in SKILL.md report their security hits as notes.
 
+### Changed
+- Vendor docs re-read on 22 Dec 2026. Cursor is now Grok Build, and its two surfaces read rules differently:
+  - `asitis loads` and `load_plan` have a new tool, `grok-tui`, for the Grok Build Terminal UI. It loads AGENTS.md, AGENT.md, CLAUDE.md and CLAUDE.local.md from the repo root down to the start folder, and every plain `.md` directly in `.grok/rules`, `.claude/rules` and `.cursor/rules` each session with frontmatter stripped. It shows up by default when a project has Cursor or `.grok` files.
+  - `cursor` (the Agents Window, the old Cursor app) now counts a root CLAUDE.md, which Grok Build says is always applied.
+  - `cursor-rule-md-ignored` is on, as a warning: a `.md` file in `.cursor/rules` is ignored by the Agents Window and always loaded by the Terminal UI.
+  - The config scan reads `[permission]` rule patterns in `.grok/config.toml` for secrets and no longer reads `.cursor/cli.json`, which no Grok Build page mentions.
+- Copilot: VS Code's default Copilot harness reads AGENTS.md without a setting, so those files now count toward Copilot's launch total. CLAUDE.md is only read by the deprecated Local harness.
+- Devin (formerly Windsurf): `.devin/rules/*.md` and `.devin/global_rules.md` are recognised. `agents-md-unread-variant` no longer says AGENTS.local.md reaches no agent, since Devin loads it.
+- Claude Code subagents: `autoCompactWindow` is no longer an unknown key, and a subagent with a name but no description is reported as skipped. `find_steering_files` says Claude Code reads AGENTS.md on its own when there is no CLAUDE.md.
+
 Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#unreleased).
 
 ## [0.4.10] - 2026-12-14

@@ -39,7 +39,10 @@ export const SPEC_RULES: RuleMeta[] = [
   f("claude-md-too-large", "error", "CLAUDE.md is larger than 4 MiB", "Claude Code skips a larger file entirely.", SRC.memory),
   f("claude-local-misplaced", "warning", "CLAUDE.local.md inside .claude/", "Only ./CLAUDE.local.md is a documented location; this file is not loaded.", SRC.memory),
   f("rule-paths-budget", "warning", "Rule paths expand to more than 1,000 patterns", "Claude Code caps brace expansion of paths.", SRC.memory),
-  f("rule-paths-bracket", "note", "Rule paths glob has an unescaped [", "Square brackets are a character class; escape them as \\[ to match a literal bracket.", SRC.memory),
+  // Memory docs, path-specific rules (rechecked 22 December 2026): a [ that can't start a bracket
+  // expression makes that one pattern invalid ("the rule's other patterns keep working"); to match a
+  // literal [ "escape it inside single quotes, as in 'photos \[2024/**'".
+  f("rule-paths-bracket", "note", "Rule paths glob has an unescaped [", "A [ starts a bracket expression such as [abc]; one that can't be read as one makes that pattern match nothing, while the rule's other patterns keep working. To match a literal [, escape it inside single quotes, as in 'photos \\[2024/**'.", SRC.memory),
   // codex-override-shadow was reserved here and retired in 0.3.0: agents-md-unread-variant (drift)
   // already reports an AGENTS.override.md that hides its AGENTS.md from Codex.
   f("empty-instructions", "note", "Instruction file is empty or whitespace", "Codex skips empty files and Claude Code adds nothing.", SRC.codexAgentsMd),
@@ -59,7 +62,10 @@ export const SPEC_RULES: RuleMeta[] = [
   f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Grok Build (formerly Cursor) says .cursorrules is legacy and will be deprecated; move to .cursor/rules/*.mdc.", SRC.cursorRulesHelp),
   f("copilot-exclude-agent", "error", "excludeAgent is not code-review or cloud-agent", "Other values are not recognised; coding-agent was renamed to cloud-agent.", SRC.githubRepoInstructions),
   f("copilot-instructions-location", "warning", "*.instructions.md outside .github/instructions/", "VS Code looks for scoped instructions in .github/instructions/.", SRC.vscodeInstructions),
-  planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "Copilot code review reads only part of a long instructions file.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),
+  // GitHub "Customize code review" tutorial (rechecked 22 December 2026): "Limit any single instruction
+  // file to a maximum of about 1,000 lines. Beyond this, the quality of responses may deteriorate", and
+  // "too long (over 1,000 lines)" is listed under "Instructions are ignored". It does not say only part is read.
+  planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "GitHub advises keeping each instruction file to about 1,000 lines: beyond that the quality of Copilot code review's responses may deteriorate, and a file over 1,000 lines is a listed cause of ignored instructions.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),
   f("prompt-agent-value", "warning", "Prompt file agent is not ask, agent, plan or a custom agent in the repo", "VS Code cannot route the prompt to an unknown agent.", SRC.vscodePromptFiles),
   f("prompt-mode-deprecated", "warning", "Prompt file uses mode", "mode is no longer documented; use agent.", SRC.vscodePromptFiles),
   f("chatmode-renamed", "warning", "*.chatmode.md file", "Chat modes are now custom agents; rename to .agent.md.", SRC.vscodeCustomAgents),

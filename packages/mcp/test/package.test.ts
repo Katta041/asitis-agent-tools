@@ -380,7 +380,7 @@ describe("Cursor plugin", () => {
   });
   test("Add to Cursor links carry the same pinned config as the plugin (the version is inside base64, so the pin check above can't see it)", () => {
     const links = [path.join(REPO, "README.md"), path.join(REPO, "docs/install.md")]
-      .flatMap((d) => [...read(d).matchAll(/cursor\.com\/en\/install-mcp\?name=asitis&config=([^)\s"]+)/g)].map((m) => m[1]!));
+      .flatMap((d) => [...read(d).matchAll(/cursor\.com\/install-mcp\?name=asitis&config=([^)\s"]+)/g)].map((m) => m[1]!));
     expect(links.length).toBeGreaterThan(0);
     for (const l of links) expect(JSON.parse(Buffer.from(decodeURIComponent(l), "base64").toString("utf8"))).toEqual(mcp.mcpServers.asitis);
   });
