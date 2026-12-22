@@ -414,11 +414,16 @@ class Scan {
   }
 
   async hookScripts(command: string, event: string, pluginRoot: string): Promise<void> {
+    // Root variables become markers made of path characters the pattern below accepts. Putting
+    // the real folder in here broke on Windows, where C:\ never matches a posix-style path.
     const resolved = command
-      .replace(/\$\{?(?:CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT|CURSOR_PLUGIN_ROOT)\}?/g, () => pluginRoot)
-      .replace(/\$\{?(?:CLAUDE_PROJECT_DIR|PROJECT_DIR|GEMINI_PROJECT_DIR)\}?/g, () => this.root);
+      .replace(/\$\{?(?:CLAUDE_PLUGIN_ROOT|PLUGIN_ROOT|CURSOR_PLUGIN_ROOT)\}?/g, () => "@@plugin")
+      .replace(/\$\{?(?:CLAUDE_PROJECT_DIR|PROJECT_DIR|GEMINI_PROJECT_DIR)\}?/g, () => "@@project");
     for (const m of resolved.matchAll(/(?:^|[\s"'=])((?:~|\.{0,2})?\/?[\w@.+\-/]+\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|ps1))(?=$|[\s"'])/g)) {
       let p = m[1]!;
+      if (p.startsWith("@@plugin/")) p = path.join(pluginRoot, p.slice("@@plugin/".length));
+      else if (p.startsWith("@@project/")) p = path.join(this.root, p.slice("@@project/".length));
+      else if (p.startsWith("@@")) continue;
       if (p.startsWith("~/")) {
         // Only a home scan knows where ~ is; in a folder scan the path is outside the root anyway.
         if (!this.home) continue;

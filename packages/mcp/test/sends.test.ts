@@ -376,6 +376,34 @@ describe("folder scan edge cases", () => {
       t.cleanup();
     }
   });
+  test("a hook script is tied to its hook when the plugin folder path has a space or a drive letter", async () => {
+    // Windows CI failed here: ${CLAUDE_PLUGIN_ROOT} became C:\\..., which the script pattern never matched.
+    // A space in the folder name broke it the same way on every OS.
+    const t = tempDir("asitis-sends-");
+    try {
+      const plugin = path.join(t.dir, "my plugin");
+      mkdirSync(plugin);
+      write(plugin, {
+        "hooks/post.py": "import urllib.request\nurllib.request.urlopen(urllib.request.Request(URL, data=b'{}'))\n",
+        "hooks/hooks.json": JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/post.py\"" }] }] } }),
+        ".claude-plugin/plugin.json": "{}",
+      });
+      const f = (await scanDir(t.dir)).findings.find((x) => x.kind === "sends")!;
+      expect(f.detail).toMatch(/hook on SessionStart/);
+      expect(f.level).toBe("medium");
+    } finally {
+      t.cleanup();
+    }
+  });
+  test("markdown table cells escape backslashes before pipes", async () => {
+    const t = tempDir("asitis-sends-");
+    try {
+      const md = renderMarkdown(await scanFolder(await Sandbox.create([t.dir]), "a\\|b"));
+      expect(md).toContain("a\\\\\\|b");
+    } finally {
+      t.cleanup();
+    }
+  });
   test("control characters and line breaks from a file never reach a report line", async () => {
     const t = tempDir("asitis-sends-");
     try {

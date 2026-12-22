@@ -134,7 +134,7 @@ export function renderText(result: SendsResult, { all = false, allHint = "--all"
 export function renderMarkdown(result: SendsResult): string {
   const out: string[] = [];
   const sum = summary(result);
-  const cell = (s: string): string => s.replace(/\|/g, "\\|");
+  const cell = (s: string): string => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   out.push(`### asitis sends: ${cell(result.target)}`);
   out.push("");
   out.push(`${sum.high} high, ${sum.medium} medium, ${sum.info} info across ${plural(result.stats.files, "file")}.`);
