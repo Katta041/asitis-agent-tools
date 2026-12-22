@@ -157,9 +157,9 @@ describe("asitis loads", () => {
 });
 
 describe("load plan keeps the 0.3.1 import rules", () => {
-  test("a trailing colon or a paren loads nothing in Claude Code; #anchor and a 4-hop chain load", async () => {
+  test("an import right after ( loads nothing in Claude Code (2.1.355); #anchor and a 4-hop chain load", async () => {
     const root = temp({
-      "CLAUDE.md": "# Root\n\nSee @guide.md: for setup.\n(@paren.md)\n@frag.md#setup\n@d1.md\n",
+      "CLAUDE.md": "# Root\n\nSee (@guide.md) for setup.\n(@paren.md)\n@frag.md#setup\n@d1.md\n",
       "guide.md": "# Guide\n",
       "paren.md": "# Paren\n",
       "frag.md": "# Frag\n",
@@ -182,7 +182,7 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     expect(steps.find((s) => s.path === "d4.md")!.via).toEqual(["CLAUDE.md", "d1.md", "d2.md", "d3.md"]);
   });
   test("from a subfolder, an ancestor import waits for approval; one that loads nothing as written is not listed as waiting", async () => {
-    const root = temp({ "CLAUDE.md": "# Root\n\nSee @guide.md: for setup.\n@real.md\n", "guide.md": "# G\n", "real.md": "# R\n", "pkg/CLAUDE.md": "# Pkg\n" }, [".git"]);
+    const root = temp({ "CLAUDE.md": "# Root\n\nSee (@guide.md) for setup.\n@real.md\n", "guide.md": "# G\n", "real.md": "# R\n", "pkg/CLAUDE.md": "# Pkg\n" }, [".git"]);
     const r = await cli(["loads", "pkg", "--tool", "claude-code"], root);
     expect(r.code).toBe(0);
     expect(r.out).toContain("Only after you approve imports from outside the start folder (not counted)");
@@ -226,7 +226,7 @@ describe("load plan keeps the 0.3.1 import rules", () => {
   });
   test("text view: exact row format in every group, imports indented only under a parent in the same group", async () => {
     const root = temp({
-      "CLAUDE.md": "@AGENTS.md\n@pkg/inner.md\nSee @guide.md: now.\n\n# Root\n",
+      "CLAUDE.md": "@AGENTS.md\n@pkg/inner.md\nSee (@guide.md) now.\n\n# Root\n",
       "AGENTS.md": "# Agents\n\n@pkg/via-agents.md\n",
       "guide.md": "# guide\n",
       "shared.md": "# S\n",
@@ -257,7 +257,7 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     expect(group(cc.out, "At launch")).toEqual([
       "    1. CLAUDE.md, about 14 tokens, project instructions (from the project root, above the start folder)",
       "    2.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md",
-      "    3.    @guide.md:: not loaded as written (see lint_steering), not counted",
+      "    3.    @guide.md): not loaded as written (see lint_steering), not counted",
       "    4. pkg/CLAUDE.md, about 8 tokens, project instructions",
       "    5.    pkg/local.md, about 1 tokens, imported by pkg/CLAUDE.md",
       "    6. Skill listing (1 entry), about 9 tokens, names and descriptions of skills, commands and subagents; bodies load on use",

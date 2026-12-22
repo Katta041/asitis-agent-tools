@@ -199,7 +199,12 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     const value = raw.slice(m[0].length).trim();
     const hash = value.indexOf(" #");
     const parsed = Object.hasOwn(out.data, m[1]!) ? out.data[m[1]!] : undefined;
-    if (hash > 0 && !/^["'[{|>&*!]/.test(value) && typeof parsed === "string" && parsed.length < value.length) {
+    // A comment set off the way people write one on purpose is left alone: two or more spaces before
+    // the "#", or a comment in capitals or starting NOTE, TODO or FIXME ("scope: ~/.claude/**  #
+    // DOCUMENTATION ONLY", Yeachan-Heo/oh-my-claudecode, top-1,000 sample, 23 Dec 2026).
+    const comment = hash > 0 ? value.slice(hash + 2).trimStart() : "";
+    const deliberate = hash > 0 && (value[hash - 1] === " " || value[hash - 1] === "\t" || /^(?:NOTE|TODO|FIXME|XXX|HACK)\b|^[A-Z][A-Z0-9_]+(?:[\s-]+[A-Z0-9_]+)*\b(?![a-z])/.test(comment));
+    if (hash > 0 && !deliberate && !/^["'[{|>&*!]/.test(value) && typeof parsed === "string" && parsed.length < value.length) {
       const dropped = value.slice(hash + 1).trim();
       out.problems.push({
         rule: "frontmatter-value-cut",

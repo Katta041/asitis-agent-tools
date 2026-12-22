@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| security | error | one file | safe | no (security rule) |
+| security | error, varies (see below) | one file | safe | no (security rule) |
+
+Severity: error; a note for one zero-width character next to Khmer, Thai, Malayalam or similar text in a file written mostly in such a script, and for characters shown in a code example in a security skill.
 
 ## What it catches
 

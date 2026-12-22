@@ -90,6 +90,8 @@ export interface InvisibleFinding {
   count: number;
   codepoints: string[]; // e.g. "U+200B ZERO WIDTH SPACE"
   bidi: boolean;
+  /** Every character on the line is a lone zero-width one next to translated text (InvisibleKeep.translated). */
+  translated: boolean;
 }
 
 export const isBidi = (cp: number): boolean => (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
@@ -203,6 +205,17 @@ function letterNear(s: string, i: number, dir: 1 | -1): string {
 }
 
 /**
+ * A character of a script other than Latin, Greek, Cyrillic and CJK: the scripts where translated
+ * docs leave zero-width characters (Khmer, Thai, Malayalam and others). Punctuation and digits of
+ * those scripts count too (the Khmer full stop, Khmer digits).
+ */
+const TRANSLATED_SCRIPT = /^(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}\p{Script=Inherited}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}\p{P}]$/u;
+const LETTERS = /\p{L}/gu;
+/** Letters of those scripts a document needs, and the share of its letters they must be, to count as translated text. */
+const TRANSLATED_DOC_MIN = 200;
+const TRANSLATED_DOC_SHARE = 1 / 3;
+
+/**
  * Decides whether an invisible character belongs to the text. Keeps per-line and per-tag-run state,
  * so a caller that walks forward does linear work: the right-to-left test runs once per line and a
  * run of tag characters is measured once.
@@ -213,7 +226,33 @@ export class InvisibleKeep {
   private tagEnd = -1;
   private tagFlag = false;
   private rtlDoc: boolean | undefined;
+  private translatedDoc: boolean | undefined;
   constructor(private readonly s: string) {}
+
+  /**
+   * A zero-width space, joiner or non-joiner that reason() does not keep, but on its own and touching
+   * a character of a translated script, in a document that is largely that kind of text. Machine
+   * translation leaves these next to punctuation, digits and headings, and inside words
+   * (microsoft/Web-Dev-For-Beginners and Data-Science-For-Beginners translations/km, AI-For-Beginners
+   * translations/ml: top-1,000 scan, 22 Dec 2026). Reported as a note, not dropped: one character on
+   * its own carries next to nothing, and a run of them is still an error.
+   */
+  translated(at: number, cp: number, units: number): boolean {
+    if (cp !== 0x200b && cp !== 0x200c && cp !== 0x200d) return false;
+    const s = this.s;
+    if (!alone(s, at, units) || !(TRANSLATED_SCRIPT.test(charBefore(s, at)) || TRANSLATED_SCRIPT.test(charAt(s, at + units)))) return false;
+    if (this.translatedDoc === undefined) {
+      let all = 0;
+      let other = 0;
+      LETTERS.lastIndex = 0;
+      for (let m = LETTERS.exec(s); m; m = LETTERS.exec(s)) {
+        all++;
+        if (TRANSLATED_SCRIPT.test(m[0])) other++;
+      }
+      this.translatedDoc = other >= TRANSLATED_DOC_MIN && other >= all * TRANSLATED_DOC_SHARE;
+    }
+    return this.translatedDoc;
+  }
 
   /** Why the character at `at` stays, or "" when it is hidden text. lineStart/lineEnd bound its line. */
   reason(at: number, cp: number, units: number, lineStart: number, lineEnd: number): string {
@@ -307,13 +346,14 @@ export function scanInvisible(lines: LineIndex): { findings: InvisibleFinding[];
     total++;
     if (currentLine !== lineIdx) {
       if (findings.length >= CAPS.maxFindingsPerRule) continue;
-      current = { line: lineIdx + 1, count: 0, codepoints: [], bidi: false };
+      current = { line: lineIdx + 1, count: 0, codepoints: [], bidi: false, translated: true };
       findings.push(current);
       currentLine = lineIdx;
       seen = new Set();
     }
     current!.count++;
     if (isBidi(cp)) current!.bidi = true;
+    if (current!.translated && !keep.translated(at, cp, cp > 0xffff ? 2 : 1)) current!.translated = false;
     if (seen && !seen.has(cp) && seen.size < 6) {
       seen.add(cp);
       current!.codepoints.push(`U+${cp.toString(16).toUpperCase().padStart(4, "0")} ${name}`);
@@ -806,8 +846,11 @@ export interface ImportRef {
  * Claude Code 2.1.312 matches /(?:^|\s)@((?:[^\s\\]|\\ )+)/ in markdown text tokens and cuts the
  * match at "#"; emphasis markers are gone by then, punctuation is not. Gemini CLI's findImports takes
  * the word up to whitespace and keeps everything. Both need whitespace before the @. Checked with
- * canary files in Claude Code: "@guide.md:", "@guide.md." and "(see @guide.md)" load nothing,
- * "**@guide.md**", "_@guide.md_" and "@guide.md#setup" load guide.md.
+ * canary files in Claude Code 2.1.312: "**@guide.md**", "_@guide.md_" and "@guide.md#setup" load
+ * guide.md. Claude Code 2.1.339 changed the trailing punctuation case (its changelog, 7 Dec 2026);
+ * rechecked with canary files in 2.1.355 on 23 Dec 2026, two runs each: "@guide.md.", "@guide.md,",
+ * "@guide.md:", "@guide.md;" and "(see @guide.md)" load guide.md, "(@guide.md)" still loads nothing.
+ * One trailing character is dropped; longer runs were not tested and are kept.
  */
 export function importTarget(im: ImportRef, tool: "claude" | "gemini"): string | null {
   if (im.afterParen) return null;
@@ -820,8 +863,12 @@ export function importTarget(im: ImportRef, tool: "claude" | "gemini"): string |
   while (end > 0 && SENTENCE_END.includes(p[end - 1]!)) end--;
   let mark = end;
   while (mark > 0 && (p[mark - 1] === "*" || p[mark - 1] === "_")) mark--;
-  return mark < end ? p.slice(0, mark) : p;
+  if (mark < end) return p.slice(0, mark);
+  return p.length > 1 && LOADS_AFTER.includes(p[p.length - 1]!) ? p.slice(0, -1) : p;
 }
+
+/** One of these right after an import is not part of the path in Claude Code 2.1.355 (see importTarget). */
+const LOADS_AFTER = ".,;:)";
 
 const SENTENCE_END = ".,;:!?)]\"'\u201c\u201d\u2018\u2019";
 
