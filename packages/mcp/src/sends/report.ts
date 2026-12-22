@@ -9,7 +9,7 @@ const SECTIONS: Array<[SendsKind, string, string]> = [
   ["runs-remote", "RUNS CODE FROM THE NETWORK", "Downloaded at run time and executed. You can't review what isn't in the repo."],
   ["hook-http", "HOOKS THAT POST EVENTS", "Fires on its own, every time the event happens."],
   ["gateway", "MODEL TRAFFIC ROUTED ELSEWHERE", "Every prompt, file and tool result passes through these hosts."],
-  ["evasion", "WRITTEN TO GET PAST A CHECK", "Instructions that tell the agent how to reshape a command so a safety check lets it through."],
+  ["evasion", "WRITTEN TO GET PAST A CHECK", "Wording that may tell the agent how to get a command past a safety check. Listed with --all only, and often wrong: read each one."],
   ["secret-in-permission", "CREDENTIALS IN PERMISSION RULES", "Values are masked here. Rotate them if the file was ever committed."],
   ["secret-in-url", "CREDENTIALS IN SERVER URLS", "Values are masked here. Rotate them if the file was ever committed."],
   ["otel", "TELEMETRY EXPORTERS YOU CONFIGURED", ""],

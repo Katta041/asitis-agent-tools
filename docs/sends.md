@@ -39,13 +39,16 @@ The vendor rows come from the vendors' own pages, read on 22 December 2026, and 
 
 ## Levels
 
-- **High:** data posted to a named host with no credential of yours on the request, a script downloaded and run, HTTP hooks, third-party model gateways, credentials in permission rules or MCP server URLs, exporters that include prompt text, and instructions that tell the agent how to get a command past a safety check.
+- **High:** data posted to a named host with no credential of yours on the request, a script downloaded and run, HTTP hooks, third-party model gateways, credentials in permission rules or MCP server URLs, and exporters that include prompt text.
 - **Medium:** remote MCP servers, unpinned MCP packages, API calls signed with your own key from the environment, open network permissions, and a hook script that posts to a host set at run time.
 - **Info:** plain downloads, and posts from skills to a host set at run time that the file doesn't name. These are counted in the text report; `--all` lists them.
+- **Only with `--all`:** wording that may tell the agent how to get a command past a safety check, at info. Up to 0.4.11 this was high and on by default, but all 13 hits I read on public repos were wrong (review checklists that say "must not bypass a safety check", a citation policy, a skill scanner's list of attack phrases), so it's off unless you ask for it.
 
 ## How well it works
 
 Before folding it into asitis I ran it on 50 skill and plugin repos it had never seen and labelled them by hand first (22 December 2026). At medium and high it reported 477 findings, and I couldn't find a wrong one among them (233 of those are high). It found 351 of the 356 in-scope labels with a named outside host (99%), 343 of them at medium or above. Five hook scripts in the set post data, and all five show up at medium or above, with the variable the host comes from (a sixth one I'd labelled turned out to be a HEAD request). The whole set takes under 8 seconds on a laptop, process start included.
+
+0.4.12 reports 476 there: the one gone is a page in a skill's `tests/` folder repeating a send the skill's script already shows. Still none wrong, same labels found.
 
 That's my judgment of my own tool, so read "no wrong ones" as "none I could find in 477", not as a promise.
 
@@ -54,6 +57,7 @@ That's my judgment of my own tool, so read "no wrong ones" as "none I could find
 - A host built at run time (`fetch(config.endpoint)` style) shows as "(host set at run time)" with the variable it comes from, and the env variable when the file reads one. URLs kept in a dict or built inside a helper aren't followed, so some of these stay at info.
 - It doesn't parse shell. It joins continued lines, tracks `VAR="https://..."` assignments and arrays, and matches flags. Obfuscated commands (base64, `eval` of a built string) get past it. It's for finding what a careless or pushy plugin does, not for catching malware.
 - Python and JS code blocks inside markdown are skipped on purpose. In skills they're nearly always sample code for your app.
+- Folders named `test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`, `testdata` or `test-data` aren't walked: what's in them is test input, often wrong on purpose. A skill or command with one of those names (`skills/test/`) is still read, and so is a script a hook names, wherever it is.
 - Scripts outside skill and hook folders are read only when a hook command names them. A command that tells the agent to run `scripts/foo.sh` isn't followed yet.
 - It can't see what compiled binaries, npm packages or MCP servers do once they run. It tells you a server is remote or unpinned; what the server does with your data is between you and its code.
 - Vendor switches cover Claude Code, Codex and Gemini CLI. Cursor keeps its privacy setting in an app database, which isn't read.

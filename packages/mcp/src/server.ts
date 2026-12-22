@@ -554,13 +554,13 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       title: "Where the agent setup sends data",
       description:
         "List every place the agent setup in the allowed folder can send data, grouped by outside host with file and line: skills and commands that post data or pipe a download into a shell, hooks and hook scripts that post on every event, remote and unpinned MCP servers, credentials in MCP server URLs and permission rules, model gateways (ANTHROPIC_BASE_URL, Codex openai_base_url) and OpenTelemetry exporters that include prompts. Reads skills, commands, steering files, hooks.json, settings files, MCP config, plugin manifests and the scripts in skill and hook folders, in the allowed folder only. A static read: it never runs, resolves or connects to anything it finds, and never prints credential or env values.",
-      inputSchema: { all: z.boolean().optional().describe("Also list plain downloads, sends to a host set at run time, and every finding per host (default false)") },
+      inputSchema: { all: z.boolean().optional().describe("Also list plain downloads, sends to a host set at run time, wording that may get a command past a safety check, and every finding per host (default false)") },
       annotations: { title: "Where the agent setup sends data", ...READ_ONLY },
     },
     guard(async ({ all }, deadline) => {
       // The folder the server was started with, and only that one: an extra --root (a memory
       // folder) is not scanned, and there is no home-folder scan here.
-      const result = await scanFolder(sandbox, path.basename(sandbox.primary.real) || ".", deadline);
+      const result = await scanFolder(sandbox, path.basename(sandbox.primary.real) || ".", deadline, { all: all === true });
       const text = sendsText(result, { all: all === true, allHint: "all: true", maxHosts: SENDS_MAX_HOSTS });
       const cut = text.length > SENDS_MAX_CHARS ? `${text.slice(0, text.lastIndexOf("\n", SENDS_MAX_CHARS))}\n[Cut at ${n(SENDS_MAX_CHARS)} characters. Run asitis sends on the command line for the full list.]` : text;
       const lines = cut.split("\n");

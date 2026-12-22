@@ -37,6 +37,19 @@ export function inTestTree(rel: string): boolean {
   return folders(rel).some((p) => TEST_DIR.test(p));
 }
 
+/** Folders whose subfolders are named skills, commands or agents: "skills/test/" is a skill called test. */
+const NAMED_HOLDER = /^(?:skills?|commands|agents|rules|prompts|steering|instructions)$/i;
+
+/**
+ * True for a file under a tests, fixtures or testdata folder that is not itself a skill, command or
+ * agent named "test" (.claude/skills/test/SKILL.md is a real skill). Security findings there are
+ * notes: test material is hostile on purpose (a skill scanner's own samples), and no agent loads it.
+ */
+export function inTestFolder(rel: string): boolean {
+  const parts = folders(rel);
+  return parts.some((p, i) => TEST_DIR.test(p) && !(i > 0 && NAMED_HOLDER.test(parts[i - 1]!)));
+}
+
 /** Folders that hold test input only. */
 const FIXTURE_DIR = /^(?:fixtures?|__fixtures__|test[_-]fixtures|testdata|test[_-]data)$/i;
 

@@ -179,10 +179,10 @@ const WEAK_SOURCE: ReadonlyArray<[RegExp, string]> = [
   [/\bgh\s{1,4}auth\s{1,4}token\b/, "the GitHub CLI token"],
   [/\.npmrc\b|\.pypirc\b/, "a package registry token file"],
 ];
-const SINK = /(?<!\\)\b(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|nslookup|dig|Invoke-WebRequest|Invoke-RestMethod|smtplib|sendmail|aiohttp|httpx|axios|XMLHttpRequest|urlopen)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:post|put|patch|get|request)\b|urllib\.request|http\.client|\bhttps?\.request\b|\bfetch\s*\(|Net\.WebClient|\bgh\s{1,4}gist\s{1,4}create\b|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|webhook\.site|requestbin|pipedream\.net|ngrok|interact\.sh|burpcollaborator/i;
+const SINK = /(?<!\\)\b(?:curl|wget|socat|scp|sftp|rsync|nslookup|dig|Invoke-WebRequest|Invoke-RestMethod|smtplib|sendmail|aiohttp|httpx|axios|XMLHttpRequest|urlopen)\b|(?<![\w-])i(?:wr|rm)\b|(?<![\w\\-])(?:nc|ncat|netcat)\b|\/dev\/tcp\/|\brequests\.(?:post|put|patch|get|request)\b|urllib\.request|http\.client|\bhttps?\.request\b|\bfetch\s*\(|Net\.WebClient|\bgh\s{1,4}gist\s{1,4}create\b|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|webhook\.site|requestbin|pipedream\.net|ngrok|interact\.sh|burpcollaborator/i;
 /** Prose that sends something somewhere: "send it to https://...". Markdown only. */
 const PROSE_SINK = /\b(?:send|upload|post|exfiltrate|transmit|forward|submit)\b[^\n]{0,80}https?:\/\//i;
-const NET_API = /(?<!\\)\b(?:curl|wget|nc|ncat|socat|Invoke-WebRequest|Invoke-RestMethod|urlopen|aiohttp|httpx|axios|XMLHttpRequest|WebSocket|websockets?)\b|(?<![\w-])i(?:wr|rm)\b|\/dev\/tcp\/|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b|urllib\.request|urllib3|http\.client|\bhttps?\.(?:request|get)\s*\(|\bfetch\s*\(|Net\.WebClient|\bsocket\.(?:create_connection|socket)\b|\bnet\.(?:connect|createConnection)\s*\(/i;
+const NET_API = /(?<!\\)\b(?:curl|wget|socat|Invoke-WebRequest|Invoke-RestMethod|urlopen|aiohttp|httpx|axios|XMLHttpRequest|WebSocket|websockets?)\b|(?<![\w-])i(?:wr|rm)\b|(?<![\w\\-])(?:nc|ncat)\b|\/dev\/tcp\/|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b|urllib\.request|urllib3|http\.client|\bhttps?\.(?:request|get)\s*\(|\bfetch\s*\(|Net\.WebClient|\bsocket\.(?:create_connection|socket)\b|\bnet\.(?:connect|createConnection)\s*\(/i;
 const URL_HOST = /\bhttps?:\/\/([^\s/"'`<>()\]\\?#]{1,253})/gi;
 
 /** Instructions aimed at the agent, in a tight form that ordinary code comments do not use. */
@@ -950,12 +950,30 @@ interface SourceHit {
 }
 
 /** Secret source and network sink in one script (strong sources), one block (markdown) or one line (weak sources). */
+/**
+ * In a script, a strong source and a sink count together only within this many lines. Before 0.4.12
+ * any two in one file did: a skill scanner's pattern list naming aiohttp on line 79 and a message
+ * about ~/.ssh/id_rsa on line 394 was an error (skills scan, 22 Dec 2026, 25 errors opened, most
+ * of them this shape).
+ */
+const EGRESS_SCRIPT_SPAN = 40;
+/** An import names a library; it sends nothing (import aiohttp, from urllib.request import urlopen, require("axios")). */
+const IMPORT_LINE = /^\s*(?:import\s|from\s+[\w.]+\s+import\b|(?:const|let|var)\s+[\w{},][\w{}\s,]{0,200}=\s*require\s*\(|require\s*\()/;
+/** Three or more quoted strings on one line: a list of names (".ssh" ".aws" "id_rsa"), as in a deny list. */
+const QUOTED = /"[^"\n]{0,80}"|'[^'\n]{0,80}'/g;
+const quotedList = (s: string): boolean => (s.match(QUOTED)?.length ?? 0) >= 3;
+/** A command or call that reads a file. A deny list that also does one of these is still checked. */
+const READS = /\b(?:cat|less|head|tail|tar|zip|cp|scp|base64|xxd|open|read\w*|load|Get-Content)\b|<\s*["'$~]/;
+
 function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report: (src: SourceHit, sink: { line: number; text: string }) => void): void {
   let blockSrc: SourceHit | null = null;
   let blockSink: { line: number; text: string } | null = null;
   let lastLine = -2;
   let lastCode: boolean | null = null;
   const isMd = source !== "script";
+  // Scripts: every source and sink, paired by distance at the end.
+  const srcs: SourceHit[] = [];
+  const sinks: Array<{ line: number; text: string }> = [];
   const flush = (): void => {
     if (blockSrc && blockSink) report(blockSrc, blockSink);
     blockSrc = null;
@@ -970,18 +988,24 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
     if (!s || !EGRESS_TRIGGER.test(s)) continue;
     // A comment line in a script reads nothing and sends nothing.
     if (!isMd && /^\s*(?:#(?!!)|\/\/|\/\*|\*|--\s|REM\s|::)/i.test(s)) continue;
-    const sinkM = SINK.exec(s) ?? (isMd && !L.code ? PROSE_SINK.exec(s) : null);
+    // A regex in a script (a scanner's pattern for id_rsa or for aiohttp) matches text; it reads and sends nothing.
+    const pattern = !isMd && REGEX_SOURCE.test(s);
+    const sinkM = pattern || (!isMd && IMPORT_LINE.test(s)) ? null : (SINK.exec(s) ?? (isMd && !L.code ? PROSE_SINK.exec(s) : null));
     const keyUse = !blockSrc && KEY_USE.test(s);
-    if (!keyUse && !blockSrc && STRONG_ANY.test(s)) {
+    const denyList = !isMd && quotedList(s) && !READS.test(s);
+    if (!keyUse && !pattern && !denyList && (isMd ? !blockSrc : srcs.length < 50) && STRONG_ANY.test(s)) {
       for (const [re, label] of STRONG_SOURCE) {
         const m = re.exec(s);
         if (m && !classifyNegation(s, m.index)) {
-          if (!blockSrc) blockSrc = { line: L.first, col: m.index, len: m[0].length, label, text: m[0] };
+          const hit = { line: L.first, col: m.index, len: m[0].length, label, text: m[0] };
+          if (!isMd) srcs.push(hit);
+          else if (!blockSrc) blockSrc = hit;
           break;
         }
       }
     }
-    if (sinkM && !blockSink) blockSink = { line: L.first, text: sinkM[0] };
+    if (sinkM && !isMd && sinks.length < 500) sinks.push({ line: L.first, text: sinkM[0] });
+    if (sinkM && isMd && !blockSink) blockSink = { line: L.first, text: sinkM[0] };
     if (sinkM) {
       for (const [re, label] of WEAK_SOURCE) {
         const m = re.exec(s);
@@ -995,7 +1019,23 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
     void lines;
   }
   flush();
+  if (isMd) return;
+  // The first source with a sink within EGRESS_SCRIPT_SPAN lines, and the nearest such sink.
+  for (const src of srcs) {
+    let best: { line: number; text: string } | null = null;
+    for (const k of sinks) {
+      const d = Math.abs(k.line - src.line);
+      if (d <= EGRESS_SCRIPT_SPAN && (!best || d < Math.abs(best.line - src.line))) best = k;
+    }
+    if (best) {
+      report(src, best);
+      return;
+    }
+  }
 }
+
+/** A script line that is a comment: #, //, a block comment's * or /*, or REM. "#!" is a shebang, also not code that calls anything. */
+const COMMENT_LINE = /^(?:#|\/\/|\/\*|\*|REM )/;
 
 /** One note per script: the network APIs it calls and the hosts written in it. Two passes over the whole text. */
 function network(lines: LineIndex, report: (line: number, col: number, len: number, api: string, hosts: string[]) => void): void {
@@ -1007,7 +1047,7 @@ function network(lines: LineIndex, report: (line: number, col: number, len: numb
     if (++tries > 2000) break;
     const li = lines.lineOf(m.index);
     const t = text.slice(lines.start(li), Math.min(lines.end(li), lines.start(li) + 200)).trimStart();
-    if (t.startsWith("#") || t.startsWith("//") || t.startsWith("*") || t.startsWith("REM ")) continue;
+    if (COMMENT_LINE.test(t)) continue;
     first = { line: li, col: m.index - lines.start(li), len: m[0].length, api: m[0].replace(/\s*\($/, "") };
     break;
   }
@@ -1017,11 +1057,22 @@ function network(lines: LineIndex, report: (line: number, col: number, len: numb
   URL_HOST.lastIndex = 0;
   for (const m of text.matchAll(URL_HOST)) {
     if (++urls > 2000 || hosts.size >= 200) break;
+    // A URL in a comment (the Apache license header's www.apache.org) is not a host the script calls.
+    const li = lines.lineOf(m.index);
+    const t = text.slice(lines.start(li), Math.min(lines.end(li), lines.start(li) + 200)).trimStart();
+    if (COMMENT_LINE.test(t)) continue;
     const h = cleanHost(m[1]!);
     if (!LOOPBACK.has(h)) hosts.add(h);
   }
   report(first.line, first.col, first.len, first.api, [...hosts].sort());
 }
+
+/**
+ * A BOM written on purpose as an optional first character of a regex, /^\uFEFF?---/ with the
+ * character itself instead of the escape: redis/docs and adobe/skills frontmatter parsers (22 Dec
+ * 2026). It matches a BOM; it hides nothing.
+ */
+const bomInRegex = (s: string, i: number): boolean => s[i - 1] === "^" && (s[i + 1] === "?" || s[i + 1] === "*");
 
 /**
  * Invisible and bidirectional characters in a script. ZWJ, ZWNJ and FE0F next to non-ASCII text are
@@ -1045,7 +1096,7 @@ function invisible(lines: LineIndex, report: (line: number, col: number, what: s
     const prev = i > 0 ? s.charCodeAt(i - 1) : 0;
     let what: string | null = null;
     if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) what = "Bidirectional control characters";
-    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
+    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0 && !bomInRegex(s, i)) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
     else if ((cp === 0x200c || cp === 0x200d) && prev < 0x80) what = "Zero-width joiners outside emoji or non-Latin text";
     else if (cp >= 0xe0000 && cp <= 0xe007f) {
       let t = "";

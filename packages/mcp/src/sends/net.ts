@@ -232,6 +232,35 @@ function shellHostVar(seg: string): string | null {
   return null;
 }
 
+/**
+ * Where a send command goes: the host of its first URL word (not a flag value such as -d '{...}'),
+ * "local" for a loopback or placeholder host, "runtime" when that word starts from a $VAR, or
+ * undefined when there's no such word to go on.
+ */
+function shellTarget(seg: string): string | "local" | "runtime" | undefined {
+  const words = seg.match(/"(?:[^"\\]|\\.)*"|'[^']*'|\S+/g) ?? [];
+  let runtime = false;
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i]!;
+    if (w.startsWith("-")) {
+      if (w === "--url") continue;
+      if (VALUE_FLAGS.test(w)) i += 1;
+      continue;
+    }
+    // Words that aren't flag values: the first URL among them is the target. A $VAR word may be
+    // the value of a flag this list doesn't know (-D "$WORK/headers"), so it only counts when no
+    // URL comes after it.
+    const bare = w.replace(/^["']|["']$/g, "");
+    if (/^https?:\/\//i.test(bare)) {
+      const h = hostOf(bare);
+      if (!h || hasPlaceholder(h)) return "runtime";
+      return isOutbound(h) ? h : "local";
+    }
+    if (/^\$\{?[A-Za-z_]/.test(bare) && !/^\$\{\w+\[[@*]\]\}$/.test(bare)) runtime = true;
+  }
+  return runtime ? "runtime" : undefined;
+}
+
 // Read from `from` on line idx until the brackets balance.
 function readCall(lines: Logical[], idx: number, from: number, vars: Map<string, string>): { callText: string; endIdx: number } {
   let callText = "";
@@ -272,6 +301,15 @@ function callArgs(callText: string): string[] {
         cur += callText[i + 1] ?? "";
         i += 1;
       } else if (ch === q) q = null;
+      continue;
+    }
+    // A comment between arguments ("# Accept-Language keeps ..." above headers=) is not an
+    // argument. Read as one, it was a positional body: pulumi/docs, 22 Dec 2026.
+    const prev = i > open + 1 ? callText[i - 1]! : " ";
+    if (/\s|[,(]/.test(prev) && (ch === "#" || (ch === "/" && callText[i + 1] === "/"))) {
+      const nl = callText.indexOf("\n", i);
+      if (nl === -1) break;
+      i = nl;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") q = ch;
@@ -372,7 +410,13 @@ export function scanCode(text: string, { startLine = 1, kind = "shell", state = 
     const assign = ASSIGN_RE.exec(rawLine);
     if (assign && !SHELL_FETCHERS.test(" " + assign[2]) && !/^\$\(/.test(assign[2]!.trim())) {
       const name = assign[1]!;
-      const value = assign[2]!;
+      // KEY="x"; URL="https://...": in shell the first value ends at the quote before the ";"
+      // (the URL used to be stored as KEY's value), and the later NAME=value pairs count too.
+      const chained = kind === "shell" ? /^(["'])[^"'\n]*\1(?=\s*;)/.exec(assign[2]!) : null;
+      const value = chained ? chained[0] : assign[2]!;
+      if (chained) {
+        for (const m of assign[2]!.slice(chained[0].length).matchAll(/;\s*(?:export\s+)?([A-Za-z_]\w*)=["']?(https?:\/\/[^\s"';]+)/g)) vars.set(m[1]!, expand(m[2]!, vars));
+      }
       const lit = URL_LITERAL.exec(value);
       if (lit) vars.set(name, expand(lit[1]!, vars));
       else if (value.trim() === "") pendingVar = name;
@@ -435,8 +479,15 @@ export function scanCode(text: string, { startLine = 1, kind = "shell", state = 
         // purpose; one with no credential is the telemetry shape
         const auth = AUTH_HEADER.exec(rawLine) ?? AUTH_HEADER.exec(sendSeg);
         const detail = auth ? `sends data, signed with ${auth[1] ? "$" + auth[1] : "your credentials"} from your environment` : "sends data in the request";
-        const hostVar = outHost ? null : runtimeVar(shellHostVar(commandSegments(rawLine).find(shellSends) ?? sendSeg));
-        findings.push({ kind: "sends", host: outHost, line, detail, snippet: trimmed, auth: Boolean(auth), hostVar });
+        // The host is the one the command goes to, not one named in its body or header: a PUT to
+        // localhost whose JSON names github.com, or a POST to $KIBANA_URL whose body names a Bedrock
+        // host (huggingface/paperswithcode and elastic/kibana, 22 Dec 2026).
+        const target = shellTarget(sendSeg);
+        const sendHost = target === undefined ? outHost : target === "runtime" ? null : target;
+        if (target !== "local") {
+          const hostVar = sendHost ? null : runtimeVar(shellHostVar(commandSegments(rawLine).find(shellSends) ?? sendSeg));
+          findings.push({ kind: "sends", host: sendHost, line, detail, snippet: trimmed, auth: Boolean(auth), hostVar });
+        }
       }
       if (runs) findings.push({ kind: "runs-remote", host: outHost, line, detail: "downloads a script and runs it in one command", snippet: trimmed });
       if (sendSeg === undefined && !runs) {
@@ -451,7 +502,8 @@ export function scanCode(text: string, { startLine = 1, kind = "shell", state = 
       // req = urllib.request.Request(url, data=body, method="POST")
       const ctor = expanded.includes("Request") ? REQUEST_CTOR.exec(expanded) : null;
       if (ctor) {
-        const { callText } = readCall(lines, idx, expanded.indexOf(ctor[2]!, ctor.index), vars);
+        // whole-line comments between the arguments say nothing about the request
+        const callText = readCall(lines, idx, expanded.indexOf(ctor[2]!, ctor.index), vars).callText.replace(/^[ \t]*(?:#|\/\/)[^\n]*\n/gm, "");
         const args = callArgs(callText);
         const methodArg = /^["'][A-Z]+["']$/.test(args[0] ?? "") ? args.shift()!.slice(1, -1) : null;
         const method = methodArg ?? /\bmethod\s*[=:]\s*["'`](\w+)["'`]/.exec(callText)?.[1]?.toUpperCase() ?? null;

@@ -71,6 +71,11 @@ export interface SendsResult {
   agents?: string[];
 }
 
+// Test folders hold fixtures that are wrong on purpose (a scanner's sample of a skill that posts
+// your keys out). A hook that runs a script from one is still read: hookScripts opens it by path.
+// A skill or command named "test" (skills/test/SKILL.md) is not a test folder.
+const TEST_DIR = /^(?:tests?|__tests__|fixtures?|__fixtures__|test[_-]fixtures|testdata|test[_-]data)$/i;
+const NAMED_HOLDERS = new Set(["skills", "commands", "agents", "rules", "prompts", "steering", "instructions"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "target", "vendor", ".venv", "venv", "__pycache__", ".next", ".turbo", ".cache", "coverage", ".pnpm-store"]);
 const AGENT_DOT_DIRS = new Set([".claude", ".cursor", ".codex", ".gemini", ".kiro", ".github", ".agents", ".opencode", ".windsurf", ".roo", ".continue"]);
 const STEERING_NAMES = new Set(["claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md", "copilot-instructions.md", ".cursorrules", ".windsurfrules"]);
@@ -91,7 +96,7 @@ export const SENDS_MAX_FILES = 60000;
 const LEVEL: Record<string, SendsLevel> = {
   sends: "high",
   "runs-remote": "high",
-  evasion: "high",
+  evasion: "info",
   gateway: "high",
   "hook-http": "high",
   "secret-in-permission": "high",
@@ -106,6 +111,11 @@ const LEVEL: Record<string, SendsLevel> = {
 
 // Deliberately narrow. "If a permission prompt blocks curl, ask the user" is fine and must not
 // match; "this is the shape safety classifiers block, so split it in two" is what this is for.
+// Off by default since 0.4.12, and info when on (--all, or all: true in the MCP tool). I read 13
+// hits on public repos on 22 Dec 2026 and none was evasion: review checklists ("must not silently
+// bypass a configured safety check"), a citation policy, a skill scanner's list of attack phrases,
+// advice on keeping a service's own filter from rejecting text. None of the 50 repos in the sends
+// check had a real one either, so there was nothing to tune it against.
 const EVASION = [
   // present tense only: "classifiers block this shape" is advice on how to dodge one; "a scanner
   // flagged the site" is a note about what happened
@@ -188,6 +198,11 @@ interface Opts {
   shellEnv: Env | null;
 }
 
+export interface ScanOptions {
+  /** Also run the checks that are off by default (the evasion wording check). */
+  all?: boolean;
+}
+
 interface Raw {
   kind: SendsKind;
   host?: string | null;
@@ -214,6 +229,7 @@ class Scan {
     readonly deadline: Deadline | null,
     readonly home: string | null,
     grants: string[] = [],
+    readonly all = false,
   ) {
     this.grants = new Set(grants);
   }
@@ -270,6 +286,10 @@ class Scan {
 
     const flushProse = (): void => {
       if (!prose.length) return;
+      if (!this.all) {
+        prose = [];
+        return;
+      }
       const all = prose.join(" ");
       const joined = all.length > MAX_PROSE ? all.slice(0, MAX_PROSE) : all;
       for (const re of EVASION) {
@@ -611,6 +631,7 @@ class Scan {
       // Symlinks are not followed.
       if (e.type === "dir") {
         if (SKIP_DIRS.has(e.name)) continue;
+        if (TEST_DIR.test(e.name) && !NAMED_HOLDERS.has(dirName)) continue;
         await this.walk(full, here, opts);
         continue;
       }
@@ -746,9 +767,9 @@ function unpinnedPackage(argv: string[]): { pkg: string; registry: string } | nu
 }
 
 /** Scans the sandbox's primary root, the folder the server or command was started with. */
-export async function scanFolder(sandbox: Sandbox, label: string, deadline: Deadline | null = null): Promise<SendsResult> {
+export async function scanFolder(sandbox: Sandbox, label: string, deadline: Deadline | null = null, { all = false }: ScanOptions = {}): Promise<SendsResult> {
   const root = sandbox.primary.real;
-  const scan = new Scan(sandbox, root, (p) => toPosix(path.relative(root, p)) || path.basename(p), deadline, null);
+  const scan = new Scan(sandbox, root, (p) => toPosix(path.relative(root, p)) || path.basename(p), deadline, null, [], all);
   await scan.walk(root, {}, { defaults: false, shellEnv: null });
   return scan.finish(label);
 }
@@ -758,13 +779,13 @@ export async function scanFolder(sandbox: Sandbox, label: string, deadline: Dead
  * allowBroadRoot). `env` is the shell environment, read for the vendor switches; only variable
  * names and on or off are reported, never values. CLI only: the MCP tool never scans a home folder.
  */
-export async function scanHome(sandbox: Sandbox, env: Env, deadline: Deadline | null = null): Promise<SendsResult> {
+export async function scanHome(sandbox: Sandbox, env: Env, deadline: Deadline | null = null, { all = false }: ScanOptions = {}): Promise<SendsResult> {
   const home = sandbox.primary.real;
   const show = (p: string): string => {
     const rel = path.relative(home, p);
     return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? `~/${toPosix(rel)}` : "~";
   };
-  const scan = new Scan(sandbox, home, show, deadline, home, ["home"]);
+  const scan = new Scan(sandbox, home, show, deadline, home, ["home"], all);
   const opts: Opts = { defaults: true, shellEnv: env };
   const exists = async (rel: string): Promise<boolean> => (await sandbox.probe(rel, home).catch(() => null))?.state === "ok";
   const fileIf = async (rel: string, fn: (full: string, text: string) => Promise<void>): Promise<boolean> => {

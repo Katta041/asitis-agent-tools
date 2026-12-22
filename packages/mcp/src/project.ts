@@ -17,6 +17,7 @@ import { UserError, type Sandbox } from "./paths.js";
 import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
 import { importsOf } from "./load/files.js";
+import { inTestFolder } from "./places.js";
 
 /** Opt-in scans. config-local also reads .claude/settings.local.json and implies config. */
 // Include, INCLUDE_VALUES and findingPath live in findings.ts so config.ts can use them without an
@@ -283,6 +284,8 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     }
   }
 
+  // Only on a walk: a file named on the command line is checked at full severity wherever it is.
+  if (discovered) demoteExamples(results, docs);
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
   groupRepeatedKeys(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
@@ -312,6 +315,44 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     hiddenNote,
     findings: () => (cached ??= buildFindings(results, docs, lineTexts)),
   };
+}
+
+/**
+ * A skill whose name or description says it reviews, scans or attacks for security. Its reference
+ * pages quote real attacks to teach them: getsentry/skills alone had 13 findings from such pages
+ * (top-company scan, 22 Dec 2026), and 7 security-training repos made most of the sec-* errors in
+ * the 607-repo skills scan.
+ */
+const SECURITY_SKILL = /\b(?:security[- ](?:review|audit|scan\w*|assessment|testing)|pen(?:etration)?[- ]?test\w*|red[- ]team\w*|bug[- ]bount(?:y|ies)|ctf|threat[- ]hunt\w*|prompt[- ]injection|skill[- ]scanner|secops)\b/i;
+
+/**
+ * Security findings that are examples, lowered to notes with a reason in front of the message.
+ * Two signals, both narrow:
+ * - the file is under a tests, fixtures or testdata folder (not a skill or command named "test");
+ * - the file is a markdown page inside a skill folder, not the SKILL.md itself, and that SKILL.md's
+ *   name or description matches SECURITY_SKILL. The skill's own SKILL.md and its scripts keep
+ *   their severity: a poisoned security skill is the obvious disguise.
+ * Findings are kept, not dropped, so a reader still sees them. Files named explicitly are not lowered.
+ */
+function demoteExamples(results: LintResult[], docs: Doc[]): void {
+  const securitySkills: string[] = [];
+  for (const d of docs) {
+    if (d.kind.kind !== "skill" || !d.frontmatter.present || !d.frontmatter.data) continue;
+    const data = d.frontmatter.data;
+    const words = `${typeof data["name"] === "string" ? data["name"] : ""} ${typeof data["description"] === "string" ? data["description"] : ""}`;
+    if (SECURITY_SKILL.test(words)) securitySkills.push(path.posix.dirname(d.file.rel) + "/");
+  }
+  for (const r of results) {
+    const rel = r.path.replace(/\\/g, "/");
+    const test = inTestFolder(rel);
+    const reference = !test && /\.mdx?$/i.test(rel) && !/(?:^|\/)SKILL\.md$/i.test(rel) && securitySkills.some((dir) => dir !== "./" && rel.startsWith(dir));
+    if (!test && !reference) continue;
+    for (const i of r.issues) {
+      if (i.severity === "info" || categoryOf(i.rule) !== "security") continue;
+      i.severity = "info";
+      i.message = `${test ? "In a test or fixture folder, so a note" : "In a reference page of a security skill, which quotes attacks to teach them, so a note"}: ${i.message}`;
+    }
+  }
 }
 
 /**
