@@ -43,13 +43,17 @@ export const SPEC_RULES: RuleMeta[] = [
   f("gemini-import-depth", "warning", "GEMINI.md import chain deeper than 5", "Gemini CLI stops importing at depth 5.", SRC.geminiMemport),
   f("gemini-import-outside", "warning", "GEMINI.md import resolves outside the project", "Gemini CLI rejects it without asking.", SRC.geminiMemport),
   f("output-style-field", "error", "Output style keep-coding-instructions or force-for-plugin is not a boolean", "Non-boolean values are not read.", SRC.outputStyles),
-  f("plugin-claude-md-ignored", "warning", "CLAUDE.md at a plugin root", "Claude Code never loads a plugin's own CLAUDE.md.", SRC.plugins),
+  f("plugin-claude-md-ignored", "warning", "CLAUDE.md at a plugin root", "Claude Code never loads a plugin's own CLAUDE.md.", SRC.pluginManifest),
   f("memory-modified-format", "note", "Memory file modified is not an ISO 8601 timestamp", "The memory docs define modified as ISO 8601.", SRC.memory),
 
   // Cursor, Copilot, Windsurf and Cline
-  f("cursor-rule-md-ignored", "error", "Plain .md file under .cursor/rules", "Cursor reads only .mdc files there; a .md file is ignored.", SRC.cursorRules),
-  f("cursor-ignored-fields", "note", "alwaysApply: true together with globs or description", "With alwaysApply, Cursor ignores globs and description.", SRC.cursorRules),
-  f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Cursor says .cursorrules will be deprecated; move to .cursor/rules/*.mdc.", "https://cursor.com/help/customization/rules"),
+  // Grok Build rules docs (Agents Window rules page and Terminal UI project-rules page, read 22 December 2026):
+  // "a .md file you put in .cursor/rules is ignored in the Agents Window and loaded in the Terminal UI",
+  // in full every session with globs or alwaysApply "stripped rather than applied". Not an error on
+  // either surface, so a warning. Activated in this release (lint.ts, kind grok-rule).
+  rule({ id: "cursor-rule-md-ignored", category: "format", defaultSeverity: "warning", summary: "Plain .md file in .cursor/rules: Agents Window ignores it, Terminal UI always loads it", why: "Grok Build (formerly Cursor) reads two ways. The Agents Window reads only .mdc files in .cursor/rules and ignores a .md file there. The Terminal UI loads that .md file in full every session with its frontmatter stripped, so globs, description and alwaysApply do nothing.", source: SRC.cursorRules }),
+  f("cursor-ignored-fields", "note", "alwaysApply: true together with globs or description", "With alwaysApply, Grok Build (formerly Cursor) ignores globs and description.", SRC.cursorRules),
+  f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Grok Build (formerly Cursor) says .cursorrules is legacy and will be deprecated; move to .cursor/rules/*.mdc.", SRC.cursorRulesHelp),
   f("copilot-exclude-agent", "error", "excludeAgent is not code-review or cloud-agent", "Other values are not recognised; coding-agent was renamed to cloud-agent.", SRC.githubRepoInstructions),
   f("copilot-instructions-location", "warning", "*.instructions.md outside .github/instructions/", "VS Code looks for scoped instructions in .github/instructions/.", SRC.vscodeInstructions),
   planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "Copilot code review reads only part of a long instructions file.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),

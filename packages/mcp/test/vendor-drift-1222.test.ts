@@ -1,0 +1,153 @@
+// Vendor doc changes found on 22 December 2026 (ops vendor recheck): Cursor is now Grok Build, with
+// an Agents Window and a Terminal UI that read rules differently; Claude Code reads AGENTS.md on its
+// own; new subagent fields; Devin's .devin/rules; Copilot's Local and Copilot harnesses. Each change
+// has a case that must change and one that must stay as it was. Fixtures are synthetic.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { Deadline } from "../src/discover.js";
+import type { Finding } from "../src/findings.js";
+import { classify } from "../src/kinds.js";
+import { CAPS } from "../src/limits.js";
+import { defaultPlanTools, loadContext, plan, type LoadPlan, type ToolId } from "../src/load/index.js";
+import { Sandbox } from "../src/paths.js";
+import { lintProject } from "../src/project.js";
+import { RULES } from "../src/rules/registry.js";
+import { tempDir } from "./helpers.js";
+
+const temps: Array<() => void> = [];
+afterAll(() => temps.forEach((c) => c()));
+
+function project(files: Record<string, string>, dirs: string[] = []): string {
+  const t = tempDir("asitis-vendor1222-");
+  temps.push(t.cleanup);
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(t.dir, rel)), { recursive: true });
+    writeFileSync(path.join(t.dir, rel), body);
+  }
+  for (const d of dirs) mkdirSync(path.join(t.dir, d), { recursive: true });
+  return t.dir;
+}
+
+async function lint(root: string): Promise<Finding[]> {
+  const sandbox = await Sandbox.create([root]);
+  const p = await lintProject(sandbox, { include: [], deadline: new Deadline(CAPS.callBudgetMs), maxFiles: CAPS.walkMaxFiles });
+  return p.findings();
+}
+const of = (fs: Finding[], rule: string): Finding[] => fs.filter((f) => f.ruleId === rule);
+const ctxFor = async (dir: string) => loadContext(await Sandbox.create([dir]), new Deadline(CAPS.callBudgetMs));
+async function planFor(root: string, cwd: string, tool: ToolId): Promise<LoadPlan> {
+  return plan(await ctxFor(root), cwd, tool);
+}
+const counted = (p: LoadPlan): string[] => p.steps.filter((s) => s.trigger === "launch" && s.counted).map((s) => s.path);
+const stepOf = (p: LoadPlan, file: string) => p.steps.find((s) => s.path === file);
+const skippedOf = (p: LoadPlan, file: string) => p.skipped.find((s) => s.path === file);
+
+describe("Grok Build (formerly Cursor): plain .md in .cursor/rules", () => {
+  test("is a Terminal UI rule; a .md one folder deeper, which neither surface reads, is not", () => {
+    expect(classify(".cursor/rules/style.md")).toMatchObject({ kind: "grok-rule", tools: ["grok-tui"], load: "every-session" });
+    expect(classify(".grok/rules/style.md")).toMatchObject({ kind: "grok-rule", load: "every-session" });
+    expect(classify("packages/web/.grok/rules/style.md")).toMatchObject({ kind: "grok-rule", load: "on-demand" });
+    expect(classify(".cursor/rules/frontend/style.md").kind).toBe("markdown");
+    expect(classify(".cursor/rules/style.mdc").kind).toBe("cursor-rule");
+  });
+
+  test("cursor-rule-md-ignored is a warning naming both surfaces and the stripped fields; .grok/rules is quiet", async () => {
+    const root = project({
+      ".cursor/rules/scoped.md": "---\nglobs: src/**/*.ts\nalwaysApply: false\n---\n- Use named exports\n",
+      ".cursor/rules/plain.md": "- Use pnpm\n",
+      ".grok/rules/style.md": "- Use pnpm\n",
+    });
+    const f = of(await lint(root), "cursor-rule-md-ignored");
+    expect(f.map((x) => `${x.path}:${x.line} ${x.severity}`).sort()).toEqual([".cursor/rules/plain.md:1 warning", ".cursor/rules/scoped.md:2 warning"]);
+    const scoped = f.find((x) => x.path.endsWith("scoped.md"))!;
+    expect(scoped.message).toContain("Agents Window (formerly Cursor) ignores it");
+    expect(scoped.message).toContain("Terminal UI loads it in full every session with globs, alwaysApply stripped");
+    expect(f.find((x) => x.path.endsWith("plain.md"))!.message).not.toContain("stripped");
+  });
+
+  test("the registry entry is active, a warning, and cites the Grok Build rules page", () => {
+    const r = RULES.get("cursor-rule-md-ignored")!;
+    expect(r).toMatchObject({ status: "active", defaultSeverity: "warning", source: "https://docs.grok.com/build/agents-window/rules" });
+    expect(r.why).toContain("Terminal UI loads that .md file in full every session");
+  });
+});
+
+describe("Grok Build Agents Window (tool cursor)", () => {
+  test("a root CLAUDE.md is always applied and counted; a nested one is read like a nested AGENTS.md", async () => {
+    const root = project({ "CLAUDE.md": "# Root\n- Use pnpm\n", "AGENTS.md": "# Agents\n", "pkg/CLAUDE.md": "# Pkg\n", ".claude/CLAUDE.md": "# Dot\n", "CLAUDE.local.md": "# Mine\n" }, [".git"]);
+    const p = await planFor(root, "", "cursor");
+    expect(counted(p)).toEqual(["CLAUDE.md"]);
+    expect(stepOf(p, "CLAUDE.md")).toMatchObject({ basis: "documented", source: "https://docs.grok.com/build/agents-window/help/customization/rules" });
+    expect(stepOf(p, "pkg/CLAUDE.md")).toMatchObject({ trigger: "on-read", counted: false });
+    // AGENTS.md is still listed but not counted; .claude/CLAUDE.md and CLAUDE.local.md are not Agents Window files.
+    expect(stepOf(p, "AGENTS.md")).toMatchObject({ counted: false });
+    expect(stepOf(p, ".claude/CLAUDE.md")).toBeUndefined();
+    expect(stepOf(p, "CLAUDE.local.md")).toBeUndefined();
+  });
+
+  test("a plain .md in .cursor/rules is listed as not read; .mdc rules load as before", async () => {
+    const root = project({ ".cursor/rules/a.md": "- x\n", ".cursor/rules/b.mdc": "---\nalwaysApply: true\n---\n- y\n" }, [".git"]);
+    const p = await planFor(root, "", "cursor");
+    expect(skippedOf(p, ".cursor/rules/a.md")?.reason).toContain("the Agents Window reads only .mdc rules there");
+    expect(counted(p)).toEqual([".cursor/rules/b.mdc"]);
+  });
+
+  test("a nested always-apply rule is no longer marked documented: the changelog entry behind it is gone", async () => {
+    const root = project({ "pkg/.cursor/rules/n.mdc": "---\nalwaysApply: true\n---\n- n\n" }, [".git"]);
+    const p = await planFor(root, "", "cursor");
+    expect(stepOf(p, "pkg/.cursor/rules/n.mdc")).toMatchObject({ trigger: "on-read", basis: "assumed" });
+  });
+});
+
+describe("Grok Build Terminal UI (tool grok-tui)", () => {
+  const files = {
+    "AGENTS.md": "# Agents\n",
+    "CLAUDE.md": "# Claude\n",
+    "CLAUDE.local.md": "# Mine\n",
+    ".claude/CLAUDE.md": "# Dot\n",
+    ".claude/rules/ts.md": "---\npaths:\n  - \"**/*.ts\"\n---\n- TS rule\n",
+    ".claude/rules/deep/x.md": "- deep\n",
+    ".cursor/rules/plain.md": "---\nglobs: src/**\n---\n- plain\n",
+    ".cursor/rules/always.mdc": "---\nalwaysApply: true\n---\n- always\n",
+    ".cursor/rules/desc.mdc": "---\ndescription: API rules\n---\n- api\n",
+    ".cursor/rules/manual.mdc": "---\nalwaysApply: false\n---\n- manual\n",
+    ".cursor/rules/sub/nested.mdc": "---\nalwaysApply: true\n---\n- nested\n",
+    ".grok/rules/own.md": "- own\n",
+    "pkg/AGENT.md": "# Pkg agent\n",
+    "pkg/deeper/AGENTS.md": "# Deeper\n",
+    "other/AGENTS.md": "# Other\n",
+  };
+
+  test("loads instruction files and plain .md rules from the root down to the start folder, frontmatter stripped", async () => {
+    const root = project(files, [".git"]);
+    const p = await planFor(root, "pkg", "grok-tui");
+    expect(counted(p)).toEqual(["AGENTS.md", "CLAUDE.md", ".grok/rules/own.md", ".claude/rules/ts.md", ".cursor/rules/always.mdc", ".cursor/rules/plain.md", "pkg/AGENT.md"]);
+    expect(stepOf(p, ".claude/rules/ts.md")?.note).toContain("its frontmatter (paths) stripped, not applied");
+    expect(stepOf(p, ".cursor/rules/plain.md")?.note).toContain("(globs) stripped");
+    expect(stepOf(p, "CLAUDE.local.md")).toMatchObject({ trigger: "launch", counted: false });
+    expect(stepOf(p, ".cursor/rules/desc.mdc")).toMatchObject({ trigger: "on-invoke", counted: false });
+  });
+
+  test("leaves out what the docs say it does not read", async () => {
+    const root = project(files, [".git"]);
+    const p = await planFor(root, "pkg", "grok-tui");
+    expect(skippedOf(p, ".cursor/rules/manual.mdc")?.reason).toContain("does not load these");
+    expect(skippedOf(p, ".cursor/rules/sub/")?.reason).toContain("does not search subfolders of .cursor/rules");
+    expect(skippedOf(p, ".claude/rules/deep/")?.reason).toContain("does not search subfolders of .claude/rules");
+    expect(skippedOf(p, "pkg/deeper/AGENTS.md")?.reason).toContain("below the start folder");
+    expect(skippedOf(p, "other/AGENTS.md")?.reason).toContain("not the start folder or above it");
+    expect(skippedOf(p, ".claude/CLAUDE.md")).toMatchObject({ basis: "assumed" });
+    expect(p.steps.find((s) => s.path.includes("sub/nested.mdc"))).toBeUndefined();
+  });
+
+  test("is in the default tools only for a project with Cursor or Grok Build files", async () => {
+    const plain = await ctxFor(project({ "AGENTS.md": "# A\n" }, [".git"]));
+    expect(defaultPlanTools(plain)).not.toContain("grok-tui");
+    for (const extra of [{ ".cursor/rules/a.mdc": "---\nalwaysApply: true\n---\nx\n" }, { ".grok/rules/a.md": "x\n" }, { ".cursorrules": "x\n" }]) {
+      const ctx = await ctxFor(project({ "AGENTS.md": "# A\n", ...extra }, [".git"]));
+      expect(defaultPlanTools(ctx), Object.keys(extra)[0]).toContain("grok-tui");
+    }
+  });
+});

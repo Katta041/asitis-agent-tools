@@ -376,8 +376,21 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
       }
       if (data["globs"] !== undefined && data["globs"] !== null && !isStrOrList(data["globs"])) c.add("error", "field-type", "globs must be a string or a list of strings", line("globs"));
       if (data["alwaysApply"] !== true && !data["globs"] && !data["description"]) {
-        c.add("warning", "never-applied", "No alwaysApply, globs or description: Cursor applies this rule only when you @-mention it");
+        c.add("warning", "never-applied", "No alwaysApply, globs or description: Grok Build's Agents Window (formerly Cursor) applies this rule only when you @-mention it, and its Terminal UI never loads it");
       }
+    }
+  } else if (kind === "grok-rule") {
+    // Grok Build rules docs (read 22 December 2026): "a .md file you put in .cursor/rules is ignored in
+    // the Agents Window and loaded in the Terminal UI", in full every session, frontmatter stripped.
+    // .grok/rules is the Terminal UI's own folder, so a .md there is expected.
+    if (/(?:^|\/)\.cursor\/rules\/[^/]+$/.test(doc.file.rel)) {
+      const keys = data ? ["globs", "alwaysApply", "description"].filter((k) => data[k] !== undefined) : [];
+      c.add(
+        "warning",
+        "cursor-rule-md-ignored",
+        `Plain .md in .cursor/rules: Grok Build's Agents Window (formerly Cursor) ignores it, and its Terminal UI loads it in full every session${keys.length ? ` with ${keys.join(", ")} stripped, not applied` : ""}. Rename it to .mdc to make it a rule both read, or move plain instructions to AGENTS.md`,
+        keys.length ? line(keys[0]!) : undefined,
+      );
     }
   } else if (kind === "claude-rule") {
     if (data && data["paths"] !== undefined && !isStrOrList(data["paths"])) c.add("error", "field-type", "paths must be a glob string or a list of globs", line("paths"));

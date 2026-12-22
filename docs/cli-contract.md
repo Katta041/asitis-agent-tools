@@ -393,7 +393,7 @@ One workflow command per unsuppressed finding:
 | `markdown` | `policyRefusal` in `paths.ts` | WP0 | every tool |
 | `asitisrc` | `policy/asitisrc.ts` | WP2 | `config.ts`, `baseline.ts` |
 | `skill-script` | `policy/skill-script.ts` | WP5 | `checks/skills.ts` (include `skills`) |
-| `agent-config` | `policy/agent-config.ts` | WP6 | `checks/agent-config.ts` (include `config`): the fixed config files, `.cursor/cli.json`, files named exactly `.gitignore`, and `<uuid>.jsonl` files with a 4 KB limit (`checks/agent-leaks.ts`); also the root `package.json` and `pyproject.toml`, for the project's own name and URLs only (`checks/own.ts`) |
+| `agent-config` | `policy/agent-config.ts` | WP6 | `checks/agent-config.ts` (include `config`): the fixed config files, `.grok/config.toml`, files named exactly `.gitignore`, and `<uuid>.jsonl` files with a 4 KB limit (`checks/agent-leaks.ts`); also the root `package.json` and `pyproject.toml`, for the project's own name and URLs only (`checks/own.ts`) |
 | `gitmodules` | `policy/gitmodules.ts` | release | `lint.ts` (broken-link): the root `.gitmodules`, 64 KB at most, only its `path =` lines |
 | `project-files` | `policy/project-files.ts` | 0.4.4 | `refs.ts` (dead-command with include `config`; the .gitignore lookups of stale-path in every run): files named exactly `package.json`, `Makefile`, `makefile`, `GNUmakefile` or `.gitignore` (the last needs no include), 1 MB at most; only script, dependency, target and ignore-pattern names are kept |
 

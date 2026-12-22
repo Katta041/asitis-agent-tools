@@ -8,6 +8,7 @@ import { planCodex } from "./codex.js";
 import { planCopilot } from "./copilot.js";
 import { planCursor } from "./cursor.js";
 import { planGemini } from "./gemini.js";
+import { planGrokTui } from "./grok.js";
 import { planKiro } from "./kiro.js";
 import { approxTokens } from "../tokens.js";
 import { DOC } from "./sources.js";
@@ -48,6 +49,8 @@ async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<Loa
       return planGemini(ctx, cwd);
     case "cursor":
       return planCursor(ctx, cwd);
+    case "grok-tui":
+      return planGrokTui(ctx, cwd);
     case "copilot":
       return planCopilot(ctx, cwd);
     case "kiro":
@@ -62,12 +65,20 @@ async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<Loa
 export const usesKiro = (ctx: LoadContext): boolean => ctx.docs.some((d) => d.kind.kind === "kiro-steering" && d.file.root === ctx.sandbox.primary);
 
 /**
- * The tools shown when none is named: the five in PLAN_TOOLS, and Kiro when the project has
- * .kiro/steering files. Kiro also reads AGENTS.md, but a project that never set Kiro up does not
- * need a sixth section about it.
+ * True when the project has Grok Build or Cursor files of its own: .cursor/rules, .cursorrules, or a
+ * .grok folder. The Grok Build Terminal UI also reads AGENTS.md and CLAUDE.md, but a project that never
+ * set up Cursor or Grok Build does not need a section about it.
+ */
+export const usesGrok = (ctx: LoadContext): boolean =>
+  ctx.docs.some((d) => d.file.root === ctx.sandbox.primary && (d.kind.kind === "grok-rule" || d.kind.kind === "cursor-rule" || d.kind.kind === "cursor-legacy")) || (ctx.names ?? []).some((n) => n.startsWith(".grok/"));
+
+/**
+ * The tools shown when none is named: the five in PLAN_TOOLS, the Grok Build Terminal UI when the
+ * project has Cursor or Grok Build files, and Kiro when the project has .kiro/steering files. Kiro also
+ * reads AGENTS.md, but a project that never set Kiro up does not need a section about it.
  */
 export function defaultPlanTools(ctx: LoadContext): ToolId[] {
-  return usesKiro(ctx) ? [...PLAN_TOOLS, "kiro"] : [...PLAN_TOOLS];
+  return [...PLAN_TOOLS, ...(usesGrok(ctx) ? (["grok-tui"] as const) : []), ...(usesKiro(ctx) ? (["kiro"] as const) : [])];
 }
 
 export const BUDGET_TOOLS: readonly ToolId[] = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "windsurf", "cline"];

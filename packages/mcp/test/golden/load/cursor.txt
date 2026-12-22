@@ -11,7 +11,7 @@ launch file .cursorrules [assumed]
 launch file .cursor/rules/always.mdc [documented]
 launch (not counted) file AGENTS.md [assumed]
 on-match (not counted) file .cursor/rules/ts.mdc matches 1 [documented]
-on-read (not counted) file pkg/.cursor/rules/n.mdc [documented]
+on-read (not counted) file pkg/.cursor/rules/n.mdc [assumed]
 on-read (not counted) file pkg/AGENTS.md [documented]
 on-invoke (not counted) file .cursor/rules/desc.mdc [documented]
 on-invoke (not counted) file .cursor/rules/manual.mdc [documented]
@@ -20,6 +20,14 @@ skipped pkg/.cursorrules: legacy .cursorrules below the workspace root; Cursor r
 ## copilot from (root)
 on-read (not counted) file pkg/AGENTS.md [documented]
 setting (not counted) file AGENTS.md [documented]
+
+## grok-tui from (root)
+launch file AGENTS.md [documented]
+launch file .cursor/rules/always.mdc [documented]
+on-invoke (not counted) file .cursor/rules/desc.mdc [documented]
+on-invoke (not counted) file .cursor/rules/ts.mdc [documented]
+skipped .cursor/rules/manual.mdc: a manual .mdc rule (no alwaysApply, globs or description); the Terminal UI does not load these [documented]
+skipped pkg/AGENTS.md: in pkg, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
 
 ## claude-code from pkg
 launch file AGENTS.md [canary]
@@ -43,3 +51,12 @@ skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 ## copilot from pkg
 setting (not counted) file AGENTS.md [documented]
 setting (not counted) file pkg/AGENTS.md [documented]
+
+## grok-tui from pkg
+launch file AGENTS.md [documented]
+launch file .cursor/rules/always.mdc [documented]
+launch file pkg/AGENTS.md [documented]
+launch file pkg/.cursor/rules/n.mdc [documented]
+on-invoke (not counted) file .cursor/rules/desc.mdc [documented]
+on-invoke (not counted) file .cursor/rules/ts.mdc [documented]
+skipped .cursor/rules/manual.mdc: a manual .mdc rule (no alwaysApply, globs or description); the Terminal UI does not load these [documented]

@@ -79,7 +79,7 @@ A `.asitisrc.json` `overrides` entry limits a change to some paths, and a baseli
 
 ## Source
 
-[Cursor docs: Rules](https://cursor.com/docs/context/rules), read on 14 October 2026.
+[Grok Build (formerly Cursor) docs: Rules](https://docs.grok.com/build/agents-window/rules), read on 22 December 2026.
 
 ---
 

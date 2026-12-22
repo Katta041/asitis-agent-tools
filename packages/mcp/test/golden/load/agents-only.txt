@@ -15,6 +15,10 @@ on-read (not counted) file svc/AGENTS.md [documented]
 on-read (not counted) file svc/AGENTS.md [documented]
 setting (not counted) file AGENTS.md [documented]
 
+## grok-tui from (root)
+launch file AGENTS.md [documented]
+skipped svc/AGENTS.md: in svc, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+
 ## claude-code from svc
 launch file AGENTS.md [canary]
 launch file svc/AGENTS.md [canary]
@@ -32,3 +36,7 @@ skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 ## copilot from svc
 setting (not counted) file AGENTS.md [documented]
 setting (not counted) file svc/AGENTS.md [documented]
+
+## grok-tui from svc
+launch file AGENTS.md [documented]
+launch file svc/AGENTS.md [documented]

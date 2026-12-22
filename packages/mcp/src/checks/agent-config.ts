@@ -38,11 +38,13 @@
 // Added in 0.4.0, read 15 November 2026:
 // - "Yes, and don't ask again" saves the approved Bash command as an allow rule in
 //   .claude/settings.local.json: https://code.claude.com/docs/en/settings
-// - Cursor CLI keeps allow and deny rules (Shell(...), Read(...), WebFetch(...), Mcp(...)) under
-//   "permissions" in .cursor/cli.json: https://cursor.com/docs/cli/reference/permissions (on
-//   22 December 2026 that URL redirected to https://docs.grok.com/build/features/permissions, the
-//   Grok Build Terminal UI page, which documents [permission] rules in .grok/config.toml and
-//   ~/.grok/config.toml and no longer mentions .cursor/cli.json)
+// - Cursor CLI kept allow and deny rules under "permissions" in .cursor/cli.json. Read 22 December
+//   2026: Cursor is now Grok Build, the old URL redirects to https://docs.grok.com/build/features/permissions,
+//   and no page in https://docs.grok.com/llms.txt mentions .cursor/cli.json, so it is no longer read.
+//   The Terminal UI keeps them as [permission] rules = [{ action, tool, pattern }, ...] in
+//   ~/.grok/config.toml and the project's .grok/config.toml, which "only contributes [mcp_servers],
+//   [plugins], and [permission]" (https://docs.grok.com/build/settings/reference). Only the patterns
+//   are read here, for secrets.
 // - Gemini CLI lists tools that skip confirmation in tools.allowed, and restricts or hides tools
 //   with tools.core and tools.exclude, entries like "run_shell_command(git status)"; older
 //   versions used allowedTools, coreTools and excludeTools at the top level:
@@ -61,14 +63,14 @@ import { findSecrets, redact, redactValue } from "../redact.js";
 import { auditLeakFiles } from "./agent-leaks.js";
 import { maskSecrets, permissionSecrets } from "./permission-secrets.js";
 
-type Tool = "claude-settings" | "claude-local" | "claude-mcp" | "cursor" | "cursor-cli" | "vscode" | "gemini";
+type Tool = "claude-settings" | "claude-local" | "claude-mcp" | "cursor" | "grok" | "vscode" | "gemini";
 
 const TOOL_OF: Record<string, Tool> = {
   ".claude/settings.json": "claude-settings",
   ".claude/settings.local.json": "claude-local",
   ".mcp.json": "claude-mcp",
   ".cursor/mcp.json": "cursor",
-  ".cursor/cli.json": "cursor-cli",
+  ".grok/config.toml": "grok",
   ".vscode/mcp.json": "vscode",
   ".gemini/settings.json": "gemini",
 };
@@ -78,7 +80,7 @@ const TOOL_NAME: Record<Tool, string> = {
   "claude-local": "Claude Code",
   "claude-mcp": "Claude Code",
   cursor: "Cursor",
-  "cursor-cli": "Cursor CLI",
+  grok: "Grok Build",
   vscode: "VS Code",
   gemini: "Gemini CLI",
 };
@@ -89,7 +91,7 @@ const ENV_REF: Record<Tool, string> = {
   "claude-local": "your shell or ~/.claude/settings.json",
   "claude-mcp": "${NAME}",
   cursor: "${env:NAME}",
-  "cursor-cli": "your shell",
+  grok: "your shell",
   vscode: "${input:name} or ${env:NAME}",
   gemini: "$NAME",
 };
@@ -97,7 +99,7 @@ const ENV_REF: Record<Tool, string> = {
 // VS Code reads mcp.json as JSON with comments. Gemini CLI strips comments from settings.json.
 // Cursor does not document its parser, so it gets the lenient mode too: a false
 // config-json-invalid would be worse than a missed one. Claude Code files are strict JSON.
-const JSONC: ReadonlySet<Tool> = new Set<Tool>(["vscode", "gemini", "cursor", "cursor-cli"]);
+const JSONC: ReadonlySet<Tool> = new Set<Tool>(["vscode", "gemini", "cursor"]);
 
 export const AGENT_CONFIG_CHECK: ProjectCheck = {
   id: "agent-config",
@@ -146,7 +148,11 @@ export const AGENT_CONFIG_CHECK: ProjectCheck = {
       read.push(rel);
       const tool = TOOL_OF[rel.toLowerCase()]!;
       if (tool === "claude-settings" && envFiles === null) envFiles = await listEnvFiles(ctx);
-      if (tool !== "claude-settings" && tool !== "claude-local" && tool !== "cursor-cli" && workspace === null) workspace = await listWorkspaceDirs(ctx);
+      if (tool === "grok") {
+        auditGrokConfig(ctx, rel, text);
+        continue;
+      }
+      if (tool !== "claude-settings" && tool !== "claude-local" && workspace === null) workspace = await listWorkspaceDirs(ctx);
       auditFile(ctx, rel, tool, text, envFiles ?? [], workspace ?? new Set(), await ownProject(ctx));
     }
     // Say what was read, so a clean run is visibly a run (the skill scan does the same).
@@ -547,7 +553,6 @@ function auditFile(ctx: CheckContext, rel: string, tool: Tool, text: string, env
   }
   const doc = parsed.value;
   if (tool === "claude-settings" || tool === "claude-local") auditClaudeSettings(fc, doc, envFiles);
-  else if (tool === "cursor-cli") auditRuleSecrets(fc, doc, [["permissions", "allow"], ["permissions", "deny"]]);
   else auditMcpServers(fc, doc);
   if (tool === "gemini") auditRuleSecrets(fc, doc, [["tools", "allowed"], ["tools", "core"], ["tools", "exclude"], ["allowedTools"], ["coreTools"], ["excludeTools"]]);
 }
@@ -794,6 +799,55 @@ function auditRuleSecrets(fc: FileCtx, doc: Obj, lists: ReadonlyArray<readonly s
   }
 }
 
+
+// --- Grok Build Terminal UI .grok/config.toml ------------------------------------------------
+
+/** A TOML table header line: [name] or [[name]], with an optional comment. */
+const TOML_HEADER = /^\s*\[\[?\s*([A-Za-z0-9_.\- ]+?)\s*\]\]?\s*(?:#.*)?$/;
+/** pattern = "basic string" or pattern = 'literal string', anywhere on a line (inline tables). */
+const TOML_PATTERN = /(?:^|[\s{,])pattern\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g;
+
+/**
+ * Secrets in the patterns of [permission] rules (permissions docs: rules = [{ action = "allow", tool =
+ * "bash", pattern = "git *" }, ...]). A small line reader, not a TOML parser: it follows table headers
+ * and picks pattern = "..." values inside [permission] (or [[permission.rules]]), one pass per line.
+ */
+function auditGrokConfig(ctx: CheckContext, rel: string, text: string): void {
+  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  let inPermission = false;
+  let idx = 0;
+  lines.forEach((ln, i) => {
+    const h = TOML_HEADER.exec(ln);
+    if (h) {
+      const name = h[1]!.replace(/\s+/g, "");
+      inPermission = name === "permission" || name.startsWith("permission.");
+      return;
+    }
+    if (!inPermission) return;
+    for (const m of ln.matchAll(TOML_PATTERN)) {
+      const raw = m[1] !== undefined ? m[1].replace(/\\(["\\])/g, "$1") : m[2]!;
+      const at = idx++;
+      const found = permissionSecrets(raw);
+      if (!found.length) continue;
+      const kinds = [...new Set(found.map((x) => x.kind))];
+      const col = (m.index ?? 0) + m[0].indexOf("pattern") + 1;
+      ctx.report(
+        rel,
+        {
+          severity: "error",
+          rule: "secret-in-permission-rule",
+          message: `permission rule ${at} holds a secret in plain text in its pattern (${kinds.slice(0, 3).join(", ")}${kinds.length > 3 ? ", ..." : ""}); anyone who can read the repo can read it, and Grok Build does not need it there. Rotate it, then delete the rule or rewrite it to read the value from an environment variable`,
+          line: i + 1,
+          column: col,
+          endLine: i + 1,
+          endColumn: col + "pattern".length,
+          fingerprintText: `permission.rules:${maskSecrets(raw, found)}`,
+        },
+        { kind: "agent-config", lineText: (l) => lines[l - 1] ?? "" },
+      );
+    }
+  });
+}
 
 /** Anthropic API base URLs that send requests (and the key) somewhere else. */
 const BASE_URL_KEY = /^ANTHROPIC_[A-Z_]*BASE_URL$/;

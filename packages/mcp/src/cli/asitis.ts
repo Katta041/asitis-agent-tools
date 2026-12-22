@@ -128,8 +128,10 @@ files, nested skills), what gets cut, what is never read and why, and token tota
 
   --root <dir>             the one folder asitis may read (default: the current folder); pass the
                            repository root so files above dir count
-  --tool <list>            claude-code, codex, gemini-cli, cursor, copilot, kiro (comma-separated;
-                           default: the first five, and kiro when .kiro/steering exists)
+  --tool <list>            claude-code, codex, gemini-cli, cursor, grok-tui, copilot, kiro
+                           (comma-separated; cursor is the Grok Build Agents Window, grok-tui its
+                           Terminal UI; default: claude-code, codex, gemini-cli, cursor and copilot,
+                           plus grok-tui with Cursor or .grok files and kiro with .kiro/steering)
   --format <f>             text (default) or json
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root

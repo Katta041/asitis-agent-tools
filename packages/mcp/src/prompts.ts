@@ -116,7 +116,7 @@ export const LOADS_STEPS = `Report the result to the user in this order, and kee
 3. What loads later and when, in one or two lines, if it matters for the folder the user asked about.
 4. Steps marked (assumed): say these are not confirmed yet.`;
 
-const PLAN_TOOL_IDS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "kiro"];
+const PLAN_TOOL_IDS = ["claude-code", "codex", "gemini-cli", "cursor", "grok-tui", "copilot", "kiro"];
 
 function loadsPrompt(path: string | undefined, tool: string | undefined): string {
   let p = path?.trim();

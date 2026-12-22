@@ -18,6 +18,10 @@ on-read (not counted) file libs/x/AGENTS.md [documented]
 on-read (not counted) file libs/x/AGENTS.md [documented]
 setting (not counted) file AGENTS.md [documented]
 
+## grok-tui from (root)
+launch file AGENTS.md [documented]
+skipped libs/x/AGENTS.md: in libs/x, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+
 ## claude-code from libs/x
 launch file AGENTS.md [canary]
 launch file libs/x/AGENTS.md [canary]
@@ -37,3 +41,6 @@ skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 ## copilot from libs/x
 setting (not counted) file AGENTS.md [documented]
 setting (not counted) file libs/x/AGENTS.md [documented]
+
+## grok-tui from libs/x
+launch file libs/x/AGENTS.md [documented]

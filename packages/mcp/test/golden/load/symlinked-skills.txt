@@ -2,5 +2,11 @@
 launch file CLAUDE.md [canary]
 launch listing Skill listing (1 entry) [canary]
 
+## cursor from (root)
+launch file CLAUDE.md [documented]
+
 ## copilot from (root)
 setting (not counted) file CLAUDE.md [documented]
+
+## grok-tui from (root)
+launch file CLAUDE.md [assumed]

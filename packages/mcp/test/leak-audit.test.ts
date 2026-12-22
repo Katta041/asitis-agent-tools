@@ -148,14 +148,31 @@ describe("secret-in-permission-rule: through the audit", () => {
     expect(f[0]!.message).toContain("Claude Code saved the whole approved command here");
   });
 
-  test("Cursor CLI and Gemini CLI rule lists", async () => {
+  test("Grok Build .grok/config.toml [permission] rules and Gemini CLI rule lists", async () => {
     const dir = folder({
       "CLAUDE.md": "# P\n",
-      ".cursor/cli.json": J({ permissions: { allow: ["Shell(ls)", `Shell(mysql -uroot -p${PW} shop)`], deny: [] } }),
+      ".grok/config.toml": [
+        "[mcp_servers.db]",
+        `pattern = "mysql -uroot -p${PW} shop"`,
+        "",
+        "[permission]",
+        "rules = [",
+        '  { action = "allow", tool = "bash", pattern = "git *" },',
+        `  { action = "allow", tool = "bash", pattern = "mysql -uroot -p${PW} shop" },`,
+        "]",
+        "",
+      ].join("\n"),
       ".gemini/settings.json": J({ tools: { allowed: ["run_shell_command(git status)", `run_shell_command(curl -H "Authorization: Bearer ${TOKEN}" https://api.example.com)`] }, excludeTools: [`run_shell_command(PGPASSWORD=${PW} psql -h db.example.com)`] }),
     });
     const f = only((await audit(dir)).findings, "secret-in-permission-rule");
-    expect(f.map((x) => `${x.path} ${x.message.split(" holds")[0]}`)).toEqual([".cursor/cli.json permissions.allow[1]", ".gemini/settings.json tools.allowed[1]", ".gemini/settings.json excludeTools[0]"]);
+    expect(f.map((x) => `${x.path}:${x.line} ${x.message.split(" holds")[0]}`)).toEqual([".gemini/settings.json:5 tools.allowed[1]", ".gemini/settings.json:9 excludeTools[0]", ".grok/config.toml:7 permission rule 1"]);
+    for (const x of f) expect(x.message).not.toContain(PW);
+  });
+
+  test(".cursor/cli.json is no longer read: no Grok Build page documents it after Cursor became Grok Build", async () => {
+    const dir = folder({ "CLAUDE.md": "# P\n", ".cursor/cli.json": J({ permissions: { allow: [`Shell(mysql -uroot -p${PW} shop)`] } }) });
+    const r = await audit(dir);
+    expect(only(r.findings, "secret-in-permission-rule")).toEqual([]);
   });
 
   test("sec-permission-allow still fires on the same rule, with the secret masked in its quote", async () => {
