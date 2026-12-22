@@ -1,5 +1,7 @@
 # AsItIs agent tools
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-katta041-asitis-agent-tools-eb6116b2/badge.svg)](https://www.tensorblock.co/mcp/servers/github-katta041-asitis-agent-tools-eb6116b2)
+
 **A read-only linter for CLAUDE.md, AGENTS.md, SKILL.md and the other files your coding agent reads before it starts work.**
 
 [![npm](https://img.shields.io/npm/v/@asitis/mcp?color=007370)](https://www.npmjs.com/package/@asitis/mcp)
