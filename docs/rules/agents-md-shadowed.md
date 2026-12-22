@@ -37,6 +37,8 @@ Put `@AGENTS.md` at the top of CLAUDE.md so Claude Code loads the shared file fi
 
 In a monorepo where people start Claude Code in a subfolder, the import is the weak spot: from `packages/api`, the root's `AGENTS.md` sits outside the start folder, so Claude Code asks once per project to approve it and loads it only after a yes, and `claude -p` (scripts, CI) never asks, so it loads there only if someone approved it interactively first. A symlink has no such step: a root `CLAUDE.md` that is a symlink to `AGENTS.md` loaded from a subfolder in `claude -p` on Claude Code 2.1.312 and 2.1.325. `asitis loads packages/api` shows which imports wait for that approval.
 
+A nested AGENTS.md under a root CLAUDE.md needs its own fix. With `CLAUDE.md` at the root and `pkg/AGENTS.md` but no `pkg/CLAUDE.md`, Claude Code never loads `pkg/AGENTS.md`: not at start, and not after it reads a file in `pkg`. That holds even when the root CLAUDE.md is just `@AGENTS.md`, because the import loads only the root AGENTS.md. I tested it on 22 Dec 2026 with Claude Code 2.1.355, 6 of 6 runs. What works is a `pkg/CLAUDE.md` next to it with the line `@AGENTS.md`, or a `pkg/CLAUDE.md` that is a symlink to `pkg/AGENTS.md`: both loaded `pkg/AGENTS.md` once Claude read a file in `pkg`, 3 of 3 runs each. The finding for a nested file names only those two fixes. See [When Claude Code reads AGENTS.md](https://code.claude.com/docs/en/memory#when-claude-code-reads-agents-md).
+
 ## Suppress or configure
 
 For one finding, put a comment on the line above it. The reason after `--` is optional but worth writing:
