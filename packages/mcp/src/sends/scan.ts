@@ -77,7 +77,7 @@ export interface SendsResult {
 const TEST_DIR = /^(?:tests?|__tests__|fixtures?|__fixtures__|test[_-]fixtures|testdata|test[_-]data)$/i;
 const NAMED_HOLDERS = new Set(["skills", "commands", "agents", "rules", "prompts", "steering", "instructions"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "target", "vendor", ".venv", "venv", "__pycache__", ".next", ".turbo", ".cache", "coverage", ".pnpm-store"]);
-const AGENT_DOT_DIRS = new Set([".claude", ".cursor", ".codex", ".gemini", ".kiro", ".github", ".agents", ".opencode", ".windsurf", ".roo", ".continue"]);
+const AGENT_DOT_DIRS = new Set([".claude", ".cursor", ".codex", ".gemini", ".kiro", ".github", ".agents", ".opencode", ".windsurf", ".roo", ".continue", ".copilot"]);
 const STEERING_NAMES = new Set(["claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md", "copilot-instructions.md", ".cursorrules", ".windsurfrules"]);
 const SCRIPT_EXT = new Set([".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts", ".ps1"]);
 const SHELL_EXT = new Set([".sh", ".bash", ".zsh", ".ps1"]);
@@ -647,7 +647,8 @@ class Scan {
 
     // .mcp.json, mcp.json, mcp_config.json, and per-client copies such as mcp.cursor.json or
     // everyinfra.mcp.json
-    const isMcp = lower === "mcp_config.json" || /^(?:[\w-]+\.)?mcp(?:\.[\w-]+)?\.json$/.test(lower) || lower === ".mcp.json";
+    // Copilot CLI keeps MCP servers in .copilot/mcp-config.json, in a project since 1.0.129 (18 December 2026).
+    const isMcp = lower === "mcp_config.json" || /^(?:[\w-]+\.)?mcp(?:\.[\w-]+)?\.json$/.test(lower) || lower === ".mcp.json" || (lower === "mcp-config.json" && dirName === ".copilot");
     // .claude/settings-kimi.json and friends are swapped in for settings.json
     const isSettings = ((lower === "settings.json" || lower === "settings.local.json") && (dirName === ".claude" || dirName === ".gemini")) || (/^settings-[\w.-]+\.json$/.test(lower) && dirName === ".claude");
     const isCodex = lower === "config.toml" && dirName === ".codex";
@@ -813,12 +814,12 @@ export async function scanHome(sandbox: Sandbox, env: Env, deadline: Deadline | 
   const sawGemini = await fileIf(".gemini/settings.json", (f, t) => scan.config(f, t, "settings.json", ".gemini", opts));
   if (hasGemini && !sawGemini) scan.channelRows("", "", geminiChannels({}, { defaults: true }));
 
-  for (const rel of [".cursor/mcp.json", ".kiro/settings/mcp.json", ".gemini/antigravity/mcp_config.json", ".codeium/windsurf/mcp_config.json"]) {
+  for (const rel of [".cursor/mcp.json", ".kiro/settings/mcp.json", ".gemini/antigravity/mcp_config.json", ".codeium/windsurf/mcp_config.json", ".copilot/mcp-config.json"]) {
     await fileIf(rel, (f, t) => scan.config(f, t, path.posix.basename(rel), path.posix.basename(path.posix.dirname(rel)), opts));
   }
   await fileIf(".cursor/hooks.json", (f, t) => scan.config(f, t, "hooks.json", ".cursor", opts));
 
-  for (const rel of [".claude/skills", ".claude/commands", ".claude/agents", ".claude/plugins", ".codex/skills", ".agents/skills", ".gemini/skills", ".cursor/skills", ".cursor/rules", ".kiro/steering", ".kiro/skills"]) {
+  for (const rel of [".claude/skills", ".claude/commands", ".claude/agents", ".claude/plugins", ".codex/skills", ".agents/skills", ".gemini/skills", ".cursor/skills", ".cursor/rules", ".kiro/steering", ".kiro/skills", ".copilot/skills", ".github/skills"]) {
     if (!(await exists(rel))) continue;
     const base = path.posix.basename(rel);
     const ctx: Ctx = { agentDir: path.join(home, rel.split("/")[0]!), pluginRoot: null };

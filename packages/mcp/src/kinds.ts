@@ -18,6 +18,7 @@ export type Kind =
   | "copilot-scoped"
   | "prompt-file"
   | "custom-agent"
+  | "review-md"
   | "memory-index"
   | "memory-topic"
   | "markdown"
@@ -72,6 +73,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   "copilot-scoped": "Copilot scoped instructions",
   "prompt-file": "Copilot prompt file",
   "custom-agent": "Copilot custom agent",
+  "review-md": "code review instructions (REVIEW.md)",
   "memory-index": "memory index",
   "memory-topic": "memory topic",
   markdown: "markdown",
@@ -141,7 +143,8 @@ export function classify(rel: string, memory = false): Classified {
   if (base === "CLAUDE.md" || base === "CLAUDE.local.md") {
     // Grok Build reads CLAUDE.md in a folder, not in .claude/; the Agents Window does not list CLAUDE.local.md.
     // Devin CLI rules page: CLAUDE.md is read like AGENTS.md, as an always-on rule.
-    const tools = inDotClaudeRoot ? ["claude-code"] : base === "CLAUDE.md" ? ["claude-code", "cursor", "grok-tui", "windsurf"] : ["claude-code", "grok-tui (unless .gitignore covers it)"];
+    // Devin CLI changelog v3000.18.2 (22 December 2026): "A project's .claude/CLAUDE.md is now loaded as an always-on rule".
+    const tools = inDotClaudeRoot ? (base === "CLAUDE.md" ? ["claude-code", "windsurf (Devin CLI v3000.18.2 and later)"] : ["claude-code"]) : base === "CLAUDE.md" ? ["claude-code", "cursor", "grok-tui", "windsurf"] : ["claude-code", "grok-tui (unless .gitignore covers it)"];
     return atRoot || inDotClaudeRoot
       ? { kind: "claude-md", tools, load: "every-session" }
       : { kind: "claude-md", tools, load: "on-demand", note: "Loads when Claude works in this folder" };
@@ -156,8 +159,10 @@ export function classify(rel: string, memory = false): Classified {
       ? { kind: "gemini-md", tools: ["gemini-cli"], load: "every-session" }
       : { kind: "gemini-md", tools: ["gemini-cli"], load: "on-demand" };
   }
+  if (base === "REVIEW.md") return classifyReviewMd(dirs);
   if (base === "SKILL.md") {
-    return { kind: "skill", tools: ["claude-code", "codex", "cursor", "copilot", "gemini-cli"], load: "on-invocation", note: "name and description load every session in the skill listing; the body loads when the skill runs" };
+    // Cline v4.1.29 and CLI 3.0.77 (16 December 2026): "the model now sees each skill's description".
+    return { kind: "skill", tools: ["claude-code", "codex", "cursor", "copilot", "gemini-cli", "cline"], load: "on-invocation", note: "name and description load every session in the skill listing; the body loads when the skill runs" };
   }
   if (base === "MEMORY.md") {
     return { kind: "memory-index", tools: ["claude-code"], load: "memory", note: "First 200 lines or 25 KB load every session" };
@@ -216,6 +221,45 @@ export function classify(rel: string, memory = false): Classified {
   // folder that happens to be called memory (src/lib/memory/README.md) is ordinary markdown.
   if (lower.endsWith(".md") && (memory || (dirs.length === 1 && dirs[0] === "memory"))) return { kind: "memory-topic", tools: ["claude-code"], load: "memory", note: "Loads when the agent reads it from the memory index" };
   return { kind: "markdown", tools: [], load: "other" };
+}
+
+/**
+ * Folder names Code Review skips a REVIEW.md in or below, matched against whole folder names at any
+ * depth, ignoring case. Code Review docs, "When a subdirectory REVIEW.md doesn't apply" (read 23
+ * December 2026): https://code.claude.com/docs/en/code-review-customize
+ */
+export const REVIEW_SKIP_DIRS: ReadonlySet<string> = new Set([
+  "test", "tests", "__tests__", "testdata", "fixtures", "__fixtures__", "golden", "corpus", "snapshots", "__snapshots__",
+  "example", "examples", "sample", "samples", "demo", "demos",
+  "generated",
+  "vendor", "third_party", "third-party", "thirdparty", "node_modules", "bower_components", "external", "extern", "deps", "godeps", "pods", "carthage", "site-packages", "contrib",
+]);
+
+/** The first folder on a REVIEW.md's path that makes Code Review skip it, as written, or null. */
+export function reviewSkipDir(dirs: readonly string[]): string | null {
+  return dirs.find((d) => REVIEW_SKIP_DIRS.has(d.toLowerCase())) ?? null;
+}
+
+// REVIEW.md (read 23 December 2026). Claude Code's Code Review and its local /code-review (v2.1.333 and
+// later for the root file, v2.1.334 for subfolder files) read it when a review runs, never in a coding
+// session: https://code.claude.com/docs/en/code-review-customize and .../code-review-local. GitHub's
+// custom instructions support page lists REVIEW.md for Copilot code review, without saying which
+// folders: https://docs.github.com/en/copilot/reference/custom-instructions-support
+function classifyReviewMd(dirs: string[]): Classified {
+  if (dirs.length === 0) {
+    return { kind: "review-md", tools: ["claude-code (Code Review, and /code-review in v2.1.333 and later)", "copilot (code review on GitHub.com)"], load: "on-invocation", note: "Read when a code review runs, not in coding sessions" };
+  }
+  const skip = reviewSkipDir(dirs);
+  // Never read by any review, so not a steering file (fixtures and examples often hold one). The
+  // review-md-skipped-dir check finds these by name.
+  if (skip) return { kind: "markdown", tools: [], load: "other" };
+  const scope = dirs.join("/");
+  return {
+    kind: "review-md",
+    tools: ["claude-code (Code Review on a protected branch, and /code-review in v2.1.334 and later)"],
+    load: "on-demand",
+    note: `Adds review checks for changes under ${scope}/ only${scope === ".claude" ? "; the whole-repo file is REVIEW.md at the repository root" : ""}`,
+  };
 }
 
 export function isSteering(kind: Kind): boolean {

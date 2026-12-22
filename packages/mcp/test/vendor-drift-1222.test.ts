@@ -162,9 +162,10 @@ describe("Claude Code reads AGENTS.md on its own (memory docs, v2.1.277+)", () =
     expect(nested.tools).toContain("claude-code (once Claude reads a file here, when no CLAUDE.md or CLAUDE.local.md shadows it)");
     expect(nested.tools).toEqual(expect.arrayContaining(["codex", "cursor", "grok-tui", "copilot"]));
   });
-  test("CLAUDE.md lists the Grok Build surfaces; .claude/CLAUDE.md stays Claude Code only", () => {
+  test("CLAUDE.md lists the Grok Build surfaces; .claude/CLAUDE.md is not a Grok Build file", () => {
     expect(classify("CLAUDE.md").tools).toEqual(["claude-code", "cursor", "grok-tui", "windsurf"]);
-    expect(classify(".claude/CLAUDE.md").tools).toEqual(["claude-code"]);
+    // Devin CLI v3000.18.2 (22 December 2026) also loads it; see review-md.test.ts.
+    expect(classify(".claude/CLAUDE.md").tools.filter((t) => /cursor|grok/.test(t))).toEqual([]);
   });
 });
 

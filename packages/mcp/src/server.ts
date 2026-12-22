@@ -483,7 +483,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     {
       title: "Find steering files",
       description:
-        "Discover agent steering files under the allowed folder (CLAUDE.md, AGENTS.md, GEMINI.md, .claude/skills/*/SKILL.md, .claude/agents, .claude/commands, .claude/rules, .cursor/rules/*.mdc, .cursorrules, .windsurf rules, .clinerules, .github/copilot-instructions.md, *.instructions.md, *.prompt.md, memory files) and group them by when they load: every session, on match, on invocation, on demand, memory. Symlinks are not followed.",
+        "Discover agent steering files under the allowed folder (CLAUDE.md, AGENTS.md, GEMINI.md, .claude/skills/*/SKILL.md, .claude/agents, .claude/commands, .claude/rules, .cursor/rules/*.mdc, .cursorrules, .windsurf rules, .clinerules, .github/copilot-instructions.md, *.instructions.md, *.prompt.md, REVIEW.md, memory files) and group them by when they load: every session, on match, on invocation, on demand, memory. REVIEW.md is read only when a code review runs. Symlinks are not followed.",
       inputSchema: { max_depth: z.number().int().min(1).max(CAPS.walkMaxDepth).optional().describe(`Folder depth to search (default and max ${CAPS.walkMaxDepth})`) },
       annotations: { title: "Find steering files", ...READ_ONLY },
     },

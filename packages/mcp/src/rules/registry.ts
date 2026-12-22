@@ -4,14 +4,18 @@
 
 import type { Category } from "../findings.js";
 import { AGENT_CONFIG_RULES } from "./agent-config.meta.js";
+import { CLAUDE_CONFIG_RULES } from "./claude-config.meta.js";
 import { CORE_RULES } from "./core.meta.js";
 import { DRIFT_RULES } from "./drift.meta.js";
 import { FIX_RULES } from "./fixes.meta.js";
+import { REVIEW_MD_RULES } from "./review-md.meta.js";
 import { SECURITY_RULES } from "./security.meta.js";
 import { SKILLS_RULES } from "./skills.meta.js";
 import { SKILL_TRIGGER_RULES } from "./skill-triggers.meta.js";
+import { SKILL_FILE_RULES } from "./skill-files.meta.js";
 import { SPEC_RULES } from "./spec.meta.js";
 import { SUPPRESS_RULES } from "./suppress.meta.js";
+import { UNLOADED_RULES } from "./unloaded.meta.js";
 import type { RuleMeta } from "./types.js";
 
 export type { RuleMeta, RuleStatus } from "./types.js";
@@ -26,7 +30,11 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "fixes", owner: "WP7", rules: FIX_RULES },
   { name: "spec", owner: "unassigned", rules: SPEC_RULES },
   { name: "skill-triggers", owner: "0.4.0 track 2", rules: SKILL_TRIGGER_RULES },
+  { name: "skill-files", owner: "0.4.14", rules: SKILL_FILE_RULES },
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
+  { name: "claude-config", owner: "0.4.14 claude-config-dead", rules: CLAUDE_CONFIG_RULES },
+  { name: "unloaded", owner: "0.4.14 unloaded-files", rules: UNLOADED_RULES },
+  { name: "review-md", owner: "0.4.14 vendor surfaces", rules: REVIEW_MD_RULES },
 ];
 
 export const RULES: ReadonlyMap<string, RuleMeta> = (() => {

@@ -140,7 +140,10 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
   }
   if (close < 0) {
     if (bytes > CAPS.maxFrontmatterBytes) {
-      out.problems.push({ rule: "frontmatter-too-large", line: 1, message: `Frontmatter is larger than ${CAPS.maxFrontmatterBytes} bytes or never closes; it was not parsed` });
+      // Claude Code 2.1.340 changelog: skills, commands and agents from a project or plugin "not load if the
+      // frontmatter at the top of their file is over 64 KB; /status names the file".
+      const claudeItem = kind === "skill" || kind === "claude-command" || kind === "claude-agent";
+      out.problems.push({ rule: "frontmatter-too-large", line: 1, message: `Frontmatter is larger than ${CAPS.maxFrontmatterBytes} bytes or never closes; it was not parsed${claudeItem ? ". If it really is over 64 KB, Claude Code 2.1.340 and later doesn't load this file at all (/status names it), so move the long values into the body" : ""}` });
     } else {
       out.problems.push({ rule: "frontmatter-unclosed", line: 1, message: "Frontmatter opens with --- on line 1 but never closes with ---. Tools will treat the whole file as frontmatter or ignore it" });
     }

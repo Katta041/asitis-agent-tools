@@ -17,7 +17,9 @@ export const SPEC_RULES: RuleMeta[] = [
   f("skill-fork-only", "warning", "agent or background set without context: fork", "Those fields only apply with context: fork.", SRC.skills),
   f("skill-arguments-type", "error", "arguments is neither a string nor a list of strings", "Claude Code cannot read arguments of another type.", SRC.skills),
   f("skill-reserved-name", "error", "Skill uses a reserved name", "A skill called synced or anthropic-skills does not load.", SRC.skills),
-  f("skill-filename-case", "warning", "SKILL.md is not spelled in upper case", "The file must be named exactly SKILL.md; other spellings are skipped by most tools.", SRC.agentSkillsSpec),
+  // Activated in 0.4.14 (checks/unloaded.ts). Canary 23 December 2026, Claude Code 2.1.355: skill.md loads on a
+  // case-insensitive disk (macOS) and not on a case-sensitive one.
+  rule({ id: "skill-filename-case", category: "format", defaultSeverity: "warning", scope: "project", summary: "SKILL.md is not spelled in upper case", why: "Tools look for SKILL.md by its exact name. skill.md loads on macOS and Windows, where file names ignore case, and is skipped on Linux, CI and cloud sandboxes (tested with Claude Code 2.1.355).", source: SRC.skills }),
   f("skill-compat-empty", "warning", "compatibility is present but empty", "The spec requires 1 to 500 characters when compatibility is given.", SRC.agentSkillsSpec),
   planned({ id: "skill-shell-injection", category: "security", defaultSeverity: "note", summary: "Skill runs a shell command before the prompt is sent", why: "A !`command` line or a ```! fence runs without a permission prompt when the skill is invoked.", source: SRC.skills }),
   f("skill-nested-reference", "note", "A file SKILL.md links to links to another local file", "The spec recommends keeping file references one level deep.", SRC.agentSkillsSpec),
@@ -33,7 +35,8 @@ export const SPEC_RULES: RuleMeta[] = [
   f("agent-skills-limit", "warning", "Subagent lists more than 32 skills", "Claude Code loads at most 32.", SRC.subagents),
   f("agent-plugin-ignored-key", "warning", "Plugin subagent uses a field plugins ignore", "permissionMode, hooks, mcpServers and initialPrompt are ignored for plugin agents.", SRC.plugins),
   planned({ id: "bypass-permissions", category: "security", defaultSeverity: "warning", summary: "Subagent sets permissionMode: bypassPermissions", why: "The subagent runs tools without asking. Worth a reviewer's look even where the parent mode makes it a no-op.", source: SRC.subagents }),
-  f("hook-event-unknown", "error", "Hook event name is not a documented event", "An unknown event never fires.", SRC.hooks),
+  // Activated in 0.4.14 (checks/claude-config.ts). Claude Code 2.1.355 skips the event with a warning only claude -p shows.
+  rule({ id: "hook-event-unknown", category: "config", defaultSeverity: "warning", scope: "project", summary: "Hook event name is not a documented event", why: "Claude Code skips hooks under an unknown event name (tested on 2.1.355), so they never run. Event names are case-sensitive.", source: SRC.hooks }),
   f("hook-type-unknown", "error", "Hook handler type is not command, http, mcp_tool, prompt or agent", "An unknown handler type is rejected.", SRC.hooks),
   f("hook-once-ignored", "note", "once on a subagent hook", "once is honoured only in skill frontmatter.", SRC.hooks),
   f("claude-md-too-large", "error", "CLAUDE.md is larger than 4 MiB", "Claude Code skips a larger file entirely.", SRC.memory),
@@ -45,11 +48,15 @@ export const SPEC_RULES: RuleMeta[] = [
   f("rule-paths-bracket", "note", "Rule paths glob has an unescaped [", "A [ starts a bracket expression such as [abc]; one that can't be read as one makes that pattern match nothing, while the rule's other patterns keep working. To match a literal [, escape it inside single quotes, as in 'photos \\[2024/**'.", SRC.memory),
   // codex-override-shadow was reserved here and retired in 0.3.0: agents-md-unread-variant (drift)
   // already reports an AGENTS.override.md that hides its AGENTS.md from Codex.
-  f("empty-instructions", "note", "Instruction file is empty or whitespace", "Codex skips empty files and Claude Code adds nothing.", SRC.codexAgentsMd),
+  // Activated in 0.4.14 (checks/unloaded.ts). codex-rs/core/src/agents_md.rs keeps a file only when its trimmed text is not empty.
+  rule({ id: "empty-instructions", category: "format", defaultSeverity: "note", summary: "Instruction file is empty or whitespace", why: "Codex skips empty files and Claude Code adds nothing.", source: SRC.codexAgentsMd }),
   f("gemini-import-depth", "warning", "GEMINI.md import chain deeper than 5", "Gemini CLI stops importing at depth 5.", SRC.geminiMemport),
   f("gemini-import-outside", "warning", "GEMINI.md import resolves outside the project", "Gemini CLI rejects it without asking.", SRC.geminiMemport),
   f("output-style-field", "error", "Output style keep-coding-instructions or force-for-plugin is not a boolean", "Non-boolean values are not read.", SRC.outputStyles),
-  f("plugin-claude-md-ignored", "warning", "CLAUDE.md at a plugin root", "Claude Code never loads a plugin's own CLAUDE.md.", SRC.pluginManifest),
+  // Activated in 0.4.14 (checks/unloaded.ts). Manifest reference, read 23 December 2026: "A CLAUDE.md at the plugin
+  // root isn't loaded as context, and claude plugin validate warns when it finds one." A plugin at the repo root is
+  // skipped: that CLAUDE.md is the repo's own too.
+  rule({ id: "plugin-claude-md-ignored", category: "format", defaultSeverity: "warning", scope: "project", summary: "CLAUDE.md at a plugin root", why: "Claude Code never loads a plugin's own CLAUDE.md for people who install the plugin. It loads only for someone working in that folder of the repo.", source: SRC.pluginManifest }),
   f("memory-modified-format", "note", "Memory file modified is not an ISO 8601 timestamp", "The memory docs define modified as ISO 8601.", SRC.memory),
 
   // Cursor, Copilot, Windsurf and Cline
@@ -59,7 +66,9 @@ export const SPEC_RULES: RuleMeta[] = [
   // either surface, so a warning. Activated in this release (lint.ts, kind grok-rule).
   rule({ id: "cursor-rule-md-ignored", category: "format", defaultSeverity: "warning", summary: "Plain .md file in .cursor/rules: Agents Window ignores it, Terminal UI always loads it", why: "Grok Build (formerly Cursor) reads two ways. The Agents Window reads only .mdc files in .cursor/rules and ignores a .md file there. The Terminal UI loads that .md file in full every session with its frontmatter stripped, so globs, description and alwaysApply do nothing.", source: SRC.cursorRules }),
   f("cursor-ignored-fields", "note", "alwaysApply: true together with globs or description", "With alwaysApply, Grok Build (formerly Cursor) ignores globs and description.", SRC.cursorRules),
-  f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Grok Build (formerly Cursor) says .cursorrules is legacy and will be deprecated; move to .cursor/rules/*.mdc.", SRC.cursorRulesHelp),
+  // Activated in 0.4.14 (checks/unloaded.ts). Help page, read 23 December 2026: "The .cursorrules file in your project
+  // root is legacy and will be deprecated."
+  rule({ id: "cursor-legacy-deprecated", category: "format", defaultSeverity: "note", summary: ".cursorrules is the legacy format", why: "Grok Build (formerly Cursor) says .cursorrules is legacy and will be deprecated; move to .cursor/rules/*.mdc.", source: SRC.cursorRulesHelp }),
   f("copilot-exclude-agent", "error", "excludeAgent is not code-review or cloud-agent", "Other values are not recognised; coding-agent was renamed to cloud-agent.", SRC.githubRepoInstructions),
   f("copilot-instructions-location", "warning", "*.instructions.md outside .github/instructions/", "VS Code looks for scoped instructions in .github/instructions/.", SRC.vscodeInstructions),
   // GitHub "Customize code review" tutorial (rechecked 22 December 2026): "Limit any single instruction
@@ -67,13 +76,21 @@ export const SPEC_RULES: RuleMeta[] = [
   // "too long (over 1,000 lines)" is listed under "Instructions are ignored". It does not say only part is read.
   planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "GitHub advises keeping each instruction file to about 1,000 lines: beyond that the quality of Copilot code review's responses may deteriorate, and a file over 1,000 lines is a listed cause of ignored instructions.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),
   f("prompt-agent-value", "warning", "Prompt file agent is not ask, agent, plan or a custom agent in the repo", "VS Code cannot route the prompt to an unknown agent.", SRC.vscodePromptFiles),
-  f("prompt-mode-deprecated", "warning", "Prompt file uses mode", "mode is no longer documented; use agent.", SRC.vscodePromptFiles),
-  f("chatmode-renamed", "warning", "*.chatmode.md file", "Chat modes are now custom agents; rename to .agent.md.", SRC.vscodeCustomAgents),
+  // Activated in 0.4.14 as a note (checks/unloaded.ts). VS Code's promptValidator.ts (microsoft/vscode, 3 December 2026)
+  // still reads mode when agent is missing and marks it "The 'mode' attribute has been deprecated. Please rename it to 'agent'."
+  rule({ id: "prompt-mode-deprecated", category: "format", defaultSeverity: "note", summary: "Prompt file uses mode", why: "mode is no longer documented; use agent. VS Code still reads mode when agent is missing, and marks it deprecated.", source: SRC.vscodePromptFiles }),
+  // Activated in 0.4.14 as a note (checks/unloaded.ts). Custom agent file reference, read 23 December 2026: "If you
+  // have .chatmode.md files, rename them to .agent.md". .github/chatmodes is read only through the deprecated
+  // chat.modeFilesLocations setting (Local harness, removed February 2027), so whether a default setup loads it is unverified.
+  rule({ id: "chatmode-renamed", category: "format", defaultSeverity: "note", summary: "*.chatmode.md file", why: "Chat modes are now custom agents; rename to .agent.md. VS Code reads .github/chatmodes only through a deprecated setting of its Local harness.", source: "https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference" }),
   f("custom-agent-description", "error", "Custom agent has no description", "GitHub.com requires a description.", SRC.githubCustomAgents),
   f("custom-agent-target", "error", "Custom agent target is not vscode or github-copilot", "Other targets are not recognised.", SRC.githubCustomAgents),
   f("custom-agent-infer", "warning", "Custom agent uses infer", "infer is retired; use disable-model-invocation or user-invocable.", SRC.githubCustomAgents),
   planned({ id: "custom-agent-prompt-size", category: "budget", defaultSeverity: "error", summary: "Custom agent body longer than 30,000 characters", why: "GitHub.com rejects a longer prompt.", source: SRC.githubCustomAgents }),
-  f("custom-agent-github-ignored", "note", "argument-hint or handoffs on an agent GitHub.com runs", "GitHub.com ignores these fields.", SRC.githubCustomAgents),
+  // VS Code custom agent file reference (page dated 15 December 2026): "Copilot doesn't accept handoffs,
+  // agents, argument-hint, or advancedOptions", and "The Local harness is deprecated and will be removed
+  // in February 2027". GitHub's custom agents reference: argument-hint and handoffs "are ignored".
+  rule({ id: "custom-agent-github-ignored", category: "format", defaultSeverity: "note", summary: "handoffs, agents, argument-hint or advancedOptions in a custom agent", why: "VS Code's Copilot harness, its default, doesn't accept these fields, and Copilot on GitHub.com ignores argument-hint and handoffs. Only VS Code's Local harness reads them, and it is deprecated and goes away in February 2027.", source: SRC.vscodeAgentFileRef }),
   // Devin CLI rules page (read 22 December 2026) also accepts trigger: agent; include it if this is built.
   f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob, manual or agent", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
   f("windsurf-trigger-incomplete", "warning", "glob trigger without globs, or model_decision without description", "The rule has nothing to match on.", SRC.windsurf),

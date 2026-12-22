@@ -299,11 +299,8 @@ async function compare(base: LoadContext, head: LoadContext, baseInfo: SideInfo,
   files.sort((x, y) => Math.abs(y.head - y.base) - Math.abs(x.head - x.base) || (x.path < y.path ? -1 : 1));
 
   const warnings: string[] = [];
-  // Reasons from the Sandbox name the file by its absolute path; a report never shows one.
-  const prefix = head.sandbox.primary.real + path.sep;
-  const relative = (s: string): string => s.split(prefix).join("");
   const side = (label: string, ctx: LoadContext, b: ProjectBudget): void => {
-    for (const s of ctx.skippedFiles.slice(0, 10)) warnings.push(`${label}: not read: ${relative(s)}`);
+    for (const s of ctx.skippedFiles.slice(0, 10)) warnings.push(`${label}: not read: ${s}`);
     if (ctx.skippedFiles.length > 10) warnings.push(`${label}: ${ctx.skippedFiles.length - 10} more files not read`);
     if (b.walkNote) warnings.push(`${label}: ${b.walkNote}`);
   };

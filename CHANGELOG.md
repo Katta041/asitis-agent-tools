@@ -4,6 +4,30 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-23
+
+Four new sets of checks, all for the same kind of problem: a steering file or a bit of config that looks fine and then does nothing. They came out of the 23 Dec research on what the linter missed in the top 1,000 repos. Where a rule rests on what a tool actually does rather than on its docs, I checked it with `claude -p` on Claude Code 2.1.355.
+
+### Added
+- **Claude Code config that loads and then does nothing.** Tool names Claude Code removed or that are in the wrong case (`MultiEdit`, `LS`, `TodoRead`, `bash`) in subagent `tools`, skill `allowed-tools`, hook matchers and permission rules (`claude-tool-name-unknown`). Hooks in the old flat shape, which make Claude Code drop the whole settings file (`claude-hook-shape`). Unknown hook events (`hook-event-unknown`, a reserved id until now). Hook scripts that are missing or not executable (`hook-script-missing`, `hook-script-not-executable`). Settings keys Claude Code never reads, such as `mcpServers` in settings.json (`claude-settings-key-ignored`). Permission rules that can't match, such as `mcp__server__:*` and `Write(path)` (`claude-permission-rule-dead`). Subagent `skills` that aren't in the repo (`agent-skill-missing`). Frontmatter checks run by default; settings checks need `--include config`, which now also reads `.claude/settings.json` in subfolders and a plugin's `hooks/hooks.json`.
+- **Steering files no tool loads.** `skill-not-in-folder` (a loose `.claude/skills/review.md`), `mdc-outside-rules` (`.cursor/index.mdc`), `steering-file-case` (a root `agents.md` or `claude.md`, which loads on macOS and Windows but not on Linux, so CI and cloud agents miss it), and `instructions-suffix-missing` and `prompt-suffix-missing` (Copilot files without their suffix). Six reserved rules are on too: `skill-filename-case`, `plugin-claude-md-ignored`, `cursor-legacy-deprecated`, `prompt-mode-deprecated`, `chatmode-renamed` and `empty-instructions`. Each message names the tool that skips the file and the exact rename or move. I tested the case behaviour on a case-sensitive disk.
+- `skill-file-missing`: a skill links to or runs a file that isn't in the skill's folder, such as `references/commands.md` or `python scripts/fill_form.py`. When I tried the run case, the agent got "No such file or directory" and the step failed. A bare path counts only when the skill ships that folder, so `python scripts/train.py` for your own project isn't reported. In SKILL.md it takes over the missing-link findings `broken-link` used to report for the skill's own files, once per path.
+- **REVIEW.md.** It's a steering file now: Code Review and `/code-review` (Claude Code 2.1.333 and later) read it when a review runs, never in a coding session. Five rules from the Code Review docs: `review-md-links` (over 64 links and Code Review skips the whole file), `review-md-include` (an `@` include it leaves as plain text), `review-md-size` (150,000 bytes with its includes), `review-md-skipped-dir` (a REVIEW.md under `tests/`, `examples/`, `vendor/` and the like, which it never reads) and `review-md-not-root` (a `.claude/REVIEW.md` with no root file only covers `.claude/`).
+- `kiro-steering-size`: always-included Kiro steering over 40,000 characters in one file or 100,000 in all, the point where Kiro itself warns.
+- `custom-agent-github-ignored` is on, as a note: `handoffs`, `agents`, `argument-hint` and `advancedOptions` in a custom agent are read only by VS Code's Local harness, which goes away in February 2027.
+- Copilot CLI 1.0.129 loads a project's `.copilot/skills/` and `.copilot/mcp-config.json`, so both are read now (the MCP file with `--include config`), and `skill-not-in-folder` covers `.copilot/skills` too.
+
+### Changed
+- Messages brought up to date with the 23 Dec vendor recheck: frontmatter over 64 KB stops Claude Code 2.1.340 and later loading a skill, command or subagent; Claude Code 2.1.354 and later warns about a long MEMORY.md itself; and a root CLAUDE.md that imports `@AGENTS.md` makes Copilot CLI load AGENTS.md twice (github/copilot-cli issue 5762).
+
+### Fixed
+- `asitis budget` and the `context_budget` tool printed the absolute path of a file over `--max-file-mb` in their "Not read:" line. It's project-relative now.
+- A test in `precision-0412.test.ts` built a sample key from random characters and failed once on Windows when they happened to spell `your`, `fake` or `xxxx`, which read as a placeholder. It uses a fixed key now.
+
+On the 71-repo corpus nothing that 0.4.13 reports changed, and the new rules add 4 warnings (one each from `skill-file-missing`, `skill-not-in-folder`, `mdc-outside-rules` and `review-md-not-root`) and 39 notes, 25 of them `custom-agent-github-ignored` in github/awesome-copilot. With `--include config` there are also 3 `claude-hook-shape` findings (all in claude-cookbooks), 2 settings-key notes and one more tool-name note. On the steering files I kept from the top-1,000 scan, the only other change is `broken-link`: 7,589 of its findings are `skill-file-missing` now, on the same files. The kept files leave out most link targets and scripts, so `skill-file-missing` and `hook-script-missing` are inflated there, the way `broken-link` always has been; on full clones the feature builds counted 84 `skill-file-missing` findings in 9 repos and no missing hook scripts.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0414---2026-12-23) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0414---2026-12-23).
+
 ## [0.4.13] - 2026-12-23
 
 Fewer false alarms again, from two sources: the 0.4.12 rescan of the top 1,000 repos on 22 Dec, and a hand-labelled sample of 150 of its errors and warnings on 23 Dec (8 were wrong; this fixes 7). One message was out of date with Claude Code and is fixed too.

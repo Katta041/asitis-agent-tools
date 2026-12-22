@@ -1,0 +1,30 @@
+## Catches
+A `hooks` block Claude Code cannot use: a matcher group with no `hooks` list (the old flat `{ "command": ..., "toolFilter": [...] }` shape), an event whose value is an object instead of a list, a `matcher` that is not a string, and a handler with no `type`. Checks `.claude/settings.json` at any depth and a plugin's `hooks/hooks.json`. Needs `--include config`.
+
+Tested with `claude -p` on Claude Code 2.1.355 (23 December 2026). A group with no `hooks` list made Claude Code drop the whole settings file: "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings". The other three are skipped one entry at a time with a warning that only `claude -p` and `claude doctor` show. On 2.1.202 a non-string matcher disabled every hook in the file (anthropics/claude-code issue 75071); 2.1.355 skips only that group.
+
+## Bad
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "command": ".claude/hooks/pre-write.sh", "toolFilter": ["Write"] }
+    ]
+  }
+}
+```
+None of the hooks run, and neither do the permission rules in the same file.
+
+## Good
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Write", "hooks": [{ "type": "command", "command": ".claude/hooks/pre-write.sh" }] }
+    ]
+  }
+}
+```
+
+## Fix
+Each event is a list of groups; each group has an optional string `matcher` and a `hooks` list of handlers, and each handler has a `type`. `claude -p "hi"` in the project prints what it skipped.
