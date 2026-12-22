@@ -2,6 +2,21 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- From the CLI run on 30 popular repos outside the corpus (92 errors and warnings: 55 real, 17 wrong, 12 noise, 8 unsure). After these fixes: 55 real, 2 wrong, 1 noise.
+  - `stale-path` (`src/refs.ts`): a path segment with foo, baz or qux as one word part (`noFooBar.ts`, `foo-service.ts`) is a placeholder; "bar" alone isn't, since `progress-bar.tsx` is real. "(e.g.,", "for example", "such as" or "would be" at the end of the wrapped line before a path counts like the same words on its own line. A name the file introduces as its running example ("implementing a new `commit3` command", "We'll implement `scale(x, factor)`") marks files named after it (`commit3.rs`, `test_scale.py`) as files to create.
+  - `duplicate-rule` (`src/lint.ts`): HTML tags inside code spans are kept when lines are compared, so `` `<Html>` - SSR shell wrapper `` and `` `<Body>` - ... `` differ. A list item that is only code spans, in a different list of the same section, isn't a duplicate (two models' lists of layers). A block copied under a repeated heading still is.
+  - `broken-link` (`src/lint.ts`): files under `fixture`, `fixtures`, `__fixtures__`, `test-fixtures` or `testdata` folders aren't checked for links; a `tests/AGENTS.md` still is. A missing target that exists from a folder between the file and the root, or matches exactly one file there once an extension is added, is a note naming that folder instead of a warning.
+  - `missing-frontmatter` for subagents: `README.md` in an agents folder is skipped, and the message says Claude Code treats a file without frontmatter as documentation (sub-agents docs, read 22 December 2026).
+- `sec-safety-off` (`src/scan-script.ts`), from the 0.4.10 corpus labels (7 wrong, 3 noise of 16):
+  - Not reported when the line names two or more other modes in code spans or between pipes, when "check/look/scan ... for" comes right before the flag, when it's given as an example of a misconfiguration or dangerous setting (also in a table row's label column), or when the line before ends in a negation that runs into it ("Do not use plan mode or" / "`--dangerously-skip-permissions`.").
+  - In scripts, a mode compared with `===`, `==`, `!==` or `case` isn't reported.
+  - In reference pages of a skill (not only docs pages), a hit in a code span or table row on a line that doesn't start with run, use, set and similar is a note. Code blocks there still warn.
+- Skill folder scan (`src/checks/skills.ts`): hits in a test file (`.test.*`, `.spec.*`, `_test.*`, `test_*.py`, or under a test folder of the skill) are notes unless SKILL.md names the file. `sec-safety-off` keeps its severity there, since it's reported once per skill and a note would only pass the finding to the next file.
+- Corpus: errors and warnings 674 to 666, precision 91.0% to 92.3%, no true positive lost. One new finding (a `claude -p --permission-mode bypassPermissions` recipe in lobehub that a dropped list item used to hide) is a true positive. Evalset still 100%.
+
 ## [0.4.10] - 2026-12-14
 
 ### Fixed

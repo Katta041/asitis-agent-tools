@@ -37,6 +37,14 @@ export function inTestTree(rel: string): boolean {
   return folders(rel).some((p) => TEST_DIR.test(p));
 }
 
+/** Folders that hold test input only. */
+const FIXTURE_DIR = /^(?:fixtures?|__fixtures__|test[_-]fixtures|testdata|test[_-]data)$/i;
+
+/** True for a file under a fixtures or testdata folder (not a plain tests folder). */
+export function inFixtureTree(rel: string): boolean {
+  return folders(rel).some((p) => FIXTURE_DIR.test(p));
+}
+
 /** True when the file's own folder is a template folder ("template/SKILL.md"). */
 export function inTemplateFolder(rel: string): boolean {
   const parts = folders(rel);

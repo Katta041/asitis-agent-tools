@@ -17,7 +17,7 @@ import { lineOfByte } from "./text.js";
 import { approxTokens } from "./tokens.js";
 import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
-import { inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
+import { inFixtureTree, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs } from "./refs.js";
 import type { FindingFix, Suppression } from "./findings.js";
@@ -355,7 +355,10 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
       }
     }
   } else if (kind === "claude-agent") {
-    if (!fm.present && !fm.problems.length) c.add("error", "missing-frontmatter", "Subagent files need frontmatter with name and description");
+    // Claude Code treats a file in an agents folder that has no name as documentation kept beside the
+    // agents (sub-agents docs, read 22 December 2026), so a README.md there is fine as it is.
+    const readme = /^readme\.md$/i.test(path.posix.basename(doc.file.rel));
+    if (!fm.present && !fm.problems.length && !readme) c.add("error", "missing-frontmatter", "No frontmatter, so Claude Code treats this file as documentation, not a subagent; if it should be a subagent, start it with frontmatter that has name and description");
     if (data) {
       if (!str(data["name"])) c.add("error", "missing-name", "name is required for a Claude Code subagent");
       if (!str(data["description"])) c.add("error", "missing-description", "description is required: Claude uses it to decide when to delegate");
@@ -652,11 +655,18 @@ function lowerOutsideCode(s: string): string {
   return s.split("`").map((part, i) => (i % 2 ? part : part.toLowerCase())).join("`");
 }
 
+/**
+ * Drops HTML tags outside code spans only. A tag inside backticks is the subject of the line
+ * ("- `<Html>` - SSR shell wrapper" next to "- `<Body>` - ..."), so it stays in the text.
+ */
+function stripTagsOutsideCode(s: string): string {
+  if (!s.includes("`")) return s.replace(HTML_TAG, " ");
+  return s.split("`").map((part, i) => (i % 2 ? part : part.replace(HTML_TAG, " "))).join("`");
+}
+
 function normRule(s: string): string {
   return trimEndChars(
-    lowerOutsideCode(s)
-      .replace(LIST_MARKER, "")
-      .replace(HTML_TAG, " ")
+    stripTagsOutsideCode(lowerOutsideCode(s).replace(LIST_MARKER, ""))
       .replace(/[*_`]/g, "")
       .replace(/\s+/g, " ")
       .trim()
@@ -1020,6 +1030,16 @@ function placeholderOnly(text: string): boolean {
   return (rest.match(/[\p{L}\p{N}]{2,}/gu) ?? []).length < 4;
 }
 
+/**
+ * A list item that is only code spans ("- `norm_out.linear`", "- `proj_out`"): a value in a list of
+ * names, not a rule. Two lists of layers or keys for two models share entries on purpose, so two
+ * such lists in one section are not duplicates. A block copied under a repeated heading still is.
+ */
+function codeOnly(text: string): boolean {
+  if (!text.includes("`")) return false;
+  return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
+}
+
 function checkRules(doc: Doc, c: Collector): void {
   // Heuristics: duplicate rules, and "do X" against "do not X".
   // Noise control: bold labels ("**Instructions:**") and short labels ("Code comments:")
@@ -1126,7 +1146,7 @@ function checkRules(doc: Doc, c: Collector): void {
     // Steps (numbered or checkbox items) repeat across procedures and loops on purpose ("Wait for
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
-    if (structural || isPlaceholder(u.preview) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
+    if (structural || isPlaceholder(u.preview) || (rel === "same" && u.block !== first.block && codeOnly(u.preview)) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
     if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";
     // A short line that is not an instruction ("Works offline.", "Both are optional") repeated far
@@ -1279,14 +1299,21 @@ async function renderedFromTemplate(sandbox: Sandbox, t: string, dir: string): P
 /** ../blob/<ref>/<path> or ../tree/<ref>/<path>: relative to a GitHub issue or pull request page. */
 const GITHUB_WEB_PATH = /^(?:\.\.\/)+(?:blob|tree)\/[^/]+\/(.+)$/;
 
+/** What a missing link target turned out to be; an object when it exists from a folder above this file. */
+type MissingVerdict = "skip" | "from-root" | "broken" | { folder: string; as: string };
+
 async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<void> {
+  // A file under a fixtures or testdata folder is test input: its links point at files the test never
+  // copies (a fixture skill listing references/*.md it does not ship), and nobody fixes them. A
+  // tests/AGENTS.md is still checked: that one is instructions.
+  if (inFixtureTree(doc.file.rel)) return;
   const dir = path.dirname(doc.file.real);
   const links = extractLinks(doc.lines, doc.fence);
   const cache = new Map<string, { state: string; real?: string }>();
   // What a missing target turned out to be. A 10 MB file can repeat one dead link 400,000 times,
   // and each check below costs a few filesystem calls (slow on Windows).
-  const missingCache = new Map<string, "skip" | "from-root" | "broken">();
-  const missingVerdict = async (t: string): Promise<"skip" | "from-root" | "broken"> => {
+  const missingCache = new Map<string, MissingVerdict>();
+  const missingVerdict = async (t: string): Promise<MissingVerdict> => {
     const fromRoot = path.posix.normalize(path.posix.join(path.posix.dirname(doc.file.rel), t.replace(/\\/g, "/")));
     // A link into a git submodule that is not checked out: a plain clone leaves the folder empty.
     const subs = await submodulesOf(sandbox);
@@ -1301,6 +1328,22 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     // an agent working from the root finds it, editors and Markdown viewers do not.
     if (!/^\.\.?\//.test(t) && path.posix.dirname(doc.file.rel) !== ".") {
       if ((await sandbox.probe(t, sandbox.primary.real)).state === "ok") return "from-root";
+      // Written from a folder between this file and the root: a .claude/CLAUDE.md whose links start
+      // at the project folder above .claude/, or a skill inside an app that links from the app's
+      // folder, sometimes without the extension (a site route such as blog/posts/x for x.markdoc).
+      let up = path.posix.dirname(path.posix.dirname(doc.file.rel));
+      for (let n = 0; up !== "." && n < 6; n++, up = path.posix.dirname(up)) {
+        if ((await sandbox.probe(t, path.join(sandbox.primary.real, up))).state === "ok") return { folder: up, as: t };
+        const name = path.posix.basename(t);
+        if (/\.[A-Za-z0-9]{1,10}$/.test(name)) continue;
+        try {
+          const list = await sandbox.listDir(path.posix.join(up, path.posix.dirname(t)));
+          const hits = list.entries.filter((e) => e.type === "file" && e.name.replace(/\.[A-Za-z0-9]{1,10}$/, "") === name);
+          if (hits.length === 1) return { folder: up, as: path.posix.join(path.posix.dirname(t), hits[0]!.name) };
+        } catch {
+          // no such folder from here
+        }
+      }
     }
     return "broken";
   };
@@ -1354,6 +1397,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       }
       if (verdict === "from-root") {
         c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from the repository root; agents working from the root find it, but editors and Markdown viewers do not, so write it relative to this file`, l.line);
+      } else if (typeof verdict === "object") {
+        const as = verdict.as === t ? "" : ` as ${q(verdict.as, 200)}`;
+        c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from ${q(verdict.folder + "/", 200)}${as}; an agent working in that folder finds it, but editors and Markdown viewers do not, so write the path relative to this file`, l.line);
       } else if (verdict === "broken") {
         c.add("warning", "broken-link", `Relative link target not found: ${q(l.target, 200)}. Fix the path or remove the link`, l.line);
       }

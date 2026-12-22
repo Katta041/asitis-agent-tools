@@ -2,6 +2,19 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [Unreleased]
+
+### Fixed
+- Fewer false alarms on a first run. I ran the CLI on 30 popular repos outside the corpus (vite, pytorch, sentry, sglang, medusa and others) and 29 of the 84 errors and warnings I could judge were wrong or not worth fixing. These fixes remove 26 of them and keep all 55 real ones:
+  - `stale-path`: a placeholder name such as `noFooBar.ts`, a path whose "(e.g.," or "would be" is at the end of the line before, and files named after a tutorial's running example ("We'll implement `scale(...)`", then `test_scale.py`) are no longer reported.
+  - `duplicate-rule`: `<Html>` and `<Body>` in code spans no longer read as the same line, and two lists of module names in one section can share entries.
+  - `broken-link`: links in fixture folders aren't checked. A link written from a folder above the file (a `.claude/CLAUDE.md` linking from the project folder, a skill linking from its app folder, even without the extension) is a note that says which folder it works from.
+  - `missing-frontmatter`: a `README.md` in `.claude/agents/` isn't reported. Claude Code treats a file there without a name as documentation, and the message for other files now says that.
+  - `sec-safety-off`: a line that lists mode names (`default`, `acceptEdits`, `bypassPermissions`), tells you to look for a flag, calls it a misconfiguration, or continues a "Do not use ... or" from the line before is no longer reported. Code comparing a mode (`mode === "bypassPermissions"`) isn't either. In a skill's reference pages, a flag in a code span on a line that doesn't tell anyone to use it is a note; code blocks still warn.
+  - Skill scripts that are tests (`x.test.sh`, `test_x.py`) and aren't named in SKILL.md report their security hits as notes.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#unreleased).
+
 ## [0.4.10] - 2026-12-14
 
 Fewer false alarms from `dead-command` and `sec-remote-exec`.
