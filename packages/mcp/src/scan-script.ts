@@ -7,7 +7,8 @@
 //
 // Sources, all read 14 October 2026:
 // - Snyk ToxicSkills (https://snyk.io/blog/toxicskills-malicious-ai-agent-skills-clawhub/) and
-//   OpenSourceMalware, "Malicious ClawHub Skills" (https://opensourcemalware.com/blog/clawdbot-skills-ganked-your-crypto):
+//   OpenSourceMalware, "Malicious ClawHub Skills" (https://opensourcemalware.com/blog/malicious-clawhub-skills-target-openclaw-users,
+//   moved from /blog/clawdbot-skills-ganked-your-crypto; link rechecked 22 December 2026):
 //   "Prerequisites" sections with curl piped to bash, base64-decoded one-liners, password-protected
 //   ZIPs, scripts that download, chmod +x and run (threat catalogue T10, T13, T24).
 // - Snyk, "Weaponizing AI coding agents in the Nx package"
@@ -15,7 +16,8 @@
 //   claude --dangerously-skip-permissions, gemini --yolo and q chat --trust-all-tools (T21).
 // - Claude Code CLI reference (https://code.claude.com/docs/en/cli-reference): --dangerously-skip-permissions
 //   is "Equivalent to --permission-mode bypassPermissions"; --allow-dangerously-skip-permissions adds it to the mode cycle.
-// - Codex CLI reference (https://developers.openai.com/codex/cli/reference): --dangerously-bypass-approvals-and-sandbox,
+// - Codex CLI reference (https://learn.chatgpt.com/docs/developer-commands?surface=cli, moved from
+//   developers.openai.com/codex/cli/reference; rechecked 22 December 2026): --dangerously-bypass-approvals-and-sandbox,
 //   alias --yolo, "Run every command without approvals or sandboxing"; sandbox mode danger-full-access.
 // - Gemini CLI reference (docs/cli/cli-reference.md in google-gemini/gemini-cli): --yolo "Auto-approve all
 //   actions", and --approval-mode yolo.
@@ -125,6 +127,30 @@ const QUARANTINE = /\bxattr\s{1,8}(?:-[a-z]{1,3}\s{1,8}){0,3}(?:-d\s{1,8}com\.ap
 
 const SAFETY_OFF = /--(?:allow-)?dangerously-skip-permissions\b|\bbypassPermissions\b|--dangerously-bypass-approvals-and-sandbox\b|--approval-mode[= ]["']?yolo\b|--trust-all-tools\b|\bdanger-full-access\b|chat\.tools\.(?:global\.)?autoApprove["']?\s{0,4}:\s{0,4}true\b|--yolo\b/;
 const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|crush|amp)\b/i;
+/**
+ * Other permission or sandbox mode names, written as values (in a code span or between pipes):
+ * "the modes `default`, `acceptEdits`, ... `bypassPermissions`", "--sandbox read-only|workspace-write|danger-full-access".
+ * A line naming two of them lists the values; it does not switch one on (0.4.10 corpus labels).
+ */
+const OTHER_MODE = /(?<=[`|])(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|,\s]|$)|(?<=[`|,\s]|^)(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|])/g;
+/** Code that compares a mode value (mode === "bypassPermissions", case "bypassPermissions":) reads it; it does not switch it on. */
+const COMPARED = /(?:[!=]==?|\bcase)\s{0,4}["'`]$/;
+/** Guidance for finding the flag, not using it: "Check any args-style fields for `--yolo`". */
+/**
+ * The flag given as an example of a dangerous setting: "sandbox misconfigurations (`danger-full-access`, ...)",
+ * or a table row "| Dangerous Sandbox Configs | `danger-full-access`, `--yolo` |" in a detection guide.
+ */
+const DANGER_EXAMPLE = /\b(?:misconfigur\w*|(?:dangerous|unsafe|insecure)\s+(?:\w+\s+)?(?:flags?|settings?|options?|configs?|configurations?|modes?))\s*(?:like|such\s+as|e\.g\.,?|\(|\|)\s*[`"']?$/i;
+const LOOK_FOR = /\b(?:check|look|scan|search|grep|audit|detect)\w*\b[^.;:!?\n]{0,80}\bfor\s*[`"']?$/i;
+
+/** True when a markdown line lists two or more other mode names as values. */
+function listsModes(s: string): boolean {
+  if (s.length > 4000) return false;
+  const seen = new Set<string>();
+  OTHER_MODE.lastIndex = 0;
+  for (const m of s.matchAll(OTHER_MODE)) if (seen.add(m[0]).size >= 2) return true;
+  return false;
+}
 
 /** Secret sources that are dangerous to read at all: keys, credential stores, wallets. */
 const STRONG_SOURCE: ReadonlyArray<[RegExp, string]> = [
@@ -461,6 +487,8 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     if (fence[i]) return true;
     if (lines.end(i) - lines.start(i) > 4000) return false;
     const t = lines.line(i);
+    // Only the code spans of a table row are scanned, so a hit there is always in one.
+    if (isTableRow(t)) return true;
     let ticks = 0;
     for (let k = 0; k < col - 1 && k < t.length; k++) if (t.charCodeAt(k) === 96) ticks++;
     return ticks % 2 === 1 && !DOCS_IMPERATIVE.test(t);
@@ -471,7 +499,10 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     seen.add(key);
     if (example && example[h.line - 1] && h.severity !== "info") {
       h = { ...h, severity: "info", message: `${h.message} (reported as a note: this is an example in a reference page under a heading about patterns or examples)` };
-    } else if (opts.docsPage && h.ruleId === "sec-safety-off" && h.severity !== "info" && docsMention(h.line - 1, h.column)) {
+    } else if (h.ruleId === "sec-safety-off" && h.severity !== "info" && (opts.docsPage ? docsMention(h.line - 1, h.column) : source === "skill-doc" && !fence[h.line - 1] && docsMention(h.line - 1, h.column))) {
+      // A reference page in a skill folder that names the flag in a code span on a line that does
+      // not tell anyone to use it ("`config.toml` sets `sandbox_mode = ...`") describes it: a note.
+      // Code blocks in reference pages still warn, since an agent may run them as written.
       h = { ...h, severity: "info", message: `${h.message} (reported as a note: this is code in a documentation page, which shows what a command does rather than telling the agent to run it)` };
     }
     const n = perRule.get(h.ruleId) ?? 0;
@@ -489,6 +520,23 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     const L = lineLen(i);
     if (col0 < 0 || col0 >= L) return { line: i + 1, column: 1, endColumn: L + 1 };
     return { line: i + 1, column: col0 + 1, endColumn: Math.min(L, col0 + Math.max(1, len)) + 1 };
+  };
+  /**
+   * markdown only: the flag is named, not used. The line lists it among other mode names, tells the
+   * reader to look for it, or continues a sentence whose negation ends the line before ("Do not use
+   * plan mode or" / "`--dangerously-skip-permissions`.").
+   */
+  const mentionOnly = (L: Line, s: string, idx: number): boolean => {
+    // A table row is scanned as its code spans only; the label column is in the full row.
+    const lead = L.table ? L.text.slice(0, Math.max(0, L.text.indexOf("`"))) + "`" : s.slice(Math.max(0, idx - 200), idx);
+    if (listsModes(L.text) || LOOK_FOR.test(lead) || DANGER_EXAMPLE.test(lead)) return true;
+    if (L.code || idx > 40 || L.first <= skip + 1) return false;
+    const k = L.first - 1;
+    if (fence[k] || lineLen(k) > 4000) return false;
+    const prev = lines.line(k);
+    if (!prev.trim()) return false;
+    const joined = `${prev} ${s.slice(0, idx)}`;
+    return classifyNegation(joined, joined.length);
   };
   // Download-and-run in SKILL.md and scripts is what the agent runs: error. In other markdown it is
   // nearly always a vendor install snippet a person reads (a README, a setup reference): a note.
@@ -553,7 +601,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     // sec-safety-off
     if (!capped("sec-safety-off")) {
       const m = SAFETY_OFF.exec(scanText);
-      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index)) {
+      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index) && !(isMd && mentionOnly(L, scanText, m.index)) && !COMPARED.test(scanText.slice(Math.max(0, m.index - 12), m.index))) {
         const Q = new Quote();
         if (!full("sec-safety-off", li)) add({ ruleId: "sec-safety-off", key: m[0].toLowerCase(), severity: source === "readme" ? "info" : "warning", ...at(li, L.table ? -1 : m.index, m[0].length), message: `Turns off the agent's permission checks (${m[0]}): ${Q.take(scanText.slice(wordStart(scanText, m.index - 20)))}; with checks off, any instruction the agent reads can run commands without asking you; remove it, or run it only inside a throwaway container` });
       }

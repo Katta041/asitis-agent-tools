@@ -3,6 +3,7 @@
 //   asitis lint [paths...] [options]    lint steering files, exit 0, 1, 2 or 3
 //   asitis budget [file] [options]      what each agent loads every session
 //   asitis loads [dir] [options]        what each agent loads when it starts in a folder, in order
+//   asitis sends [dir] [options]        every place an agent setup can send data, by host
 //
 // Exit codes: 0 clean, 1 findings at or above --fail-on, 2 something the user can fix (one line on
 // stderr, nothing on stdout), 3 a bug in asitis (one line, stack only with ASITIS_DEBUG=1). The
@@ -23,11 +24,13 @@ import { formatText } from "../format/text.js";
 import { logicalCwd, Sandbox, UserError } from "../paths.js";
 import { lintProject } from "../project.js";
 import { VERSION } from "../version.js";
-import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs } from "./args.js";
+import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, type SendsArgs } from "./args.js";
 import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
+import { homeFromEnv, scanFolder, scanHome } from "../sends/scan.js";
+import { renderMarkdown, renderText, toJson } from "../sends/report.js";
 
 /** Exit codes. 2 is anything the user can fix; 3 is a bug in asitis. */
 export const EXIT = { ok: 0, findings: 1, usage: 2, internal: 3, partial: 4 } as const;
@@ -50,6 +53,7 @@ Usage:
   asitis lint [paths...] [options]   lint the given files, or every steering file under the root
   asitis budget [file] [options]     tokens each agent loads at the start of every session
   asitis loads [dir] [options]       what each agent loads when a session starts in dir, in order
+  asitis sends [dir] [options]       every outside host the agent setup in dir can send data to
   asitis --version | --help
 
 Options for lint:
@@ -73,6 +77,7 @@ Options for lint:
 
 Options for budget: --root, --format text|json, --max-file-mb, --allow-broad-root.
 Options for loads: --root, --tool <list>, --format text|json, --max-file-mb, --allow-broad-root.
+Options for sends: --home, --json, --md, --all, --fail-on high|medium|info|never, --allow-partial.
 
 Exit codes: 0 no findings at or above --fail-on, 1 findings, 2 usage or input error, 3 internal error,
 4 partial run (the walk stopped at a limit; what was found is reported).
@@ -128,11 +133,35 @@ files, nested skills), what gets cut, what is never read and why, and token tota
 
   --root <dir>             the one folder asitis may read (default: the current folder); pass the
                            repository root so files above dir count
-  --tool <list>            claude-code, codex, gemini-cli, cursor, copilot, kiro (comma-separated;
-                           default: the first five, and kiro when .kiro/steering exists)
+  --tool <list>            claude-code, codex, gemini-cli, cursor, grok-tui, copilot, kiro
+                           (comma-separated; cursor is the Grok Build Agents Window, grok-tui its
+                           Terminal UI; default: claude-code, codex, gemini-cli, cursor and copilot,
+                           plus grok-tui with Cursor or .grok files and kiro with .kiro/steering)
   --format <f>             text (default) or json
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
+`;
+
+export const HELP_SENDS = `asitis sends [dir] [options]
+
+Lists every place the agent setup in dir (default: the current folder) can send data: skills,
+commands, hooks and hook scripts, MCP servers, model gateways and OpenTelemetry exporters. Prints the
+outside hosts grouped by what happens (data posted out, a script downloaded and run, a hook that fires
+on every event), with file and line. It reads files only: it never runs what it finds and makes no
+network calls. Values of credentials and env variables are never printed.
+
+  --home                   scan your own agent config instead: ~/.claude, ~/.claude.json, ~/.codex,
+                           ~/.gemini, ~/.cursor, installed skills and plugins, plus the vendor
+                           telemetry switches and whether your settings and shell turn them off
+  --json                   machine-readable output (same as --format json)
+  --md                     a markdown table to paste into an issue or PR (same as --format md)
+  --all                    also list plain downloads, run-time sends at info, and every finding
+  --fail-on <level>        high, medium, info or never (default): lowest level that exits 1
+  --allow-broad-root       allow your home folder or the filesystem root as dir
+  --allow-partial          exit 0 or 1 as usual when the walk stops at a limit (default: exit 4)
+
+Exit codes: 0 nothing at or above --fail-on, 1 findings, 2 usage or input error, 3 internal error,
+4 the folder was too big to read in full within the limits.
 `;
 
 export interface CliIO {
@@ -428,6 +457,47 @@ async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   return EXIT.ok;
 }
 
+const SENDS_RANK = { high: 0, medium: 1, info: 2 } as const;
+
+async function sends(a: SendsArgs, io: CliIO): Promise<number> {
+  const deadline = new Deadline(RUN_BUDGET_MS);
+  let result;
+  if (a.home) {
+    // HOME (USERPROFILE on Windows) from the environment: the scan never asks the OS who you are.
+    const env = process.env;
+    const home = homeFromEnv(env);
+    if (!home) throw usage("--home needs HOME (or USERPROFILE on Windows) set to your home folder");
+    let sandbox: Sandbox;
+    try {
+      sandbox = await Sandbox.create([home], { allowBroadRoot: true });
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      throw usage("--home: your home folder (from HOME) was not found or is not a folder");
+    }
+    result = await scanHome(sandbox, env, deadline);
+  } else {
+    const given = a.dir ?? ".";
+    let sandbox: Sandbox;
+    try {
+      ({ sandbox } = await openSandbox(given, io, { allowBroadRoot: a.allowBroadRoot, maxFileBytes: undefined }));
+    } catch (e) {
+      if (e instanceof Failure) throw new Failure(e.code, e.line.replace(/^--root /, "").replace("pass your project with --root, or add --allow-broad-root", "use asitis sends --home for your own agent config, or pass a project folder"));
+      throw e;
+    }
+    result = await scanFolder(sandbox, given.replace(/\\/g, "/"), deadline);
+  }
+  if (a.format === "json") io.out(`${JSON.stringify(toJson(result), null, 2)}\n`);
+  else if (a.format === "md") io.out(`${renderMarkdown(result)}\n`);
+  else io.out(`${renderText(result, { all: a.all })}\n`);
+  if (result.truncated) {
+    io.err(`asitis: stopped at the file or time limit, so some files were not read; scan a subfolder to cover the rest${a.allowPartial ? "" : " (exit code 4 marks a partial run; --allow-partial exits 0 or 1 as usual)"}\n`);
+    if (!a.allowPartial) return EXIT.partial;
+  }
+  if (a.failOn === "never") return EXIT.ok;
+  const limit = SENDS_RANK[a.failOn];
+  return result.findings.some((f) => SENDS_RANK[f.level] <= limit) ? EXIT.findings : EXIT.ok;
+}
+
 /** Runs one command and returns the exit code. Never throws. */
 export async function run(argv: string[], given?: CliIO): Promise<number> {
   let io: CliIO;
@@ -447,7 +517,7 @@ export async function run(argv: string[], given?: CliIO): Promise<number> {
     const parsed = parse(argv);
     switch (parsed.command) {
       case "help":
-        io.out(parsed.topic === "lint" ? HELP_LINT : parsed.topic === "budget" ? HELP_BUDGET : parsed.topic === "loads" ? HELP_LOADS : HELP);
+        io.out(parsed.topic === "lint" ? HELP_LINT : parsed.topic === "budget" ? HELP_BUDGET : parsed.topic === "loads" ? HELP_LOADS : parsed.topic === "sends" ? HELP_SENDS : HELP);
         return EXIT.ok;
       case "version":
         io.out(`${VERSION}\n`);
@@ -458,6 +528,8 @@ export async function run(argv: string[], given?: CliIO): Promise<number> {
         return await lint(parsed, io);
       case "loads":
         return await loads(parsed, io);
+      case "sends":
+        return await sends(parsed, io);
     }
   } catch (e) {
     if (e instanceof Failure) {

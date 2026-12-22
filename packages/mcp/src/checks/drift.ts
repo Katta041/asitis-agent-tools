@@ -11,8 +11,17 @@
 //   AGENTS.local.md, AGENTS.override.md, or anything under a .agents/ directory". The Project
 //   instructions value claude-md-and-agents-md makes Claude read both. Rechecked 15 October 2026:
 //   memory, "Choose which instruction files load", says to type /config and set Project
-//   instructions to claude-md-and-agents-md, so the messages below can point there.
+//   instructions to claude-md-and-agents-md, so the messages below can point there. Rechecked
+//   22 December 2026: still true; the setting now has four values (claude-md-or-agents-md, the
+//   default, claude-md-and-agents-md, claude-md, managed-only). Devin Desktop (Windsurf) does read
+//   AGENTS.local.md as an always-on rule (https://docs.devin.ai/desktop/devin-local/customizations).
 // - claude-code issue 96117: a CLAUDE.local.md alone switches the AGENTS.md fallback off.
+// - Canary, 22 December 2026, Claude Code 2.1.355, 6 of 6 runs each: with a CLAUDE.md at the repo
+//   root, a nested pkg/AGENTS.md with no pkg/CLAUDE.md never loads, not at start and not after
+//   Claude reads pkg/index.ts with the Read tool, and the same when the root CLAUDE.md is just
+//   @AGENTS.md. A pkg/CLAUDE.md containing @AGENTS.md, or a pkg/CLAUDE.md symlinked to
+//   pkg/AGENTS.md, loads it once Claude reads a file in pkg (3 of 3 runs each). The nested messages
+//   below recommend only those two; the /config setting was not tested for this case.
 // - Codex AGENTS.md guide (https://learn.chatgpt.com/docs/agent-configuration/agents-md) and
 //   codex-rs/core/src/agents_md.rs: from the project root down to the working folder, one file per
 //   folder (AGENTS.override.md, else AGENTS.md), joined root first, empty files skipped, and one
@@ -29,6 +38,7 @@ import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
 import { bringsIn, CodexChain, codexFile, countingFiles, dirOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { DOC } from "../load/sources.js";
 
 export interface DriftOptions {
   /**
@@ -176,6 +186,9 @@ interface ShadowResult {
   nearCopies: Set<string>;
 }
 
+/** What the 22 Dec 2026 canary showed for a nested AGENTS.md under a CLAUDE.md (see the top of this file). */
+const nestedWhy = (where: string): string => `An @AGENTS.md import in a CLAUDE.md loads only the file it names, and reading a file in ${where} does not load it either (tested 22 Dec 2026, Claude Code 2.1.355).`;
+
 async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[]): Promise<ShadowResult> {
   const result: ShadowResult = { shadowed: new Set(), nearCopies: new Set() };
   // Nested AGENTS.md files with no CLAUDE.md of their own, by the CLAUDE.md above that shadows them.
@@ -215,6 +228,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     // Claude Code memory docs: a CLAUDE.md that tells Claude in words to read AGENTS.md only works if Claude decides to open it.
     const prose = nearestDir === dir && !!nearestDoc && /\b(?:read|follow|see|refer to|consult|check)\b[^.\n]{0,40}AGENTS\.md/i.test(nearestDoc.text) ? " (mentioning AGENTS.md in a sentence does not load it)" : "";
     const fix = nearestDir === dir ? `Add the line ${importLine} to ${dp(nearest)}${prose}` : `Add a CLAUDE.md next to it with the line @AGENTS.md`;
+    const nestedMsg = `Claude Code never loads this AGENTS.md: ${dp(nearest)} sits above it, and a CLAUDE.md in this folder or above switches off the AGENTS.md fallback. ${nestedWhy("this folder")} Add ${dp(join(dir, "CLAUDE.md"))} with the line @AGENTS.md, or make it a symlink to AGENTS.md; Claude Code then loads this file when it reads a file in ${dp(dir)}. See ${DOC.claudeAgentsMd}`;
     const issue: Issue = onlyLocal
       ? {
           severity: "warning",
@@ -225,7 +239,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       : {
           severity: "warning",
           rule: "agents-md-shadowed",
-          message: `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config`,
+          message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config` : nestedMsg,
           line: 1,
         };
     if (nearestDir === dir) {
@@ -243,7 +257,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     emitGroup(ctx, items, (others) =>
       local
         ? `${dp(nearest)} switches off Claude Code's AGENTS.md fallback, so Claude Code skips this AGENTS.md and ${others} in subfolders for whoever has that file. Add a CLAUDE.md with the line @AGENTS.md next to each, or set Project instructions to claude-md-and-agents-md in /config`
-        : `Claude Code skips this AGENTS.md and ${others} in subfolders, because ${dp(nearest)} exists and a CLAUDE.md above them switches off its AGENTS.md fallback. Add a CLAUDE.md with the line @AGENTS.md next to each, or set Project instructions to claude-md-and-agents-md in /config`,
+        : `Claude Code never loads this AGENTS.md and ${others} in subfolders: ${dp(nearest)} sits above them, and a CLAUDE.md in a folder or above switches off the AGENTS.md fallback. ${nestedWhy("those folders")} Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md; Claude Code then loads it when it reads a file in that folder. See ${DOC.claudeAgentsMd}`,
     );
   }
   return result;
@@ -285,7 +299,9 @@ async function checkVariants(ctx: CheckContext, files: Files, dirs: Iterable<str
         : "Only Codex reads AGENTS.override.md; Claude Code never reads it. Rename it to AGENTS.md if every agent should see these instructions";
     } else if (v.name === "AGENTS.local.md") {
       if (mentioned("AGENTS.local.md")) continue;
-      message = "Neither Claude Code nor Codex reads AGENTS.local.md, so these instructions reach no agent unless a loaded file imports them";
+      // Devin customizations and CLI rules pages (read 22 December 2026): AGENTS.local.md is "loaded
+      // alongside AGENTS.md with the same always-on behavior", meant for personal rules kept out of git.
+      message = "Claude Code and Codex never read AGENTS.local.md; only Devin (Desktop and CLI, formerly Windsurf) loads it, as an always-on rule. Keep it out of git if it is personal, or merge it into AGENTS.md if every agent should follow it";
     } else {
       if (mentioned(v.name) || mentioned(v.rel)) continue;
       message = `Claude Code never reads files under .agents/ as instructions, and Codex reads only AGENTS.md or AGENTS.override.md in each folder, so this file loads only if a loaded file links to it`;

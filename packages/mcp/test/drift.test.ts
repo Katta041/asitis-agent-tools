@@ -90,7 +90,31 @@ describe("agents-md-shadowed", () => {
     const root = temp({ "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": "- Run `pnpm test` before every commit.\n", "svc/AGENTS.md": "- Run `make svc-test` for this service.\n" });
     const fs = (await lint(root)).filter((f) => DRIFT_IDS.has(f.ruleId));
     expect(short(fs)).toEqual(["svc/AGENTS.md:1 agents-md-shadowed"]);
-    expect(fs[0]!.message).toContain("Add a CLAUDE.md next to it with the line @AGENTS.md");
+    expect(fs[0]!.message).toContain("Add svc/CLAUDE.md with the line @AGENTS.md, or make it a symlink to AGENTS.md");
+  });
+
+  test("the nested message says the root import and reading a file there do not load it, with the tested version and docs", async () => {
+    // Canary 22 Dec 2026 (Claude Code 2.1.355): svc/AGENTS.md never loaded under a root CLAUDE.md,
+    // with or without @AGENTS.md in it; svc/CLAUDE.md with @AGENTS.md, or as a symlink, did.
+    const root = temp({ "CLAUDE.md": "- Use pnpm.\n", "svc/AGENTS.md": "- Run `make svc-test` for this service.\n", "svc/main.ts": "export {};\n" });
+    const fs = (await lint(root)).filter((f) => DRIFT_IDS.has(f.ruleId));
+    expect(short(fs)).toEqual(["svc/AGENTS.md:1 agents-md-shadowed"]);
+    const m = fs[0]!.message;
+    expect(m).toMatch(/^Claude Code never loads this AGENTS\.md: CLAUDE\.md sits above it/);
+    expect(m).toContain("An @AGENTS.md import in a CLAUDE.md loads only the file it names, and reading a file in this folder does not load it either");
+    expect(m).toContain("tested 22 Dec 2026, Claude Code 2.1.355");
+    expect(m).toContain("https://code.claude.com/docs/en/memory#when-claude-code-reads-agents-md");
+    // Only fixes that loaded 3 of 3 in the canary: no /config suggestion for the nested case.
+    expect(m).not.toContain("/config");
+  });
+
+  test("the suggested fixes clear the nested finding: svc/CLAUDE.md with @AGENTS.md, or a symlink", async () => {
+    const base = { "CLAUDE.md": "- Use pnpm.\n", "svc/AGENTS.md": "- Run `make svc-test` for this service.\n" };
+    const imported = temp({ ...base, "svc/CLAUDE.md": "@AGENTS.md\n" });
+    expect((await lint(imported)).filter((f) => DRIFT_IDS.has(f.ruleId))).toEqual([]);
+    const linked = temp(base);
+    if (!link("AGENTS.md", path.join(linked, "svc/CLAUDE.md"))) return;
+    expect((await lint(linked)).filter((f) => DRIFT_IDS.has(f.ruleId))).toEqual([]);
   });
 
   test("an AGENTS.md shipped inside a skill folder is skill material, not a finding", async () => {
@@ -115,6 +139,8 @@ describe("agents-md-shadowed", () => {
     const fs = (await lint(temp(files))).filter((f) => DRIFT_IDS.has(f.ruleId));
     expect(short(fs)).toEqual(["packages/a/AGENTS.md:1 agents-md-shadowed"]);
     expect(fs[0]!.message).toContain("and 4 more (packages/b/AGENTS.md, packages/c/AGENTS.md and 2 others)");
+    expect(fs[0]!.message).toContain("Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md");
+    expect(fs[0]!.message).toContain("tested 22 Dec 2026, Claude Code 2.1.355");
   });
 
   test("templates, examples, fixtures and assets are material, not instructions for this repo", async () => {

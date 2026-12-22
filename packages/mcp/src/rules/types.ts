@@ -67,7 +67,11 @@ export function rule(r: RuleInput): RuleMeta {
 /** For meta files of tracks that have not landed: same as rule() with status planned. */
 export const planned = (r: Omit<RuleInput, "status">): RuleMeta => rule({ ...r, status: "planned" });
 
-/** Doc links used by several rules. */
+/**
+ * Doc links used by several rules. Rechecked 22 December 2026 and set to the final URLs: Cursor is now
+ * Grok Build (cursor.com/docs redirects to docs.grok.com), the Claude Code plugins reference split into
+ * plugins/components (fields plugin agents ignore) and plugins/manifest-reference (plugin-root CLAUDE.md).
+ */
 export const SRC = {
   memory: "https://code.claude.com/docs/en/memory",
   skills: "https://code.claude.com/docs/en/skills",
@@ -75,20 +79,23 @@ export const SRC = {
   hooks: "https://code.claude.com/docs/en/hooks",
   settings: "https://code.claude.com/docs/en/settings",
   settingsRef: "https://code.claude.com/docs/en/settings-reference",
-  plugins: "https://code.claude.com/docs/en/plugins-reference",
+  plugins: "https://code.claude.com/docs/en/plugins/components",
+  pluginManifest: "https://code.claude.com/docs/en/plugins/manifest-reference",
   outputStyles: "https://code.claude.com/docs/en/output-styles",
   agentSkillsSpec: "https://agentskills.io/specification",
   claudeApiSkills: "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview",
-  cursorRules: "https://cursor.com/docs/context/rules",
+  cursorRules: "https://docs.grok.com/build/agents-window/rules",
+  cursorRulesHelp: "https://docs.grok.com/build/agents-window/help/customization/rules",
+  grokProjectRules: "https://docs.grok.com/build/features/project-rules",
   vscodeInstructions: "https://code.visualstudio.com/docs/agent-customization/custom-instructions",
   vscodePromptFiles: "https://code.visualstudio.com/docs/agent-customization/prompt-files",
   vscodeCustomAgents: "https://code.visualstudio.com/docs/agent-customization/custom-agents",
   githubCustomAgents: "https://docs.github.com/en/copilot/reference/custom-agents-configuration",
-  githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions",
+  githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
   codexAgentsMd: "https://learn.chatgpt.com/docs/agent-configuration/agents-md",
   agentsMd: "https://agents.md/",
   geminiMemport: "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/memport.md",
-  windsurf: "https://docs.devin.ai/desktop/cascade/memories",
+  windsurf: "https://docs.devin.ai/desktop/devin-local/customizations",
   cline: "https://docs.cline.bot/customization/cline-rules",
   githubHiddenUnicode: "https://github.blog/changelog/2025-05-01-github-now-provides-a-warning-about-hidden-unicode-text/",
   rulesFileBackdoor: "https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents",

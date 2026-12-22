@@ -8,6 +8,7 @@ import { planCodex } from "./codex.js";
 import { planCopilot } from "./copilot.js";
 import { planCursor } from "./cursor.js";
 import { planGemini } from "./gemini.js";
+import { planGrokTui } from "./grok.js";
 import { planKiro } from "./kiro.js";
 import { approxTokens } from "../tokens.js";
 import { DOC } from "./sources.js";
@@ -16,11 +17,16 @@ import { PLAN_TOOLS, type LoadPlan, type LoadStep, type ToolId } from "./types.j
 export { loadContext, type LoadContext } from "./context.js";
 export { PLAN_TOOLS, totals, type LoadPlan, type LoadStep, type SkippedFile, type ToolId } from "./types.js";
 
-/** Windsurf and Cline: only what loads every session at the root, as context_budget has counted it since 0.2. */
+/**
+ * Windsurf (Devin Desktop) and Cline: only what loads every session at the root, as context_budget has
+ * counted it since 0.2. Devin docs (read 22 December 2026): "when both global_rules.md files exist,
+ * only .devin/global_rules.md loads".
+ */
 function planSimple(ctx: LoadContext, tool: "windsurf" | "cline", cwd: string): LoadPlan {
   const pick = tool === "windsurf" ? (k: string, l: string): boolean => k === "windsurf-rule" && l === "every-session" : (k: string, l: string): boolean => k === "cline-rule" && l === "every-session";
+  const devinGlobal = ctx.docs.some((d) => d.file.rel === ".devin/global_rules.md");
   const steps: LoadStep[] = ctx.docs
-    .filter((d) => pick(d.kind.kind, d.kind.load))
+    .filter((d) => pick(d.kind.kind, d.kind.load) && !(tool === "windsurf" && devinGlobal && d.file.rel === ".windsurf/global_rules.md"))
     .map((d) => ({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(d.text), scope: "", counted: true, basis: "documented", source: tool === "windsurf" ? DOC.windsurf : DOC.cline, note: tool === "windsurf" ? "always-on rule" : "rule" }) as LoadStep);
   return { tool, cwd, steps, skipped: [], warnings: [], notes: [] };
 }
@@ -48,6 +54,8 @@ async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<Loa
       return planGemini(ctx, cwd);
     case "cursor":
       return planCursor(ctx, cwd);
+    case "grok-tui":
+      return planGrokTui(ctx, cwd);
     case "copilot":
       return planCopilot(ctx, cwd);
     case "kiro":
@@ -62,12 +70,20 @@ async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<Loa
 export const usesKiro = (ctx: LoadContext): boolean => ctx.docs.some((d) => d.kind.kind === "kiro-steering" && d.file.root === ctx.sandbox.primary);
 
 /**
- * The tools shown when none is named: the five in PLAN_TOOLS, and Kiro when the project has
- * .kiro/steering files. Kiro also reads AGENTS.md, but a project that never set Kiro up does not
- * need a sixth section about it.
+ * True when the project has Grok Build or Cursor files of its own: .cursor/rules, .cursorrules, or a
+ * .grok folder. The Grok Build Terminal UI also reads AGENTS.md and CLAUDE.md, but a project that never
+ * set up Cursor or Grok Build does not need a section about it.
+ */
+export const usesGrok = (ctx: LoadContext): boolean =>
+  ctx.docs.some((d) => d.file.root === ctx.sandbox.primary && (d.kind.kind === "grok-rule" || d.kind.kind === "cursor-rule" || d.kind.kind === "cursor-legacy")) || (ctx.names ?? []).some((n) => n.startsWith(".grok/"));
+
+/**
+ * The tools shown when none is named: the five in PLAN_TOOLS, the Grok Build Terminal UI when the
+ * project has Cursor or Grok Build files, and Kiro when the project has .kiro/steering files. Kiro also
+ * reads AGENTS.md, but a project that never set Kiro up does not need a section about it.
  */
 export function defaultPlanTools(ctx: LoadContext): ToolId[] {
-  return usesKiro(ctx) ? [...PLAN_TOOLS, "kiro"] : [...PLAN_TOOLS];
+  return [...PLAN_TOOLS, ...(usesGrok(ctx) ? (["grok-tui"] as const) : []), ...(usesKiro(ctx) ? (["kiro"] as const) : [])];
 }
 
 export const BUDGET_TOOLS: readonly ToolId[] = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "windsurf", "cline"];

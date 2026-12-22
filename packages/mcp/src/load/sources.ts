@@ -1,6 +1,12 @@
 // Where each piece of loading behaviour comes from. Every behaviour a model encodes has an id here
 // with the URL of its doc, read 15 November 2026, and, when a canary run confirmed it, the tool version
 // and date. Recheck these when a vendor changes its docs; scripts/canary/ has the canary recipe.
+//
+// Rechecked 22 December 2026. The URLs below are the final ones; the old cursor.com, docs.github.com,
+// VS Code, Antigravity and Devin URLs they replace now redirect here. Cursor is now Grok Build: its
+// desktop app is the Agents Window (cursor.ts) and its terminal product is the Terminal UI (grok.ts).
+// cursorCliChangelog is the Grok Build changelog, which no longer has the Cursor CLI entry about
+// nested AGENTS.md and nested always-apply rules, so that behaviour is marked assumed in cursor.ts.
 
 import type { Basis } from "./types.js";
 
@@ -22,14 +28,16 @@ export const DOC = {
   geminiMd: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md",
   geminiDiscovery: "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/utils/memoryDiscovery.ts",
   geminiMemport: "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/memport.md",
-  cursorRules: "https://cursor.com/docs/context/rules",
-  cursorCliChangelog: "https://cursor.com/docs/cli/changelog",
+  cursorRules: "https://docs.grok.com/build/agents-window/rules",
+  cursorRulesHelp: "https://docs.grok.com/build/agents-window/help/customization/rules",
+  cursorCliChangelog: "https://grok.com/product/build/changelog#terminal-ui",
+  grokProjectRules: "https://docs.grok.com/build/features/project-rules",
   vscodeInstructions: "https://code.visualstudio.com/docs/agent-customization/custom-instructions",
   vscodeInstructionsRef: "https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference",
-  githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions",
-  vscodeSkills: "https://code.visualstudio.com/docs/copilot/customization/agent-skills",
-  antigravityRules: "https://antigravity.google/docs/rules-workflows",
-  windsurf: "https://docs.devin.ai/desktop/cascade/memories",
+  githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
+  vscodeSkills: "https://code.visualstudio.com/docs/agent-customization/agent-skills",
+  antigravityRules: "https://antigravity.google/docs/rules/",
+  windsurf: "https://docs.devin.ai/desktop/devin-local/customizations",
   cline: "https://docs.cline.bot/customization/cline-rules",
   kiroSteering: "https://kiro.dev/docs/steering/",
 } as const;

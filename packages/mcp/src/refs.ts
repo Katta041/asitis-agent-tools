@@ -97,6 +97,21 @@ const CONTEXT_SKIP = /\b(?:e\.g\.|eg\.|i\.e\.|for example|for instance|such as|e
  * word ("If `e2e/auth.config.ts` exists") does not end the "if" clause; a dot before a space does.
  */
 const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b(?:[^.;]|\.(?=\S)){0,100}\b(?:exists?|is present)\b|例如|比如|示例|例子|假设/i;
+/**
+ * The end of the text just before a path, when a wrapped line split "(e.g.," or "that would be"
+ * from the path on the next line. Only these phrases: the whole previous line is too broad.
+ */
+const EXAMPLE_TAIL = /(?:\be\.g\.|\beg\.|\bi\.e\.|\bfor example|\bfor instance|\bsuch as|\bwould be|\bcould be|\bmight be)[,:]?\s*\(?\s*$/i;
+/**
+ * A tutorial's running example: the thing the reader is about to add ("Imagine we're implementing a
+ * new `commit3` command", "We'll implement `scale(x, factor)`"). Files named after it are files to
+ * create (gitbutler and sglang skills, December 2026 fresh-repo review). Group 1 is the name.
+ */
+const TUTORIAL_SUBJECT = /\b(?:implement(?:ing)?|we(?:'ll| will) (?:add|implement|build|create)|imagine (?:we're|we are|you're|you are) (?:adding|implementing|building|creating))\s+(?:a\s+|an\s+|the\s+)?(?:new\s+|simple\s+|hypothetical\s+|example\s+)?`([A-Za-z_][A-Za-z0-9_-]{2,40})(?:\(|`)|\bnew\s+`([A-Za-z_][A-Za-z0-9_-]{2,40})`/gi;
+/** The lower-case word parts of a file or folder name: test_scale.py gives test and scale. */
+function nameParts(seg: string): string[] {
+  return seg.replace(FILE_EXT, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
 /** A section that holds examples or templates, not facts about this repo. */
 const EXAMPLE_HEADING = /\b(?:examples?|samples?|templates?|scaffold\w*|placeholders?|illustrat\w*|hypothetical|format|output)\b|示例|例子|范例|样例|模板|サンプル/i;
 const HEADING = /^ {0,3}#{1,6}\s+(.*)$/;
@@ -174,6 +189,12 @@ const PLACEHOLDER_SEGMENT = /^(?:path|to|foo|bar|baz|qux|xxx+|x+|y+|n+|your[-_.]
  */
 const PLACEHOLDER_TOKEN = /(?:^|[-_.v])(?:YYYY|YY|MM|DD|HH|N|X|M\.P)(?=[-_.]|$)/;
 const PASCAL_NAME = /^[A-Z][a-z]+(?:[A-Z][a-z]+)*Name$/;
+/**
+ * A metasyntactic word as one part of a camelCase, kebab or snake name: noFooBar.ts, foo-service.ts,
+ * my_foo.py (a "how to add a rule" table names the file you are about to create). "bar" alone is a
+ * real word (progress-bar.tsx), so it only counts next to foo.
+ */
+const META_WORD = /(?:^|[-_.])(?:foo|baz|qux)(?=[-_.A-Z]|$)|(?:^|[a-z0-9])Foo(?=[A-Z]|[-_.]|$)|(?:^|[a-z0-9])Baz(?=[A-Z]|[-_.]|$)/;
 /** An all-caps word (NAME, FEATURE_ID) that is not one of the usual all-caps files. */
 const CAPS_SEGMENT = /^[A-Z][A-Z0-9_]{1,}$/;
 const CAPS_FILES = /^(?:README|LICENSE|LICENCE|CHANGELOG|CONTRIBUTING|SECURITY|NOTICE|AUTHORS|CODEOWNERS|AGENTS|CLAUDE|GEMINI|MEMORY|SKILL|TODO|VERSION|API|CLI|UI|SDK|DB)$/;
@@ -202,7 +223,7 @@ export function pathCandidate(raw: string): string | null {
   const firstReal = segs.findIndex((s) => s !== "..");
   if (firstReal < 0 || segs.length - firstReal < 2 || segs.slice(firstReal).includes("..")) return null;
   for (const s of segs.slice(firstReal)) {
-    if (PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
+    if (PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || META_WORD.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
     const stem = s.replace(FILE_EXT, "");
     if (CAPS_SEGMENT.test(stem) && !CAPS_FILES.test(stem)) return null;
     if (SKIP_DIRS.has(s)) return null;
@@ -458,6 +479,22 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     }
     return "";
   };
+  // Names the file introduces as its running example, collected on first use.
+  let subjects: string[][] | null = null;
+  const tutorialFile = (seg: string): boolean => {
+    if (!subjects) {
+      subjects = [];
+      for (let k = start; k < doc.lines.count && subjects.length < 8; k++) {
+        const l = doc.lines.line(k);
+        if (doc.fence[k] || l.length > 4000 || !l.includes("`")) continue;
+        TUTORIAL_SUBJECT.lastIndex = 0;
+        for (let m; (m = TUTORIAL_SUBJECT.exec(l)) && subjects.length < 8; ) subjects.push(nameParts(m[1] ?? m[2]!));
+      }
+    }
+    if (!subjects.length) return false;
+    const parts = nameParts(seg);
+    return subjects.some((sp) => sp.length > 0 && parts.some((_, k) => sp.every((w, n) => parts[k + n] === w)));
+  };
   // The level of the Example or Template heading we are under; its subheadings stay examples.
   let exampleLevel = 0;
   const reported = new Set<string>();
@@ -484,7 +521,9 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     };
     for (const [a, b] of codeSpans(line)) {
       const t = pathCandidate(line.slice(a, b));
-      if (!t || reported.has(t) || checked.has(t) || checked.size >= MAX_CHECKED || POSSESSIVE_BEFORE.test(before(a))) continue;
+      if (!t || reported.has(t) || checked.has(t) || checked.size >= MAX_CHECKED) continue;
+      const prior = before(a);
+      if (POSSESSIVE_BEFORE.test(prior) || EXAMPLE_TAIL.test(prior)) continue;
       checked.add(t);
       // Link text ([`docs/x.md`](docs/x.md)): broken-link reports the target.
       if (/\[`*$/.test(line.slice(Math.max(0, a - 20), a)) && /^`*\]\(/.test(line.slice(b))) continue;
@@ -507,6 +546,7 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       const folders = t.endsWith("/") ? segs : segs.slice(0, -1);
       if (folders.some((x) => RUNTIME_SEGMENT.test(x))) continue;
       if (LOCAL_NAME.test(segs[segs.length - 1]!.replace(FILE_EXT, ""))) continue;
+      if (tutorialFile(segs[segs.length - 1]!)) continue;
       const idx = await repoIndex(sandbox);
       if (!idx.complete || existsSomewhere(idx, t)) continue;
       const block = blocks()[i]!;

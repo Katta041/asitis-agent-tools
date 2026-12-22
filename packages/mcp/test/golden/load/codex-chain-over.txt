@@ -15,9 +15,14 @@ on-read (not counted) file pkg/AGENTS.md [documented]
 on-read (not counted) file pkg/deep/AGENTS.md [documented]
 
 ## copilot from (root)
+launch file AGENTS.md [documented]
 on-read (not counted) file pkg/AGENTS.md [documented]
 on-read (not counted) file pkg/deep/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
+
+## grok-tui from (root)
+launch file AGENTS.md [documented]
+skipped pkg/AGENTS.md: in pkg, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+skipped pkg/deep/AGENTS.md: in pkg/deep, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
 
 ## claude-code from pkg
 launch file AGENTS.md [canary]
@@ -38,9 +43,14 @@ on-read (not counted) file pkg/deep/AGENTS.md [documented]
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from pkg
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
 on-read (not counted) file pkg/deep/AGENTS.md [documented]
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file pkg/AGENTS.md [documented]
+
+## grok-tui from pkg
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
+skipped pkg/deep/AGENTS.md: in pkg/deep, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
 
 ## claude-code from pkg/deep
 launch file AGENTS.md [canary]
@@ -61,6 +71,11 @@ skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 skipped pkg/AGENTS.md: in pkg, outside the opened folder [assumed]
 
 ## copilot from pkg/deep
-setting (not counted) file AGENTS.md [documented]
-setting (not counted) file pkg/AGENTS.md [documented]
-setting (not counted) file pkg/deep/AGENTS.md [documented]
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
+launch file pkg/deep/AGENTS.md [documented]
+
+## grok-tui from pkg/deep
+launch file AGENTS.md [documented]
+launch file pkg/AGENTS.md [documented]
+launch file pkg/deep/AGENTS.md [documented]

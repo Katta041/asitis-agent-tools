@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "design": { "url": "https://mcp.fixture-design.com/sse" }
+  }
+}

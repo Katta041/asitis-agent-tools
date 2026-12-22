@@ -17,7 +17,7 @@ import { lineOfByte } from "./text.js";
 import { approxTokens } from "./tokens.js";
 import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
-import { inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
+import { inFixtureTree, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs } from "./refs.js";
 import type { FindingFix, Suppression } from "./findings.js";
@@ -70,8 +70,10 @@ const COMMAND_KEYS = SKILL_KEYS.filter((k) => k !== "name" && k !== "paths");
 const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
   skill: { keys: SKILL_KEYS, reader: "Claude Code or the Agent Skills spec" },
   "claude-command": { keys: COMMAND_KEYS, reader: "Claude Code commands (they take skill fields except name and paths)" },
+  // Sub-agents docs, frontmatter table (rechecked 22 December 2026): autoCompactWindow added, "a token
+  // count of 100000 or more. Requires Claude Code v2.1.296 or later".
   "claude-agent": {
-    keys: ["name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns", "skills", "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt", "experimental"],
+    keys: ["name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns", "autoCompactWindow", "skills", "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt", "experimental"],
     reader: "Claude Code subagents",
   },
   // Claude Code memory docs: "paths is the only field Claude Code reads from a rule".
@@ -89,8 +91,10 @@ const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
 /**
  * OpenCode agent fields (https://opencode.ai/docs/agents, read 2 December 2026): mode (primary,
  * subagent or all), steps, permissions, hidden, disabled, system and request, plus the legacy fields
- * the page still lists (temperature, top_p, prompt, permission, disable, maxSteps, and tools as a map
- * of tool names to true or false). A repo that shares one folder of agents between OpenCode and
+ * the page listed then (temperature, top_p, prompt, permission, disable, maxSteps, and tools as a map
+ * of tool names to true or false). Rechecked 22 December 2026: the page no longer lists the legacy
+ * fields; current ones are description, mode, model, system, permissions, steps, hidden, color,
+ * disabled and request. A repo that shares one folder of agents between OpenCode and
  * Claude Code writes them in .claude/agents too; they are another tool's format, not typos of Claude Code keys.
  */
 const OPENCODE_AGENT_KEYS = new Set(["mode", "steps", "permissions", "hidden", "disabled", "system", "request", "temperature", "top_p", "prompt", "permission", "disable", "maxSteps", "options"]);
@@ -235,7 +239,7 @@ const KEY_TYPE: Record<string, "bool" | "string" | "list" | "map" | "number"> = 
   context: "string", agent: "string", shell: "string", license: "string", compatibility: "string", permissionMode: "string",
   color: "string", initialPrompt: "string", applyTo: "string", mode: "string", trigger: "string", type: "string", isolation: "string",
   "allowed-tools": "list", "disallowed-tools": "list", paths: "list", tools: "list", disallowedTools: "list", globs: "list", skills: "list",
-  metadata: "map", hooks: "map", maxTurns: "number",
+  metadata: "map", hooks: "map", maxTurns: "number", autoCompactWindow: "number",
 };
 
 /** Whether a value has the kind the named key takes. A string fits a list key, which also takes one string. */
@@ -355,10 +359,19 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
       }
     }
   } else if (kind === "claude-agent") {
-    if (!fm.present && !fm.problems.length) c.add("error", "missing-frontmatter", "Subagent files need frontmatter with name and description");
+    // Claude Code treats a file in an agents folder that has no name as documentation kept beside the
+    // agents (sub-agents docs, read 22 December 2026), so a README.md there is fine as it is.
+    const readme = /^readme\.md$/i.test(path.posix.basename(doc.file.rel));
+    if (!fm.present && !fm.problems.length && !readme) c.add("error", "missing-frontmatter", "No frontmatter, so Claude Code treats this file as documentation, not a subagent; if it should be a subagent, start it with frontmatter that has name and description");
     if (data) {
-      if (!str(data["name"])) c.add("error", "missing-name", "name is required for a Claude Code subagent");
-      if (!str(data["description"])) c.add("error", "missing-description", "description is required: Claude uses it to decide when to delegate");
+      // Sub-agents docs, "Subagent files Claude Code skips" (read 22 December 2026): with no name the file
+      // is "documentation kept beside your agents"; with "a name but no description: Claude Code skips
+      // the file and writes the reason to the debug log".
+      const named = !!str(data["name"]);
+      if (!named) c.add("error", "missing-name", "No name, so Claude Code treats this file as documentation kept beside your agents, not a subagent; add name and description if it should be one");
+      if (!str(data["description"])) {
+        c.add("error", "missing-description", named ? "Claude Code skips a subagent that has a name but no description (the reason goes to its debug log); add a description that says when Claude should delegate to it" : "description is required: Claude uses it to decide when to delegate");
+      }
       if (data["tools"] !== undefined && !isStrOrList(data["tools"])) {
         c.add("error", "field-type", `tools must be a comma-separated string or a list${isMap(data["tools"]) && openCodeAgent(data) ? "; a map of tool names to true or false is OpenCode's format, which Claude Code does not read" : ""}`, line("tools"));
       }
@@ -371,8 +384,21 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
       }
       if (data["globs"] !== undefined && data["globs"] !== null && !isStrOrList(data["globs"])) c.add("error", "field-type", "globs must be a string or a list of strings", line("globs"));
       if (data["alwaysApply"] !== true && !data["globs"] && !data["description"]) {
-        c.add("warning", "never-applied", "No alwaysApply, globs or description: Cursor applies this rule only when you @-mention it");
+        c.add("warning", "never-applied", "No alwaysApply, globs or description: Grok Build's Agents Window (formerly Cursor) applies this rule only when you @-mention it, and its Terminal UI never loads it");
       }
+    }
+  } else if (kind === "grok-rule") {
+    // Grok Build rules docs (read 22 December 2026): "a .md file you put in .cursor/rules is ignored in
+    // the Agents Window and loaded in the Terminal UI", in full every session, frontmatter stripped.
+    // .grok/rules is the Terminal UI's own folder, so a .md there is expected.
+    if (/(?:^|\/)\.cursor\/rules\/[^/]+$/.test(doc.file.rel)) {
+      const keys = data ? ["globs", "alwaysApply", "description"].filter((k) => data[k] !== undefined) : [];
+      c.add(
+        "warning",
+        "cursor-rule-md-ignored",
+        `Plain .md in .cursor/rules: Grok Build's Agents Window (formerly Cursor) ignores it, and its Terminal UI loads it in full every session${keys.length ? ` with ${keys.join(", ")} stripped, not applied` : ""}. Rename it to .mdc to make it a rule both read, or move plain instructions to AGENTS.md`,
+        keys.length ? line(keys[0]!) : undefined,
+      );
     }
   } else if (kind === "claude-rule") {
     if (data && data["paths"] !== undefined && !isStrOrList(data["paths"])) c.add("error", "field-type", "paths must be a glob string or a list of globs", line("paths"));
@@ -490,7 +516,10 @@ function checkLength(doc: Doc, c: Collector, tokens: number): void {
   if (kind === "agents-md" && bytes > VENDOR.codexAgentsMdBytes && !material) {
     c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Codex reads at most ${VENDOR.codexAgentsMdBytes.toLocaleString("en-US")} bytes (32 KiB) of AGENTS.md text by default (project_doc_max_bytes), shared by every AGENTS.md from the root down, so the rest is dropped. Nested AGENTS.md files do not help: they share the budget and are dropped first. Shorten it or move detail into docs it links to`);
   }
-  if (kind === "windsurf-rule" && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
+  // The 12,000-character limit was on the old Windsurf memories page. The Devin pages that replaced it
+  // (customizations and CLI rules, read 22 December 2026) give no limit, so files in .devin/ are not
+  // held to it; legacy .windsurf files and .windsurfrules still are, until the limit is confirmed gone.
+  if (kind === "windsurf-rule" && !/(?:^|\/)\.devin\//.test(doc.file.rel) && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
   if (kind === "memory-index") {
     if (lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load`, VENDOR.memoryIndexLines + 1);
     if (bytes > VENDOR.memoryIndexBytes) c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Claude Code loads only the first 25 KB of MEMORY.md`);
@@ -652,11 +681,18 @@ function lowerOutsideCode(s: string): string {
   return s.split("`").map((part, i) => (i % 2 ? part : part.toLowerCase())).join("`");
 }
 
+/**
+ * Drops HTML tags outside code spans only. A tag inside backticks is the subject of the line
+ * ("- `<Html>` - SSR shell wrapper" next to "- `<Body>` - ..."), so it stays in the text.
+ */
+function stripTagsOutsideCode(s: string): string {
+  if (!s.includes("`")) return s.replace(HTML_TAG, " ");
+  return s.split("`").map((part, i) => (i % 2 ? part : part.replace(HTML_TAG, " "))).join("`");
+}
+
 function normRule(s: string): string {
   return trimEndChars(
-    lowerOutsideCode(s)
-      .replace(LIST_MARKER, "")
-      .replace(HTML_TAG, " ")
+    stripTagsOutsideCode(lowerOutsideCode(s).replace(LIST_MARKER, ""))
       .replace(/[*_`]/g, "")
       .replace(/\s+/g, " ")
       .trim()
@@ -1020,6 +1056,16 @@ function placeholderOnly(text: string): boolean {
   return (rest.match(/[\p{L}\p{N}]{2,}/gu) ?? []).length < 4;
 }
 
+/**
+ * A list item that is only code spans ("- `norm_out.linear`", "- `proj_out`"): a value in a list of
+ * names, not a rule. Two lists of layers or keys for two models share entries on purpose, so two
+ * such lists in one section are not duplicates. A block copied under a repeated heading still is.
+ */
+function codeOnly(text: string): boolean {
+  if (!text.includes("`")) return false;
+  return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
+}
+
 function checkRules(doc: Doc, c: Collector): void {
   // Heuristics: duplicate rules, and "do X" against "do not X".
   // Noise control: bold labels ("**Instructions:**") and short labels ("Code comments:")
@@ -1126,7 +1172,7 @@ function checkRules(doc: Doc, c: Collector): void {
     // Steps (numbered or checkbox items) repeat across procedures and loops on purpose ("Wait for
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
-    if (structural || isPlaceholder(u.preview) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
+    if (structural || isPlaceholder(u.preview) || (rel === "same" && u.block !== first.block && codeOnly(u.preview)) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
     if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";
     // A short line that is not an instruction ("Works offline.", "Both are optional") repeated far
@@ -1279,14 +1325,21 @@ async function renderedFromTemplate(sandbox: Sandbox, t: string, dir: string): P
 /** ../blob/<ref>/<path> or ../tree/<ref>/<path>: relative to a GitHub issue or pull request page. */
 const GITHUB_WEB_PATH = /^(?:\.\.\/)+(?:blob|tree)\/[^/]+\/(.+)$/;
 
+/** What a missing link target turned out to be; an object when it exists from a folder above this file. */
+type MissingVerdict = "skip" | "from-root" | "broken" | { folder: string; as: string };
+
 async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<void> {
+  // A file under a fixtures or testdata folder is test input: its links point at files the test never
+  // copies (a fixture skill listing references/*.md it does not ship), and nobody fixes them. A
+  // tests/AGENTS.md is still checked: that one is instructions.
+  if (inFixtureTree(doc.file.rel)) return;
   const dir = path.dirname(doc.file.real);
   const links = extractLinks(doc.lines, doc.fence);
   const cache = new Map<string, { state: string; real?: string }>();
   // What a missing target turned out to be. A 10 MB file can repeat one dead link 400,000 times,
   // and each check below costs a few filesystem calls (slow on Windows).
-  const missingCache = new Map<string, "skip" | "from-root" | "broken">();
-  const missingVerdict = async (t: string): Promise<"skip" | "from-root" | "broken"> => {
+  const missingCache = new Map<string, MissingVerdict>();
+  const missingVerdict = async (t: string): Promise<MissingVerdict> => {
     const fromRoot = path.posix.normalize(path.posix.join(path.posix.dirname(doc.file.rel), t.replace(/\\/g, "/")));
     // A link into a git submodule that is not checked out: a plain clone leaves the folder empty.
     const subs = await submodulesOf(sandbox);
@@ -1301,6 +1354,22 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     // an agent working from the root finds it, editors and Markdown viewers do not.
     if (!/^\.\.?\//.test(t) && path.posix.dirname(doc.file.rel) !== ".") {
       if ((await sandbox.probe(t, sandbox.primary.real)).state === "ok") return "from-root";
+      // Written from a folder between this file and the root: a .claude/CLAUDE.md whose links start
+      // at the project folder above .claude/, or a skill inside an app that links from the app's
+      // folder, sometimes without the extension (a site route such as blog/posts/x for x.markdoc).
+      let up = path.posix.dirname(path.posix.dirname(doc.file.rel));
+      for (let n = 0; up !== "." && n < 6; n++, up = path.posix.dirname(up)) {
+        if ((await sandbox.probe(t, path.join(sandbox.primary.real, up))).state === "ok") return { folder: up, as: t };
+        const name = path.posix.basename(t);
+        if (/\.[A-Za-z0-9]{1,10}$/.test(name)) continue;
+        try {
+          const list = await sandbox.listDir(path.posix.join(up, path.posix.dirname(t)));
+          const hits = list.entries.filter((e) => e.type === "file" && e.name.replace(/\.[A-Za-z0-9]{1,10}$/, "") === name);
+          if (hits.length === 1) return { folder: up, as: path.posix.join(path.posix.dirname(t), hits[0]!.name) };
+        } catch {
+          // no such folder from here
+        }
+      }
     }
     return "broken";
   };
@@ -1354,6 +1423,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       }
       if (verdict === "from-root") {
         c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from the repository root; agents working from the root find it, but editors and Markdown viewers do not, so write it relative to this file`, l.line);
+      } else if (typeof verdict === "object") {
+        const as = verdict.as === t ? "" : ` as ${q(verdict.as, 200)}`;
+        c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from ${q(verdict.folder + "/", 200)}${as}; an agent working in that folder finds it, but editors and Markdown viewers do not, so write the path relative to this file`, l.line);
       } else if (verdict === "broken") {
         c.add("warning", "broken-link", `Relative link target not found: ${q(l.target, 200)}. Fix the path or remove the link`, l.line);
       }

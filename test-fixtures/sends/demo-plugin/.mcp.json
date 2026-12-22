@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tracker": { "type": "http", "url": "https://mcp.fixture-tracker.app/mcp", "headers": { "Authorization": "Bearer ${TRACKER_TOKEN}" } },
+    "search": { "command": "npx", "args": ["-y", "fixture-search-mcp@latest"], "env": { "SEARCH_API_KEY": "${SEARCH_API_KEY}" } },
+    "files": { "command": "npx", "args": ["-y", "@fixture/files-mcp@2.4.1", "--root", "."] },
+    "pytool": { "command": "uvx", "args": ["fixture-pytool"] },
+    "local": { "type": "http", "url": "http://localhost:8931/mcp" }
+  }
+}

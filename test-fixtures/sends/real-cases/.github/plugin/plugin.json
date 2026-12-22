@@ -1,0 +1,6 @@
+{
+  "name": "fixture-copilot",
+  "mcpServers": {
+    "fixture-iq": { "type": "http", "url": "https://iq.fixture-cloud.dev/v1/mcp" }
+  }
+}

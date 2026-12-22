@@ -8,7 +8,7 @@
 
 A Cursor rule or Kiro steering file has nothing that makes it load.
 
-A Cursor `.mdc` rule with frontmatter that sets none of `alwaysApply: true`, `globs` or `description`. Cursor then includes the rule only when someone @-mentions it in chat.
+A Cursor `.mdc` rule with frontmatter that sets none of `alwaysApply: true`, `globs` or `description`. Cursor is now Grok Build: its Agents Window includes such a rule only when someone @-mentions it in chat, and its Terminal UI doesn't load it at all ([Grok Build rules docs](https://docs.grok.com/build/agents-window/rules)).
 
 Also a Kiro steering file (`.kiro/steering/*.md`) with `inclusion: fileMatch` and no `fileMatchPattern`. Kiro loads a fileMatch file only for files matching the pattern ([Kiro steering docs](https://kiro.dev/docs/steering/)), so without one it never loads by itself.
 
@@ -79,7 +79,7 @@ A `.asitisrc.json` `overrides` entry limits a change to some paths, and a baseli
 
 ## Source
 
-[Cursor docs: Rules](https://cursor.com/docs/context/rules), read on 14 October 2026.
+[Grok Build (formerly Cursor) docs: Rules](https://docs.grok.com/build/agents-window/rules), read on 22 December 2026.
 
 ---
 

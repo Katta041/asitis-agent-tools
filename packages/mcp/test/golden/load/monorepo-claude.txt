@@ -11,11 +11,22 @@ skipped packages/web/AGENTS.md: Claude Code reads the CLAUDE.md in packages/web 
 skipped packages/web/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
 
 ## cursor from (root)
+launch file CLAUDE.md [documented]
+on-read (not counted) file packages/api/CLAUDE.md [documented]
+on-read (not counted) file packages/web/CLAUDE.md [documented]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [documented]
 on-read (not counted) file packages/web/AGENTS.md [documented]
 
 ## copilot from (root)
 on-read (not counted) file packages/web/AGENTS.md [documented]
 setting (not counted) file CLAUDE.md [documented]
+
+## grok-tui from (root)
+launch file CLAUDE.md [documented]
+skipped packages/api/CLAUDE.md: in packages/api, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+skipped packages/web/AGENTS.md: in packages/web, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+skipped packages/web/CLAUDE.md: in packages/web, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
+skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
 
 ## claude-code from packages/api
 launch file CLAUDE.md [canary]
@@ -31,11 +42,22 @@ warning 1 import points outside packages/api (docs/root-guide.md). Claude Code l
 skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [documented]
 
 ## cursor from packages/api
+launch file packages/api/CLAUDE.md [documented]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [documented]
+skipped CLAUDE.md: in the project root, outside the opened folder [assumed]
+skipped packages/web/CLAUDE.md: in packages/web, outside the opened folder [assumed]
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/api
 setting (not counted) file packages/api/CLAUDE.md [documented]
 skipped packages/web/AGENTS.md: in packages/web, which is not the workspace folder, above it or below it [documented]
+
+## grok-tui from packages/api
+launch file CLAUDE.md [documented]
+launch file packages/api/CLAUDE.md [documented]
+skipped packages/web/AGENTS.md: in packages/web, which is not the start folder or above it [documented]
+skipped packages/web/CLAUDE.md: in packages/web, which is not the start folder or above it [documented]
+skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
 
 ## claude-code from packages/web/src
 launch file CLAUDE.md [canary]
@@ -51,7 +73,18 @@ warning 1 import points outside packages/web/src (docs/root-guide.md). Claude Co
 launch file packages/web/AGENTS.md [documented]
 
 ## cursor from packages/web/src
+skipped CLAUDE.md: in the project root, outside the opened folder [assumed]
+skipped packages/api/CLAUDE.md: in packages/api, outside the opened folder [assumed]
+skipped packages/web/CLAUDE.md: in packages/web, outside the opened folder [assumed]
+skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, outside the opened folder [assumed]
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/web/src
-setting (not counted) file packages/web/AGENTS.md [documented]
+launch file packages/web/AGENTS.md [documented]
+
+## grok-tui from packages/web/src
+launch file CLAUDE.md [documented]
+launch file packages/web/AGENTS.md [documented]
+launch file packages/web/CLAUDE.md [documented]
+skipped packages/api/CLAUDE.md: in packages/api, which is not the start folder or above it [documented]
+skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, which is not the start folder or above it [documented]

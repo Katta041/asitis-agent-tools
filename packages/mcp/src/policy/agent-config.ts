@@ -3,8 +3,10 @@
 // The server's promise is that it never reads settings unless the caller opts in. So this policy
 // refuses everything unless the call passed include "config", and even then it allows only these
 // files at the top of the root folder:
-//   .claude/settings.json, .mcp.json, .cursor/mcp.json, .cursor/cli.json, .vscode/mcp.json,
+//   .claude/settings.json, .mcp.json, .cursor/mcp.json, .grok/config.toml, .vscode/mcp.json,
 //   .gemini/settings.json
+// (.cursor/cli.json was on this list until 22 December 2026, when no Grok Build page documented it any
+// more; the Terminal UI keeps allow and deny rules in .grok/config.toml.)
 // and, for the project's own name and URLs only, the root package.json and pyproject.toml.
 // The leak audit (checks/agent-leaks.ts) also reads, with the same opt-in:
 //   - files named exactly .gitignore, at any depth, to tell whether local agent files are ignored;
@@ -18,7 +20,7 @@
 import type { ReadPolicy } from "../paths.js";
 
 /** Files the audit reads with include "config", root-relative, lower case. */
-export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".cursor/cli.json", ".vscode/mcp.json", ".gemini/settings.json"];
+export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".grok/config.toml", ".vscode/mcp.json", ".gemini/settings.json"];
 /** Root manifests read with include "config" for the project's own name and URLs only. */
 export const AGENT_CONFIG_MANIFESTS: readonly string[] = ["package.json", "pyproject.toml"];
 /** Read only with include "config-local". */

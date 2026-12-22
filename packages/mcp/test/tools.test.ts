@@ -21,9 +21,9 @@ const lintOne = async (p: string): Promise<FileLint> => {
 const rules = (f: FileLint): string[] => f.issues.map((i) => i.rule);
 
 describe("tool list", () => {
-  test("exactly seven read-only tools, no write or patch tool", async () => {
+  test("exactly eight read-only tools, no write or patch tool", async () => {
     const { tools } = await c.client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["context_budget", "find_steering_files", "lint_steering", "load_plan", "outline", "read_markdown", "suggest_fixes"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["context_budget", "find_steering_files", "lint_steering", "load_plan", "outline", "read_markdown", "sends", "suggest_fixes"]);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(true);
       expect(t.annotations?.destructiveHint, t.name).toBe(false);
@@ -196,11 +196,13 @@ describe("context_budget", () => {
   test("project budget per tool: what loads every session", async () => {
     const r = await c.call("context_budget", {});
     const tools = r.structured["tools"] as Array<{ tool: string; entries: Array<{ path: string }> }>;
-    expect(tools.map((t) => t.tool)).toEqual(["claude-code", "codex", "gemini-cli", "cursor", "copilot"]);
+    // grok-tui is counted because the fixtures have .cursor/rules (Grok Build Terminal UI, 22 December 2026).
+    expect(tools.map((t) => t.tool)).toEqual(["claude-code", "codex", "gemini-cli", "cursor", "copilot", "grok-tui"]);
     const cc = tools[0]!.entries.map((e) => e.path);
     expect(cc).toEqual(expect.arrayContaining(["CLAUDE.md", "AGENTS.md", "docs/conventions.md", ".claude/rules/style.md", ".claude/projects/demo/memory/MEMORY.md"]));
     expect(cc).not.toContain(".claude/rules/testing.md"); // has paths: loads on match only
-    expect(tools.find((t) => t.tool === "cursor")!.entries.map((e) => e.path)).toEqual([".cursor/rules/windows-crlf-bom.mdc"]);
+    // The Agents Window counts a root CLAUDE.md: "always applied to every conversation" (Grok Build rules help).
+    expect(tools.find((t) => t.tool === "cursor")!.entries.map((e) => e.path)).toEqual([".cursor/rules/windows-crlf-bom.mdc", "CLAUDE.md"]);
   });
 
   test("block HTML comments in CLAUDE.md are not counted", async () => {

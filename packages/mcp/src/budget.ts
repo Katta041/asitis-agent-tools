@@ -9,7 +9,7 @@ import { CAPS, VENDOR } from "./limits.js";
 import { analyse } from "./doc.js";
 import type { Sandbox } from "./paths.js";
 import { approxTokens } from "./tokens.js";
-import { BUDGET_TOOLS, loadContext, plan, usesKiro, type LoadContext, type LoadPlan } from "./load/index.js";
+import { BUDGET_TOOLS, loadContext, plan, usesGrok, usesKiro, type LoadContext, type LoadPlan, type ToolId } from "./load/index.js";
 import { bodyTokens, expandImports as expand, missingImportWarnings as missing, type ImportHit } from "./load/files.js";
 
 export { stripBlockComments } from "./load/files.js";
@@ -79,8 +79,10 @@ export function budgetOf(p: LoadPlan): ToolBudget | null {
 
 export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget> {
   const tools: ToolBudget[] = [];
-  // Kiro is counted only for a project with .kiro/steering, so other projects keep the budget they had.
-  for (const t of usesKiro(ctx) ? [...BUDGET_TOOLS, "kiro" as const] : BUDGET_TOOLS) {
+  // The Grok Build Terminal UI and Kiro are counted only for a project with their files, so other
+  // projects keep the budget they had.
+  const extra: ToolId[] = [...(usesGrok(ctx) ? (["grok-tui"] as const) : []), ...(usesKiro(ctx) ? (["kiro"] as const) : [])];
+  for (const t of [...BUDGET_TOOLS, ...extra]) {
     const b = budgetOf(await plan(ctx, "", t));
     if (b) tools.push(b);
   }

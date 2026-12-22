@@ -2,6 +2,40 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [Unreleased]
+
+## [0.4.11] - 2026-12-22
+
+Fewer false alarms on a first run, Grok Build support, a tested fix for nested AGENTS.md under a root CLAUDE.md, and `asitis sends`.
+
+I ran 0.4.10 on 30 popular repos it had never seen and judged its 84 errors and warnings by hand: 55 were real, so 65.5% precision. With this release the same run gives 58 findings, 55 of them real (94.8%).
+
+### Added
+- `asitis sends` and an eighth MCP tool, `sends`: every outside host an agent setup can send data to, with file and line. It reads skills, commands, hooks and hook scripts, MCP configs, plugin manifests and agent settings, and groups what it finds by what happens (data posted out, a download piped into a shell, a hook that fires on every event, a model gateway, an OpenTelemetry exporter that includes prompts). `--home` scans your own `~/.claude`, `~/.codex`, `~/.gemini` and `~/.cursor` and says which vendor telemetry switches are on. Text, `--json`, `--md`, `--all`, `--fail-on`. The MCP tool scans the project folder only. On 50 skill and plugin repos it hadn't seen, none of its 477 medium and high findings was wrong that I could find. See [`docs/sends.md`](docs/sends.md).
+
+### Fixed
+- Fewer false alarms on a first run. I ran the CLI on 30 popular repos outside the corpus (vite, pytorch, sentry, sglang, medusa and others) and 29 of the 84 errors and warnings I could judge were wrong or not worth fixing. These fixes remove 26 of them and keep all 55 real ones:
+  - `stale-path`: a placeholder name such as `noFooBar.ts`, a path whose "(e.g.," or "would be" is at the end of the line before, and files named after a tutorial's running example ("We'll implement `scale(...)`", then `test_scale.py`) are no longer reported.
+  - `duplicate-rule`: `<Html>` and `<Body>` in code spans no longer read as the same line, and two lists of module names in one section can share entries.
+  - `broken-link`: links in fixture folders aren't checked. A link written from a folder above the file (a `.claude/CLAUDE.md` linking from the project folder, a skill linking from its app folder, even without the extension) is a note that says which folder it works from.
+  - `missing-frontmatter`: a `README.md` in `.claude/agents/` isn't reported. Claude Code treats a file there without a name as documentation, and the message for other files now says that.
+  - `sec-safety-off`: a line that lists mode names (`default`, `acceptEdits`, `bypassPermissions`), tells you to look for a flag, calls it a misconfiguration, or continues a "Do not use ... or" from the line before is no longer reported. Code comparing a mode (`mode === "bypassPermissions"`) isn't either. In a skill's reference pages, a flag in a code span on a line that doesn't tell anyone to use it is a note; code blocks still warn.
+  - Skill scripts that are tests (`x.test.sh`, `test_x.py`) and aren't named in SKILL.md report their security hits as notes.
+
+- `agents-md-shadowed` on a nested AGENTS.md (say `pkg/AGENTS.md` with a CLAUDE.md at the repo root and none in `pkg`) now says plainly that Claude Code never loads it. I tested this on 22 Dec 2026 with Claude Code 2.1.355: 0 of 6 runs loaded it, including runs where the root CLAUDE.md was just `@AGENTS.md` and runs where Claude had read a file in `pkg`. The message gives the two fixes that loaded it in 3 of 3 runs each: a `pkg/CLAUDE.md` with the line `@AGENTS.md`, or a `pkg/CLAUDE.md` symlinked to `pkg/AGENTS.md`. It no longer suggests the `/config` setting for this case, since I didn't test that.
+
+### Changed
+- Vendor docs re-read on 22 Dec 2026. Cursor is now Grok Build, and its two surfaces read rules differently:
+  - `asitis loads` and `load_plan` have a new tool, `grok-tui`, for the Grok Build Terminal UI. It loads AGENTS.md, AGENT.md, CLAUDE.md and CLAUDE.local.md from the repo root down to the start folder, and every plain `.md` directly in `.grok/rules`, `.claude/rules` and `.cursor/rules` each session with frontmatter stripped. It shows up by default when a project has Cursor or `.grok` files.
+  - `cursor` (the Agents Window, the old Cursor app) now counts a root CLAUDE.md, which Grok Build says is always applied.
+  - `cursor-rule-md-ignored` is on, as a warning: a `.md` file in `.cursor/rules` is ignored by the Agents Window and always loaded by the Terminal UI.
+  - The config scan reads `[permission]` rule patterns in `.grok/config.toml` for secrets and no longer reads `.cursor/cli.json`, which no Grok Build page mentions.
+- Copilot: VS Code's default Copilot harness reads AGENTS.md without a setting, so those files now count toward Copilot's launch total. CLAUDE.md is only read by the deprecated Local harness.
+- Devin (formerly Windsurf): `.devin/rules/*.md` and `.devin/global_rules.md` are recognised. `agents-md-unread-variant` no longer says AGENTS.local.md reaches no agent, since Devin loads it.
+- Claude Code subagents: `autoCompactWindow` is no longer an unknown key, and a subagent with a name but no description is reported as skipped. `find_steering_files` says Claude Code reads AGENTS.md on its own when there is no CLAUDE.md.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0411---2026-12-22) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0411---2026-12-22).
+
 ## [0.4.10] - 2026-12-14
 
 Fewer false alarms from `dead-command` and `sec-remote-exec`.

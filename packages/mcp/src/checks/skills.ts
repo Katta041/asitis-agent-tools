@@ -10,7 +10,8 @@
 // arguments inside !`...` commands) and subagents (no tools list, bypassPermissions).
 // Sources, read 14 October 2026:
 // - Claude Code skills docs (https://code.claude.com/docs/en/skills): allowed-tools "grants permission
-//   for the listed tools ... so Claude can use them without prompting you for approval"; !`<command>`
+//   for the listed tools ... so Claude can use them without prompting you for approval" (rechecked
+//   22 December 2026, now worded: it "lets Claude use the listed tools without prompting you for approval"); !`<command>`
 //   and ```! blocks run before the skill content is sent to Claude.
 // - Claude Code permissions docs (https://code.claude.com/docs/en/permissions): "Bash" and "Bash(*)" match
 //   all Bash commands; ":*" is a trailing wildcard; WebFetch(domain:...) scopes WebFetch.
@@ -259,6 +260,9 @@ async function listSkill(ctx: CheckContext, dirRel: string, stats: Stats, skillD
   return out;
 }
 
+/** A test file by name: x.test.ts, x.spec.js, x_test.go, test_x.py, x.test.sh. */
+const TEST_FILE = /\.(?:test|spec)\.[a-z0-9]{1,6}$|_test\.[a-z0-9]{1,6}$|^test_[^/]*\.py$/i;
+
 /** Scans one file in a skill folder. */
 async function scanFile(ctx: CheckContext, rel: string, stats: Stats, skillDoc: Doc | null, held: Held[] | null = null, own: OwnProject | null = null): Promise<void> {
   const name = path.posix.basename(rel);
@@ -339,7 +343,15 @@ async function scanFile(ctx: CheckContext, rel: string, stats: Stats, skillDoc: 
   const { text } = decode(buf);
   const firstLine = text.slice(0, Math.min(text.length, 200)).split(/\r?\n/, 1)[0] ?? "";
   const shell = SHELL_EXT.has(ext) || (shebang && /\b(?:ba|z|k|da|fi)?sh\b/.test(firstLine));
-  const hits = scanScript(text, "script", { shell });
+  let hits = scanScript(text, "script", { shell });
+  // A test file (x.test.ts, x_test.py, test_x.py, tests/...) holds test data: an injected string the
+  // test checks is dropped, a mode value an adapter test passes. Its hits are notes, unless SKILL.md
+  // names the file, which means the skill may run it. Rules reported once per skill keep their
+  // severity: a note here would only hand the one finding to the next file that names the flag.
+  const inSkill = skillDoc ? path.posix.relative(path.posix.dirname(skillDoc.file.rel), rel) : rel;
+  if (hits.length && (TEST_FILE.test(name) || inTestTree(inSkill)) && !(skillDoc && skillDoc.text.includes(name))) {
+    hits = hits.map((h) => (h.severity === "info" || ONCE_PER_SKILL.has(h.ruleId) ? h : { ...h, severity: "info", message: `${h.message} (reported as a note: this is a test file that SKILL.md does not mention, so this is most likely test data)` }));
+  }
   reportExtra(ctx, rel, "skill-script", text, hits, "script", held, own);
 }
 

@@ -24,9 +24,12 @@ export const SPEC_RULES: RuleMeta[] = [
   // Activated in 0.4.0 (checks/skill-triggers.ts). Skills docs and settings reference read 15 November 2026.
   rule({ id: "skill-listing-budget", category: "budget", defaultSeverity: "note", scope: "project", summary: "Skill descriptions that load together are longer than Claude Code's skill listing budget", why: "Claude Code fits skill names and descriptions into 1% of the context window (skillListingBudgetFraction 0.01; 8,000 characters is the documented fallback). Over the budget it keeps every name but drops the descriptions of the least-used skills, so Claude stops choosing them on its own.", source: SRC.skills }),
   rule({ id: "skill-shadowed-command", category: "format", defaultSeverity: "warning", scope: "project", summary: "A .claude/commands file has the same name as a skill, so the command never runs", why: "When a skill and a file in .claude/commands/ share a name, Claude Code runs the skill. Names are compared ignoring case.", source: SRC.skills }),
-  f("agent-name-format", "error", "Subagent name contains a colon, starts with a hyphen or is too long", "Claude Code skips such a subagent file.", SRC.subagents),
-  f("agent-enum", "error", "Subagent permissionMode, memory, isolation, color or effort has an unknown value", "Unknown values are rejected or ignored.", SRC.subagents),
-  f("agent-model", "warning", "model is not inherit, a Claude alias or a Claude model id", "An unknown model makes the subagent fail to start.", SRC.subagents),
+  f("agent-name-format", "error", "Subagent name contains a colon, starts with a hyphen or is too long", "Claude Code skips such a subagent file (names are at most 256 characters).", SRC.subagents),
+  // Sub-agents docs, rechecked 22 December 2026: permissionMode takes default, acceptEdits, auto, dontAsk,
+  // bypassPermissions, plan, "or manual as an alias for default"; model aliases are sonnet, opus, haiku
+  // and fable. Use these lists if agent-enum or agent-model is built.
+  f("agent-enum", "error", "Subagent permissionMode, memory, isolation, color or effort has an unknown value", "Unknown values are rejected or ignored. permissionMode also accepts manual, an alias for default.", SRC.subagents),
+  f("agent-model", "warning", "model is not inherit, a Claude alias or a Claude model id", "An unknown model makes the subagent fail to start. The aliases are sonnet, opus, haiku and fable.", SRC.subagents),
   f("agent-skills-limit", "warning", "Subagent lists more than 32 skills", "Claude Code loads at most 32.", SRC.subagents),
   f("agent-plugin-ignored-key", "warning", "Plugin subagent uses a field plugins ignore", "permissionMode, hooks, mcpServers and initialPrompt are ignored for plugin agents.", SRC.plugins),
   planned({ id: "bypass-permissions", category: "security", defaultSeverity: "warning", summary: "Subagent sets permissionMode: bypassPermissions", why: "The subagent runs tools without asking. Worth a reviewer's look even where the parent mode makes it a no-op.", source: SRC.subagents }),
@@ -36,23 +39,33 @@ export const SPEC_RULES: RuleMeta[] = [
   f("claude-md-too-large", "error", "CLAUDE.md is larger than 4 MiB", "Claude Code skips a larger file entirely.", SRC.memory),
   f("claude-local-misplaced", "warning", "CLAUDE.local.md inside .claude/", "Only ./CLAUDE.local.md is a documented location; this file is not loaded.", SRC.memory),
   f("rule-paths-budget", "warning", "Rule paths expand to more than 1,000 patterns", "Claude Code caps brace expansion of paths.", SRC.memory),
-  f("rule-paths-bracket", "note", "Rule paths glob has an unescaped [", "Square brackets are a character class; escape them as \\[ to match a literal bracket.", SRC.memory),
+  // Memory docs, path-specific rules (rechecked 22 December 2026): a [ that can't start a bracket
+  // expression makes that one pattern invalid ("the rule's other patterns keep working"); to match a
+  // literal [ "escape it inside single quotes, as in 'photos \[2024/**'".
+  f("rule-paths-bracket", "note", "Rule paths glob has an unescaped [", "A [ starts a bracket expression such as [abc]; one that can't be read as one makes that pattern match nothing, while the rule's other patterns keep working. To match a literal [, escape it inside single quotes, as in 'photos \\[2024/**'.", SRC.memory),
   // codex-override-shadow was reserved here and retired in 0.3.0: agents-md-unread-variant (drift)
   // already reports an AGENTS.override.md that hides its AGENTS.md from Codex.
   f("empty-instructions", "note", "Instruction file is empty or whitespace", "Codex skips empty files and Claude Code adds nothing.", SRC.codexAgentsMd),
   f("gemini-import-depth", "warning", "GEMINI.md import chain deeper than 5", "Gemini CLI stops importing at depth 5.", SRC.geminiMemport),
   f("gemini-import-outside", "warning", "GEMINI.md import resolves outside the project", "Gemini CLI rejects it without asking.", SRC.geminiMemport),
   f("output-style-field", "error", "Output style keep-coding-instructions or force-for-plugin is not a boolean", "Non-boolean values are not read.", SRC.outputStyles),
-  f("plugin-claude-md-ignored", "warning", "CLAUDE.md at a plugin root", "Claude Code never loads a plugin's own CLAUDE.md.", SRC.plugins),
+  f("plugin-claude-md-ignored", "warning", "CLAUDE.md at a plugin root", "Claude Code never loads a plugin's own CLAUDE.md.", SRC.pluginManifest),
   f("memory-modified-format", "note", "Memory file modified is not an ISO 8601 timestamp", "The memory docs define modified as ISO 8601.", SRC.memory),
 
   // Cursor, Copilot, Windsurf and Cline
-  f("cursor-rule-md-ignored", "error", "Plain .md file under .cursor/rules", "Cursor reads only .mdc files there; a .md file is ignored.", SRC.cursorRules),
-  f("cursor-ignored-fields", "note", "alwaysApply: true together with globs or description", "With alwaysApply, Cursor ignores globs and description.", SRC.cursorRules),
-  f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Cursor says .cursorrules will be deprecated; move to .cursor/rules/*.mdc.", "https://cursor.com/help/customization/rules"),
+  // Grok Build rules docs (Agents Window rules page and Terminal UI project-rules page, read 22 December 2026):
+  // "a .md file you put in .cursor/rules is ignored in the Agents Window and loaded in the Terminal UI",
+  // in full every session with globs or alwaysApply "stripped rather than applied". Not an error on
+  // either surface, so a warning. Activated in this release (lint.ts, kind grok-rule).
+  rule({ id: "cursor-rule-md-ignored", category: "format", defaultSeverity: "warning", summary: "Plain .md file in .cursor/rules: Agents Window ignores it, Terminal UI always loads it", why: "Grok Build (formerly Cursor) reads two ways. The Agents Window reads only .mdc files in .cursor/rules and ignores a .md file there. The Terminal UI loads that .md file in full every session with its frontmatter stripped, so globs, description and alwaysApply do nothing.", source: SRC.cursorRules }),
+  f("cursor-ignored-fields", "note", "alwaysApply: true together with globs or description", "With alwaysApply, Grok Build (formerly Cursor) ignores globs and description.", SRC.cursorRules),
+  f("cursor-legacy-deprecated", "note", ".cursorrules is the legacy format", "Grok Build (formerly Cursor) says .cursorrules is legacy and will be deprecated; move to .cursor/rules/*.mdc.", SRC.cursorRulesHelp),
   f("copilot-exclude-agent", "error", "excludeAgent is not code-review or cloud-agent", "Other values are not recognised; coding-agent was renamed to cloud-agent.", SRC.githubRepoInstructions),
   f("copilot-instructions-location", "warning", "*.instructions.md outside .github/instructions/", "VS Code looks for scoped instructions in .github/instructions/.", SRC.vscodeInstructions),
-  planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "Copilot code review reads only part of a long instructions file.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),
+  // GitHub "Customize code review" tutorial (rechecked 22 December 2026): "Limit any single instruction
+  // file to a maximum of about 1,000 lines. Beyond this, the quality of responses may deteriorate", and
+  // "too long (over 1,000 lines)" is listed under "Instructions are ignored". It does not say only part is read.
+  planned({ id: "copilot-review-length", category: "budget", defaultSeverity: "note", summary: "Copilot instructions longer than 1,000 lines", why: "GitHub advises keeping each instruction file to about 1,000 lines: beyond that the quality of Copilot code review's responses may deteriorate, and a file over 1,000 lines is a listed cause of ignored instructions.", source: "https://docs.github.com/en/copilot/tutorials/customize-code-review" }),
   f("prompt-agent-value", "warning", "Prompt file agent is not ask, agent, plan or a custom agent in the repo", "VS Code cannot route the prompt to an unknown agent.", SRC.vscodePromptFiles),
   f("prompt-mode-deprecated", "warning", "Prompt file uses mode", "mode is no longer documented; use agent.", SRC.vscodePromptFiles),
   f("chatmode-renamed", "warning", "*.chatmode.md file", "Chat modes are now custom agents; rename to .agent.md.", SRC.vscodeCustomAgents),
@@ -61,7 +74,8 @@ export const SPEC_RULES: RuleMeta[] = [
   f("custom-agent-infer", "warning", "Custom agent uses infer", "infer is retired; use disable-model-invocation or user-invocable.", SRC.githubCustomAgents),
   planned({ id: "custom-agent-prompt-size", category: "budget", defaultSeverity: "error", summary: "Custom agent body longer than 30,000 characters", why: "GitHub.com rejects a longer prompt.", source: SRC.githubCustomAgents }),
   f("custom-agent-github-ignored", "note", "argument-hint or handoffs on an agent GitHub.com runs", "GitHub.com ignores these fields.", SRC.githubCustomAgents),
-  f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob or manual", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
+  // Devin CLI rules page (read 22 December 2026) also accepts trigger: agent; include it if this is built.
+  f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob, manual or agent", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
   f("windsurf-trigger-incomplete", "warning", "glob trigger without globs, or model_decision without description", "The rule has nothing to match on.", SRC.windsurf),
   f("windsurf-legacy-file", "note", ".windsurfrules is the legacy single file", "Still read, but .devin/rules/*.md is the documented place.", SRC.windsurf),
   f("cline-paths-type", "error", "Cline rule paths is not a list of strings", "Cline expects an array of glob patterns.", SRC.cline),

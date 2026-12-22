@@ -1,0 +1,20 @@
+{
+  "name": "fixture-market",
+  "plugins": [
+    {
+      "name": "first",
+      "source": "./plugins/first",
+      "mcpServers": {
+        "shared": { "type": "http", "url": "https://iq.fixture-cloud.dev/v1/mcp" }
+      }
+    },
+    {
+      "name": "second",
+      "source": "./plugins/second",
+      "mcpServers": {
+        "shared": { "type": "http", "url": "https://iq.fixture-cloud.dev/v1/mcp" },
+        "modeling": { "command": "npx", "args": ["-y", "@fixture/modeling-mcp@latest"] }
+      }
+    }
+  ]
+}

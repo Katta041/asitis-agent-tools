@@ -57,9 +57,24 @@ export interface LoadsArgs {
   allowBroadRoot: boolean;
 }
 
-export const LOADS_TOOLS = ["claude-code", "codex", "gemini-cli", "cursor", "copilot", "kiro"] as const;
+export interface SendsArgs {
+  command: "sends";
+  /** The folder to scan, as given (default: the current folder). */
+  dir: string | undefined;
+  home: boolean;
+  format: "text" | "json" | "md";
+  failOn: SendsFailOn;
+  all: boolean;
+  allowBroadRoot: boolean;
+  allowPartial: boolean;
+}
 
-export type Parsed = LintArgs | BudgetArgs | LoadsArgs | { command: "help"; topic?: "lint" | "budget" | "loads" } | { command: "version" };
+export type SendsFailOn = "high" | "medium" | "info" | "never";
+export const SENDS_FAIL_ON: readonly SendsFailOn[] = ["high", "medium", "info", "never"];
+
+export const LOADS_TOOLS = ["claude-code", "codex", "gemini-cli", "cursor", "grok-tui", "copilot", "kiro"] as const;
+
+export type Parsed = LintArgs | BudgetArgs | LoadsArgs | SendsArgs | { command: "help"; topic?: "lint" | "budget" | "loads" | "sends" } | { command: "version" };
 
 /** "error, warning, note or never". */
 const orList = (xs: readonly string[]): string => `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
@@ -150,6 +165,10 @@ export function parse(argv: string[]): Parsed {
         tool: { type: "string", multiple: true },
         badge: { type: "boolean" },
         "allow-partial": { type: "boolean" },
+        json: { type: "boolean" },
+        md: { type: "boolean" },
+        all: { type: "boolean" },
+        home: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -160,17 +179,21 @@ export function parse(argv: string[]): Parsed {
   const { values: v, positionals } = parsed;
   if (v.help) {
     const topic = positionals[0];
-    return topic === "lint" || topic === "budget" || topic === "loads" ? { command: "help", topic } : { command: "help" };
+    return topic === "lint" || topic === "budget" || topic === "loads" || topic === "sends" ? { command: "help", topic } : { command: "help" };
   }
   if (v.version) return { command: "version" };
   const [command, ...rest] = positionals;
-  if (command === undefined) throw new UserError("no command given; run asitis lint, asitis budget, asitis loads or asitis --help");
+  if (command === undefined) throw new UserError("no command given; run asitis lint, asitis budget, asitis loads, asitis sends or asitis --help");
 
   const root = single("--root", v.root);
   const maxFileBytes = maxFileMb(single("--max-file-mb", v["max-file-mb"]));
   const allowBroadRoot = !!v["allow-broad-root"];
 
   if (command !== "loads" && v.tool?.length) throw new UserError("--tool only applies to asitis loads");
+  if (command !== "sends") {
+    for (const flag of ["json", "md", "all", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
+  }
+  if (command === "sends") return sendsArgs(v as Values, rest);
   if (command === "budget" || command === "loads") {
     for (const [flag, given] of [
       ["--fail-on", v["fail-on"]],
@@ -209,7 +232,7 @@ export function parse(argv: string[]): Parsed {
       allowBroadRoot,
     };
   }
-  if (command !== "lint") throw new UserError(`unknown command ${shown(command)}; the commands are lint, budget and loads`);
+  if (command !== "lint") throw new UserError(`unknown command ${shown(command)}; the commands are lint, budget, loads and sends`);
 
   const format = pick("--format", single("--format", v.format), FORMATS, "text");
   const writeBaseline = !!v["write-baseline"];
@@ -238,6 +261,37 @@ export function parse(argv: string[]): Parsed {
     allowBroadRoot,
     failOnHiddenSecurity: !!v["fail-on-hidden-security"],
     badge: !!v.badge,
+    allowPartial: !!v["allow-partial"],
+  };
+}
+
+type Values = Readonly<Record<string, string[] | string | boolean | undefined>>;
+
+function sendsArgs(v: Values, rest: string[]): SendsArgs {
+  for (const flag of ["config", "baseline", "include", "fix-preview", "max-files", "max-file-mb"]) {
+    if ((v[flag] as string[] | undefined)?.length) throw new UserError(`--${flag} does not apply to asitis sends`);
+  }
+  for (const flag of ["write-baseline", "quiet", "annotate-notes", "fail-on-hidden-security", "badge"]) {
+    if (v[flag]) throw new UserError(`--${flag} does not apply to asitis sends`);
+  }
+  if (rest.length > 1) throw new UserError("asitis sends takes one folder at a time");
+  const root = single("--root", v["root"] as string[] | undefined);
+  if (root !== undefined && rest.length) throw new UserError("give the folder either as an argument or with --root, not both");
+  const dir = rest[0] ?? root;
+  const home = !!v["home"];
+  if (home && dir !== undefined) throw new UserError("use either --home or a folder, not both");
+  const formatFlag = single("--format", v["format"] as string[] | undefined);
+  const picked = [v["json"] ? "json" : "", v["md"] ? "md" : "", formatFlag ?? ""].filter(Boolean);
+  if (new Set(picked).size > 1) throw new UserError("pick one output: --json, --md or --format");
+  const format = pick("--format", picked[0], ["text", "json", "md"] as const, "text");
+  return {
+    command: "sends",
+    dir,
+    home,
+    format,
+    failOn: pick("--fail-on", single("--fail-on", v["fail-on"] as string[] | undefined), SENDS_FAIL_ON, "never"),
+    all: !!v["all"],
+    allowBroadRoot: !!v["allow-broad-root"],
     allowPartial: !!v["allow-partial"],
   };
 }

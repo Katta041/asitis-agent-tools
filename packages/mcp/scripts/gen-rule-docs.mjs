@@ -31,7 +31,7 @@ export const SITE = "https://github.com/Katta041/asitis-agent-tools/blob/main/do
 /** The day the vendor pages behind the registry's source URLs were last read and checked. */
 const READ_ON = "14 October 2026";
 /** Rules whose sources were read later than READ_ON, when they were added or activated. */
-const READ_ON_BY_RULE = Object.fromEntries(["skill-description-vague", "skill-description-person", "skill-description-overlap", "skill-listing-budget", "skill-shadowed-command", "secret-in-steering"].map((id) => [id, "15 November 2026"]).concat([["stale-path", "16 November 2026"], ["dead-command", "16 November 2026"]]));
+const READ_ON_BY_RULE = Object.fromEntries(["skill-description-vague", "skill-description-person", "skill-description-overlap", "skill-listing-budget", "skill-shadowed-command", "secret-in-steering"].map((id) => [id, "15 November 2026"]).concat([["stale-path", "16 November 2026"], ["dead-command", "16 November 2026"], ["cursor-rule-md-ignored", "22 December 2026"], ["never-applied", "22 December 2026"]]));
 
 /** Rules with options besides severity (RULE_OPTIONS in src/config.ts), for the configure section. */
 const RULE_OPTION_DOCS = {
@@ -67,21 +67,23 @@ const SOURCE_LABELS = {
   "https://code.claude.com/docs/en/hooks": "Claude Code docs: Hooks",
   "https://code.claude.com/docs/en/settings": "Claude Code docs: Settings",
   "https://code.claude.com/docs/en/settings-reference": "Claude Code docs: Settings reference",
-  "https://code.claude.com/docs/en/plugins-reference": "Claude Code docs: Plugins reference",
+  "https://code.claude.com/docs/en/plugins/components": "Claude Code docs: Plugin components",
+  "https://code.claude.com/docs/en/plugins/manifest-reference": "Claude Code docs: Plugin manifest reference",
   "https://code.claude.com/docs/en/output-styles": "Claude Code docs: Output styles",
   "https://agentskills.io/specification": "Agent Skills specification",
   "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview": "Claude API docs: Agent Skills overview",
   "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices": "Claude API docs: Skill authoring best practices",
-  "https://cursor.com/docs/context/rules": "Cursor docs: Rules",
+  "https://docs.grok.com/build/agents-window/rules": "Grok Build (formerly Cursor) docs: Rules",
+  "https://docs.grok.com/build/agents-window/help/customization/rules": "Grok Build (formerly Cursor) help: Rules",
   "https://code.visualstudio.com/docs/agent-customization/custom-instructions": "VS Code docs: Custom instructions",
   "https://code.visualstudio.com/docs/agent-customization/prompt-files": "VS Code docs: Prompt files",
   "https://code.visualstudio.com/docs/agent-customization/custom-agents": "VS Code docs: Custom agents",
   "https://docs.github.com/en/copilot/reference/custom-agents-configuration": "GitHub docs: Custom agents configuration",
-  "https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions": "GitHub docs: Repository custom instructions",
+  "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions": "GitHub docs: Repository custom instructions",
   "https://learn.chatgpt.com/docs/agent-configuration/agents-md": "Codex docs: AGENTS.md",
   "https://agents.md/": "agents.md",
   "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/memport.md": "Gemini CLI docs: Memory import processor",
-  "https://docs.devin.ai/desktop/cascade/memories": "Windsurf docs: Memories and rules",
+  "https://docs.devin.ai/desktop/devin-local/customizations": "Devin Desktop (formerly Windsurf) docs: Customizations",
   "https://docs.cline.bot/customization/cline-rules": "Cline docs: Rules",
   "https://github.blog/changelog/2025-05-01-github-now-provides-a-warning-about-hidden-unicode-text/": "GitHub changelog: Warning about hidden Unicode text",
   "https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents": "Pillar Security: Rules File Backdoor",

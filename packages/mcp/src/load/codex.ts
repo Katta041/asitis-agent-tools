@@ -1,6 +1,7 @@
 // Codex CLI: the AGENTS.md chain from the project root down to the start folder.
 //
-// Codex AGENTS.md guide (DOC.codexAgentsMd, read 15 November 2026) and codex-rs agents_md.rs:
+// Codex AGENTS.md guide (DOC.codexAgentsMd, read 15 November 2026, rechecked 22 December 2026) and
+// codex-rs agents_md.rs:
 // - the project root is typically the Git root; Codex walks from there down to the working folder
 //   and stops there (files below it do not load);
 // - one file per folder: AGENTS.override.md, else AGENTS.md, else a configured fallback name;

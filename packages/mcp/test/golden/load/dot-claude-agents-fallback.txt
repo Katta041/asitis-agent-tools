@@ -10,4 +10,7 @@ skipped .claude/AGENTS.md: Codex reads AGENTS.md in each folder, not .claude/AGE
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-setting (not counted) file AGENTS.md [documented]
+launch file AGENTS.md [documented]
+
+## grok-tui from (root)
+launch file AGENTS.md [assumed]

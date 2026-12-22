@@ -1,4 +1,4 @@
-# asitis CLI contract (0.4.10)
+# asitis CLI contract (0.4.11)
 
 This is the fixed contract for the `asitis` command, its output formats and the code seams behind them. The CLI (WP1), the GitHub Action and pre-commit hook (WP3), config and baseline (WP2) and fixes (WP7) build against it. If something here is wrong or missing, ask the WP0 owner to change this file; do not work around it in a track.
 
@@ -9,11 +9,11 @@ Types named here live in `packages/mcp/src/findings.ts` and `packages/mcp/src/pr
 - A second bin, `asitis`, in `@asitis/mcp`: `"bin": { "asitis-mcp": "dist/asitis-mcp.mjs", "asitis": "dist/asitis.mjs" }`.
 - Entry: `packages/mcp/src/cli/asitis.ts`. Built by `scripts/build.mjs` as a second bundle, `dist/asitis.mjs`, with the same banner, target and minify settings as the server bundle.
 - Copies, each pinned by SHA-256 in a `VERSION` file next to it: `plugins/asitis/server/asitis.mjs` and `action/asitis.mjs`. `npm run sync-plugin` writes all three; CI checks all three pins.
-- Run without installing: `npx -y asitis@0.4.10 lint`.
+- Run without installing: `npx -y asitis@0.4.11 lint`.
 - `asitis-mcp` does not get a `lint` subcommand. It treats positionals as root folders and that stays.
 - The bundle follows the server's rules: no write, exec or network code, no `child_process`, `net`, `http`, `https`, `http2`, `dns`, `tls`, `dgram`, `worker_threads` or `cluster`. It may import the Node modules the server bundle already imports (`node:fs`, `node:path`, `node:crypto`, `node:os`, `node:util`, `node:process`) and nothing else. Output goes to stdout and stderr only; files come from shell redirects.
 
-### `@asitis/cli` (planned; not shipped as of 0.4.10)
+### `@asitis/cli` (planned; not shipped as of 0.4.11)
 
 A thin package so `npm search` finds the linter under its own name:
 
@@ -32,9 +32,11 @@ asitis lint [paths...] [--root <dir>] [--format text|json|sarif|github]
             [--fail-on-hidden-security] [--badge] [--allow-partial]
 asitis budget [file] [--root <dir>] [--format text|json] [--max-file-mb <n>]
 asitis loads [dir] [--root <dir>] [--tool <list>] [--format text|json] [--max-file-mb <n>]
+asitis sends [dir] [--home] [--json | --md | --format text|json|md] [--all]
+             [--fail-on high|medium|info|never] [--allow-partial]
 asitis --version
 asitis --help
-asitis lint --help | asitis budget --help | asitis loads --help
+asitis lint --help | asitis budget --help | asitis loads --help | asitis sends --help
 ```
 
 | Flag | Default | Meaning |
@@ -122,6 +124,10 @@ For `--fix-preview` with `text`, print `fixPreview(project, safety)` from `fix.t
 `asitis budget [file]` prints what each agent loads at the start of every session, the same report as the MCP `context_budget` tool: per agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot, and Kiro when the project has `.kiro/steering/`) a total and one line per file, largest agent first. With a file, it counts that file and its imports only. `--format json` prints the structured report. Token counts are local estimates. It exits 0 when the count ran, and 2 for the usual user errors; it has no `--fail-on`. A walk cut short prints the reason on stderr (`asitis: <reason>; the totals above may be low`).
 
 `asitis loads [dir]` prints what each agent loads when a session starts in `dir` (default: the root), the same report as the MCP `load_plan` tool: per agent, the files that load at launch with their imports, the files that load later and when, what is cut, what is never read and why, and totals. `dir` is relative to the current folder and must be inside the root; pass the repository root with `--root` so files above `dir` count. `--tool` takes a comma-separated list of claude-code, codex, gemini-cli, cursor, copilot and kiro. With no `--tool` it shows the first five, and kiro as well when the project has `.kiro/steering/`. `--format json` prints the structured report with `schemaVersion: 1`. It exits 0 when it ran and 2 for the usual user errors (folder not found, not a folder, outside the root, unknown tool). When the root has no `.git` entry it says so on stderr, since files above the root may be missing.
+
+## Sends
+
+`asitis sends [dir]` lists every outside host the agent setup in `dir` (default: the current folder, which becomes the root) can send data to, the same scan as the MCP `sends` tool; [`sends.md`](sends.md) has what it reads and the levels. `--root <dir>` works as another way to give the folder; giving both is exit 2. `--home` scans your own agent config instead, from `HOME` (or `USERPROFILE`) in the environment; it can't be combined with a folder. Output is text by default, `--json` (or `--format json`, with `schemaVersion: 1`) or `--md` (a markdown table); two of them at once is exit 2. `--all` lists plain downloads and every finding per host. Exit codes are the same as `lint`: 0, or 1 when a finding is at or above `--fail-on` (`high`, `medium`, `info` or `never`, default `never`); 2 for user errors (folder not found, not a folder, home folder or filesystem root without `--allow-broad-root`, a lint-only flag); 3 for a bug; 4 when the walk stopped at 60,000 files or the time limit, with one line on stderr, unless `--allow-partial`. The lint-only flags (`--include`, `--config`, `--baseline`, `--fix-preview` and the rest) are exit 2 here, and `--json`, `--md`, `--all` and `--home` are exit 2 on the other commands.
 
 `project.notes` are one-line notices (for example an `include` value that is not available yet). Print them to stderr for `json` and `sarif`, after the summary for `text`, and as `::notice::` lines for `github`.
 
@@ -382,19 +388,21 @@ One workflow command per unsuppressed finding:
 - `lint_steering` takes `include?: ("skills" | "config" | "config-local")[]`. Without it nothing beyond markdown is read, as in 0.2.5. With a value whose scan is not available yet, the result ends with a notice line and nothing extra is read.
 - `lint_steering` text leaves suppressed findings out of the listing and says `N suppressed findings not listed.` at the end. `structuredContent.summary.suppressed` appears only when it is above 0, so 0.2.5 output stays byte-identical.
 - `suggest_fixes {path?, paths?, rules?, safety?: "safe" | "all"}` is registered against `suggestFixes()` in `fix.ts`. WP7 owns its body and wording and never edits `server.ts`.
+- `sends {all?: boolean}` scans the primary root only (never an extra `--root`, never a home folder). The text starts with the header line and the untrusted-data notice, lists at most 25 hosts per section and is cut at 24,000 characters; `structuredContent` (with `--structured`) has the result as JSON with at most 300 findings and `findingCount`.
 - Results stay text-only by default; `--structured` adds the JSON.
 
 ## Read classes
 
-`paths.ts` has six read classes. Markdown is the only one the server uses for steering files by default; `asitisrc` reads AsItIs's own config, and `gitmodules` reads one file, the root `.gitmodules`, only when a relative link is missing (to tell a submodule that is not checked out from a broken link). `project-files` reads `package.json` and Makefiles for script and target names, only with include `config`, so `dead-command` runs only then. It also reads files named `.gitignore` in every run, for their patterns: `stale-path`, which is on by default, skips paths they cover.
+`paths.ts` has seven read classes. Markdown is the only one the server uses for steering files by default; `asitisrc` reads AsItIs's own config, and `gitmodules` reads one file, the root `.gitmodules`, only when a relative link is missing (to tell a submodule that is not checked out from a broken link). `project-files` reads `package.json` and Makefiles for script and target names, only with include `config`, so `dead-command` runs only then. It also reads files named `.gitignore` in every run, for their patterns: `stale-path`, which is on by default, skips paths they cover.
 
 | Class | Policy file | Owner | Opened by |
 |---|---|---|---|
 | `markdown` | `policyRefusal` in `paths.ts` | WP0 | every tool |
 | `asitisrc` | `policy/asitisrc.ts` | WP2 | `config.ts`, `baseline.ts` |
 | `skill-script` | `policy/skill-script.ts` | WP5 | `checks/skills.ts` (include `skills`) |
-| `agent-config` | `policy/agent-config.ts` | WP6 | `checks/agent-config.ts` (include `config`): the fixed config files, `.cursor/cli.json`, files named exactly `.gitignore`, and `<uuid>.jsonl` files with a 4 KB limit (`checks/agent-leaks.ts`); also the root `package.json` and `pyproject.toml`, for the project's own name and URLs only (`checks/own.ts`) |
+| `agent-config` | `policy/agent-config.ts` | WP6 | `checks/agent-config.ts` (include `config`): the fixed config files, `.grok/config.toml`, files named exactly `.gitignore`, and `<uuid>.jsonl` files with a 4 KB limit (`checks/agent-leaks.ts`); also the root `package.json` and `pyproject.toml`, for the project's own name and URLs only (`checks/own.ts`) |
 | `gitmodules` | `policy/gitmodules.ts` | release | `lint.ts` (broken-link): the root `.gitmodules`, 64 KB at most, only its `path =` lines |
+| `sends` | `policy/sends.ts` | sends | `sends/scan.ts` (the `sends` tool and `asitis sends`): markdown and steering files, scripts, and agent config files by name (MCP config, `settings*.json`, `config.toml`, `hooks.json`, `plugin.json`, `marketplace.json`, `gemini-extension.json`, `kimi.plugin.json`, Cursor's `environment.json`), 512 KB at most; `.claude.json` only at the top of the root with the `home` grant, which only `asitis sends --home` passes |
 | `project-files` | `policy/project-files.ts` | 0.4.4 | `refs.ts` (dead-command with include `config`; the .gitignore lookups of stale-path in every run): files named exactly `package.json`, `Makefile`, `makefile`, `GNUmakefile` or `.gitignore` (the last needs no include), 1 MB at most; only script, dependency, target and ignore-pattern names are kept |
 
 `sandbox.openAs(readClass, path, { baseDir?, headBytes?, grants? })` applies the shared refusals (`commonRefusal`: Windows streams and devices, `.env*`, `.git`, `node_modules`), then the class policy, to the path as asked and to the real path. `headBytes` reads only the first bytes (magic-byte checks) and skips the size limit. `grants` passes the call's include values, so the agent-config policy can allow `.claude/settings.local.json` only for `config-local`. The policy stubs refuse everything until their track lands. `sandbox.listDir(path)` lists a folder without following symlinks or reading files.

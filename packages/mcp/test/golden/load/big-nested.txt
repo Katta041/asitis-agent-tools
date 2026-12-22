@@ -3,5 +3,13 @@ launch file CLAUDE.md [canary]
 on-read (not counted) file pkg/CLAUDE.md [canary]
 warning pkg/CLAUDE.md is 45,007 characters and loads on demand; Claude Code's docs say such files are cut at 40,000 characters on a 200K context window (2.1.309 and later), though a canary on 2.1.312 still saw the end. Keep it under 40,000 characters, or split it into rules
 
+## cursor from (root)
+launch file CLAUDE.md [documented]
+on-read (not counted) file pkg/CLAUDE.md [documented]
+
 ## copilot from (root)
 setting (not counted) file CLAUDE.md [documented]
+
+## grok-tui from (root)
+launch file CLAUDE.md [documented]
+skipped pkg/CLAUDE.md: in pkg, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]

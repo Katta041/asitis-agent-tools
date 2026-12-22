@@ -7,3 +7,6 @@ skipped .claude/AGENTS.md: Codex reads AGENTS.md in each folder, not .claude/AGE
 
 ## copilot from (root)
 setting (not counted) file .claude/CLAUDE.md [documented]
+
+## grok-tui from (root)
+skipped .claude/CLAUDE.md: the Terminal UI reads CLAUDE.md in a folder itself, not in its .claude folder [assumed]
