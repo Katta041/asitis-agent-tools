@@ -151,3 +151,43 @@ describe("Grok Build Terminal UI (tool grok-tui)", () => {
     }
   });
 });
+
+describe("Claude Code reads AGENTS.md on its own (memory docs, v2.1.277+)", () => {
+  test("the root AGENTS.md label says when Claude Code reads it, not only through an import", () => {
+    const root = classify("AGENTS.md").tools.find((t) => t.startsWith("claude-code"));
+    expect(root).toBe("claude-code (when no CLAUDE.md or CLAUDE.local.md is in the start folder or above it; otherwise only through @AGENTS.md)");
+  });
+  test("a nested AGENTS.md lists Claude Code too, with its condition", () => {
+    const nested = classify("packages/api/AGENTS.md");
+    expect(nested.tools).toContain("claude-code (once Claude reads a file here, when no CLAUDE.md or CLAUDE.local.md shadows it)");
+    expect(nested.tools).toEqual(expect.arrayContaining(["codex", "cursor", "grok-tui", "copilot"]));
+  });
+  test("CLAUDE.md lists the Grok Build surfaces; .claude/CLAUDE.md stays Claude Code only", () => {
+    expect(classify("CLAUDE.md").tools).toEqual(["claude-code", "cursor", "grok-tui"]);
+    expect(classify(".claude/CLAUDE.md").tools).toEqual(["claude-code"]);
+  });
+});
+
+describe("subagent fields (sub-agents docs, read 22 December 2026)", () => {
+  const agent = (fm: string): string => `---\n${fm}\n---\n\nYou review code.\n`;
+  test("autoCompactWindow, permissionMode: manual and model: fable are not reported", async () => {
+    const root = project({ ".claude/agents/reviewer.md": agent("name: reviewer\ndescription: Reviews diffs. Use after edits.\nmodel: fable\npermissionMode: manual\nautoCompactWindow: 200000") });
+    const f = (await lint(root)).filter((x) => x.severity !== "note");
+    expect(f.map((x) => `${x.ruleId} ${x.message}`)).toEqual([]);
+  });
+  test("a misspelled autoCompactWindow is still an unknown key, and the message names the real one", async () => {
+    const root = project({ ".claude/agents/reviewer.md": agent("name: reviewer\ndescription: Reviews diffs.\nautoCompactWindw: 200000") });
+    const f = of(await lint(root), "unknown-key");
+    expect(f.map((x) => x.line)).toEqual([4]);
+    expect(f[0]!.message).toContain("autoCompactWindow");
+  });
+  test("a name with no description says Claude Code skips the file; no name says it is documentation", async () => {
+    const root = project({
+      ".claude/agents/a.md": agent("name: a"),
+      ".claude/agents/b.md": agent("description: Reviews diffs."),
+    });
+    const f = await lint(root);
+    expect(of(f, "missing-description").find((x) => x.path.endsWith("a.md"))?.message).toContain("Claude Code skips a subagent that has a name but no description");
+    expect(of(f, "missing-name").find((x) => x.path.endsWith("b.md"))?.message).toContain("treats this file as documentation kept beside your agents");
+  });
+});

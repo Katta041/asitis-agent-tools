@@ -70,8 +70,10 @@ const COMMAND_KEYS = SKILL_KEYS.filter((k) => k !== "name" && k !== "paths");
 const KNOWN_KEYS: Partial<Record<Kind, { keys: string[]; reader: string }>> = {
   skill: { keys: SKILL_KEYS, reader: "Claude Code or the Agent Skills spec" },
   "claude-command": { keys: COMMAND_KEYS, reader: "Claude Code commands (they take skill fields except name and paths)" },
+  // Sub-agents docs, frontmatter table (rechecked 22 December 2026): autoCompactWindow added, "a token
+  // count of 100000 or more. Requires Claude Code v2.1.296 or later".
   "claude-agent": {
-    keys: ["name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns", "skills", "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt", "experimental"],
+    keys: ["name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns", "autoCompactWindow", "skills", "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt", "experimental"],
     reader: "Claude Code subagents",
   },
   // Claude Code memory docs: "paths is the only field Claude Code reads from a rule".
@@ -237,7 +239,7 @@ const KEY_TYPE: Record<string, "bool" | "string" | "list" | "map" | "number"> = 
   context: "string", agent: "string", shell: "string", license: "string", compatibility: "string", permissionMode: "string",
   color: "string", initialPrompt: "string", applyTo: "string", mode: "string", trigger: "string", type: "string", isolation: "string",
   "allowed-tools": "list", "disallowed-tools": "list", paths: "list", tools: "list", disallowedTools: "list", globs: "list", skills: "list",
-  metadata: "map", hooks: "map", maxTurns: "number",
+  metadata: "map", hooks: "map", maxTurns: "number", autoCompactWindow: "number",
 };
 
 /** Whether a value has the kind the named key takes. A string fits a list key, which also takes one string. */
@@ -362,8 +364,14 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const readme = /^readme\.md$/i.test(path.posix.basename(doc.file.rel));
     if (!fm.present && !fm.problems.length && !readme) c.add("error", "missing-frontmatter", "No frontmatter, so Claude Code treats this file as documentation, not a subagent; if it should be a subagent, start it with frontmatter that has name and description");
     if (data) {
-      if (!str(data["name"])) c.add("error", "missing-name", "name is required for a Claude Code subagent");
-      if (!str(data["description"])) c.add("error", "missing-description", "description is required: Claude uses it to decide when to delegate");
+      // Sub-agents docs, "Subagent files Claude Code skips" (read 22 December 2026): with no name the file
+      // is "documentation kept beside your agents"; with "a name but no description: Claude Code skips
+      // the file and writes the reason to the debug log".
+      const named = !!str(data["name"]);
+      if (!named) c.add("error", "missing-name", "No name, so Claude Code treats this file as documentation kept beside your agents, not a subagent; add name and description if it should be one");
+      if (!str(data["description"])) {
+        c.add("error", "missing-description", named ? "Claude Code skips a subagent that has a name but no description (the reason goes to its debug log); add a description that says when Claude should delegate to it" : "description is required: Claude uses it to decide when to delegate");
+      }
       if (data["tools"] !== undefined && !isStrOrList(data["tools"])) {
         c.add("error", "field-type", `tools must be a comma-separated string or a list${isMap(data["tools"]) && openCodeAgent(data) ? "; a map of tool names to true or false is OpenCode's format, which Claude Code does not read" : ""}`, line("tools"));
       }

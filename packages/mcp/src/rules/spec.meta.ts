@@ -24,9 +24,12 @@ export const SPEC_RULES: RuleMeta[] = [
   // Activated in 0.4.0 (checks/skill-triggers.ts). Skills docs and settings reference read 15 November 2026.
   rule({ id: "skill-listing-budget", category: "budget", defaultSeverity: "note", scope: "project", summary: "Skill descriptions that load together are longer than Claude Code's skill listing budget", why: "Claude Code fits skill names and descriptions into 1% of the context window (skillListingBudgetFraction 0.01; 8,000 characters is the documented fallback). Over the budget it keeps every name but drops the descriptions of the least-used skills, so Claude stops choosing them on its own.", source: SRC.skills }),
   rule({ id: "skill-shadowed-command", category: "format", defaultSeverity: "warning", scope: "project", summary: "A .claude/commands file has the same name as a skill, so the command never runs", why: "When a skill and a file in .claude/commands/ share a name, Claude Code runs the skill. Names are compared ignoring case.", source: SRC.skills }),
-  f("agent-name-format", "error", "Subagent name contains a colon, starts with a hyphen or is too long", "Claude Code skips such a subagent file.", SRC.subagents),
-  f("agent-enum", "error", "Subagent permissionMode, memory, isolation, color or effort has an unknown value", "Unknown values are rejected or ignored.", SRC.subagents),
-  f("agent-model", "warning", "model is not inherit, a Claude alias or a Claude model id", "An unknown model makes the subagent fail to start.", SRC.subagents),
+  f("agent-name-format", "error", "Subagent name contains a colon, starts with a hyphen or is too long", "Claude Code skips such a subagent file (names are at most 256 characters).", SRC.subagents),
+  // Sub-agents docs, rechecked 22 December 2026: permissionMode takes default, acceptEdits, auto, dontAsk,
+  // bypassPermissions, plan, "or manual as an alias for default"; model aliases are sonnet, opus, haiku
+  // and fable. Use these lists if agent-enum or agent-model is built.
+  f("agent-enum", "error", "Subagent permissionMode, memory, isolation, color or effort has an unknown value", "Unknown values are rejected or ignored. permissionMode also accepts manual, an alias for default.", SRC.subagents),
+  f("agent-model", "warning", "model is not inherit, a Claude alias or a Claude model id", "An unknown model makes the subagent fail to start. The aliases are sonnet, opus, haiku and fable.", SRC.subagents),
   f("agent-skills-limit", "warning", "Subagent lists more than 32 skills", "Claude Code loads at most 32.", SRC.subagents),
   f("agent-plugin-ignored-key", "warning", "Plugin subagent uses a field plugins ignore", "permissionMode, hooks, mcpServers and initialPrompt are ignored for plugin agents.", SRC.plugins),
   planned({ id: "bypass-permissions", category: "security", defaultSeverity: "warning", summary: "Subagent sets permissionMode: bypassPermissions", why: "The subagent runs tools without asking. Worth a reviewer's look even where the parent mode makes it a no-op.", source: SRC.subagents }),
