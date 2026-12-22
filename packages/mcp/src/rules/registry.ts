@@ -13,6 +13,7 @@ import { SKILLS_RULES } from "./skills.meta.js";
 import { SKILL_TRIGGER_RULES } from "./skill-triggers.meta.js";
 import { SPEC_RULES } from "./spec.meta.js";
 import { SUPPRESS_RULES } from "./suppress.meta.js";
+import { UNLOADED_RULES } from "./unloaded.meta.js";
 import type { RuleMeta } from "./types.js";
 
 export type { RuleMeta, RuleStatus } from "./types.js";
@@ -29,6 +30,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "skill-triggers", owner: "0.4.0 track 2", rules: SKILL_TRIGGER_RULES },
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
   { name: "claude-config", owner: "0.4.14 claude-config-dead", rules: CLAUDE_CONFIG_RULES },
+  { name: "unloaded", owner: "0.4.14 unloaded-files", rules: UNLOADED_RULES },
 ];
 
 export const RULES: ReadonlyMap<string, RuleMeta> = (() => {
