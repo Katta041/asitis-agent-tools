@@ -4,7 +4,8 @@
 // refuses everything unless the call passed include "config", and even then it allows only these
 // files at the top of the root folder:
 //   .claude/settings.json, .mcp.json, .cursor/mcp.json, .grok/config.toml, .vscode/mcp.json,
-//   .gemini/settings.json
+//   .gemini/settings.json, .copilot/mcp-config.json (Copilot CLI 1.0.129, 18 December 2026: "Load ...
+//   MCP servers from .copilot/mcp-config.json")
 // (.cursor/cli.json was on this list until 22 December 2026, when no Grok Build page documented it any
 // more; the Terminal UI keeps allow and deny rules in .grok/config.toml.)
 // and, for the project's own name and URLs only, the root package.json and pyproject.toml.
@@ -22,7 +23,7 @@
 import type { ReadPolicy } from "../paths.js";
 
 /** Files the audit reads with include "config", root-relative, lower case. */
-export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".grok/config.toml", ".vscode/mcp.json", ".gemini/settings.json"];
+export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".grok/config.toml", ".vscode/mcp.json", ".gemini/settings.json", ".copilot/mcp-config.json"];
 /** Root manifests read with include "config" for the project's own name and URLs only. */
 export const AGENT_CONFIG_MANIFESTS: readonly string[] = ["package.json", "pyproject.toml"];
 /** Read only with include "config-local". */

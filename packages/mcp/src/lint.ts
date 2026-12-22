@@ -123,6 +123,8 @@ async function claudeReadsAgentsMd(doc: Doc, sandbox: Sandbox): Promise<boolean>
   return true;
 }
 const KIRO_INCLUSION = ["always", "fileMatch", "manual", "auto"];
+/** Custom agent fields only VS Code's deprecated Local harness reads (custom agent file reference, 15 December 2026). */
+const CUSTOM_AGENT_LOCAL_ONLY = ["handoffs", "agents", "argument-hint", "advancedOptions"];
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Claude API skill upload rules (platform.claude.com Agent Skills overview): no reserved words, no XML tags. */
 const RESERVED_WORDS = ["anthropic", "claude"];
@@ -264,10 +266,11 @@ const isStrOrList = (v: unknown): boolean => typeof v === "string" || (Array.isA
 
 /**
  * Skill folders that Claude Code or another Agent Skills reader loads: .claude/skills and the same
- * layout under .agents, .codex, .cursor, .github, .opencode and .gemini, a repository's top-level
+ * layout under .agents, .codex, .cursor, .github, .opencode, .gemini and .copilot (Copilot CLI 1.0.129,
+ * 18 December 2026: "Load project skills from .copilot/skills/"), a repository's top-level
  * skills/, and a plugin's skills/ (plugins/<name>/skills/).
  */
-const SPEC_SKILL_DIR = /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|gemini)\/skills\/|^skills\/|(?:^|\/)plugins\/[^/]+\/skills\//;
+const SPEC_SKILL_DIR = /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|gemini|copilot)\/skills\/|^skills\/|(?:^|\/)plugins\/[^/]+\/skills\//;
 
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
@@ -431,6 +434,15 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
         if (!str(data["description"])?.trim()) c.add("warning", "missing-description", "No description with inclusion: auto. The Kiro docs list description as required: Kiro matches it against the request to decide when to load this file", line("inclusion"));
       }
     }
+  } else if (kind === "custom-agent") {
+    // VS Code custom agent file reference (page dated 15 December 2026): "Copilot doesn't accept handoffs,
+    // agents, argument-hint, or advancedOptions"; the Local harness that does "is deprecated and will be
+    // removed in February 2027". GitHub's custom agents reference: argument-hint and handoffs are ignored.
+    const local = data ? CUSTOM_AGENT_LOCAL_ONLY.filter((k) => data[k] !== undefined) : [];
+    if (local.length) {
+      const handoffs = local.includes("handoffs") ? ". VS Code's experimental Agent Host handoffs setting (chat.agentHost.handoffs.enabled) translates handoffs, but nothing else does" : "";
+      c.add("info", "custom-agent-github-ignored", `${local.join(", ")}: VS Code's default Copilot harness doesn't accept ${local.length === 1 ? "this field" : "these fields"} and Copilot on GitHub.com ignores argument-hint and handoffs. Only the Local harness reads them, and VS Code removes it in February 2027${handoffs}. Move what they do into the agent's instructions, or keep them only while your team still uses the Local harness`, line(local[0]!));
+    }
   } else if (kind === "memory-topic") {
     if (!fm.present && !fm.problems.length) c.add("info", "missing-frontmatter", "Memory topic files usually carry name, description and type frontmatter");
     if (data) {
@@ -527,8 +539,8 @@ function checkLength(doc: Doc, c: Collector, tokens: number): void {
   // held to it; legacy .windsurf files and .windsurfrules still are, until the limit is confirmed gone.
   if (kind === "windsurf-rule" && !/(?:^|\/)\.devin\//.test(doc.file.rel) && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
   if (kind === "memory-index") {
-    if (lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load`, VENDOR.memoryIndexLines + 1);
-    if (bytes > VENDOR.memoryIndexBytes) c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Claude Code loads only the first 25 KB of MEMORY.md`);
+    if (lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load. Claude Code 2.1.354 and later also warns about this at startup and in /status`, VENDOR.memoryIndexLines + 1);
+    if (bytes > VENDOR.memoryIndexBytes) c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Claude Code loads only the first 25 KB of MEMORY.md. Claude Code 2.1.354 and later also warns about this at startup and in /status`);
   }
   if (doc.kind.load === "every-session" && tokens > 5000) {
     c.add("info", "context-cost", `About ${tokens.toLocaleString("en-US")} tokens load every session, and long steering files are followed less reliably; move topic-specific parts into files that load only when needed (path-scoped rules, skills or linked docs)`);

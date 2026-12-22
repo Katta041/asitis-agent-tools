@@ -397,6 +397,15 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (reason) skipped.push({ path: rel, reason, ...behaviour(TOOL, "variants-never-read", "documented", /\.agents\/rules/.test(rel) ? DOC.antigravityRules : DOC.claudeAgentsMd) });
   }
 
+  // 6. REVIEW.md (Code Review docs, read 23 December 2026): read by Code Review and /code-review
+  // (root file from v2.1.333, subfolder files from v2.1.334), never by a coding session.
+  for (const d of primary) {
+    if (d.kind.kind !== "review-md") continue;
+    const rootFile = d.file.rel === "REVIEW.md";
+    const scope = rootFile ? "" : dirOf(d.file.rel);
+    steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: approxTokens(d.text), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
+  }
+
   if (external.length) {
     const first = external.slice(0, 3).join(", ");
     const one = external.length === 1;

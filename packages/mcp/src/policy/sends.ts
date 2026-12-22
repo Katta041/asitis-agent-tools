@@ -6,7 +6,8 @@
 //   hook command names them;
 // - agent config files by name: MCP config (.mcp.json, mcp.json, mcp_config.json, mcp.*.json,
 //   *.mcp.json), settings*.json, config.toml, hooks.json, plugin.json, kimi.plugin.json,
-//   gemini-extension.json, marketplace.json and Cursor's environment.json.
+//   gemini-extension.json, marketplace.json and Cursor's environment.json, and Copilot CLI's
+//   .copilot/mcp-config.json.
 // ~/.claude.json, Claude Code's own state, is read only with the "home" grant, which only the
 // asitis sends --home command passes, and only at the top of the root (the home folder). The
 // scan uses its mcpServers keys and shows a project's folder name, never its path. The MCP tool
@@ -47,6 +48,8 @@ export const SENDS_POLICY: ReadPolicy = {
     if ([".md", ".mdc", ".markdown"].includes(ext) || STEERING.has(base)) return null;
     if (SCRIPT_EXTENSIONS.has(ext)) return null;
     if (sendsConfigName(base)) return null;
+    // Copilot CLI's MCP config (1.0.129 loads a project's own too), only inside a .copilot folder.
+    if (base === "mcp-config.json" && /(?:^|\/)\.copilot\/mcp-config\.json$/i.test(relPosix)) return null;
     return `${relPosix} is not a file asitis sends reads (markdown, scripts and agent config files)`;
   },
 };
