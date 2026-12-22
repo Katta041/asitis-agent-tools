@@ -64,7 +64,9 @@ export function diffText(d: BudgetDiff): string {
 
 /** A value for a Markdown table cell: escaped, in a code span, with no way to close the span or the cell. */
 export function mdCode(s: string, max = 120): string {
-  const t = esc(s, max).replace(/`/g, "'").replace(/\|/g, "\\|");
+  // A backslash is shown as \u005C (as esc() shows control characters), so none can sit before the
+  // escaped | and turn it back into a cell separator.
+  const t = esc(s, max).replace(/\\/g, "\\u005C").replace(/`/g, "'").replace(/\|/g, "\\|");
   return `\`${t}\``;
 }
 
