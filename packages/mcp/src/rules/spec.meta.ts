@@ -33,7 +33,8 @@ export const SPEC_RULES: RuleMeta[] = [
   f("agent-skills-limit", "warning", "Subagent lists more than 32 skills", "Claude Code loads at most 32.", SRC.subagents),
   f("agent-plugin-ignored-key", "warning", "Plugin subagent uses a field plugins ignore", "permissionMode, hooks, mcpServers and initialPrompt are ignored for plugin agents.", SRC.plugins),
   planned({ id: "bypass-permissions", category: "security", defaultSeverity: "warning", summary: "Subagent sets permissionMode: bypassPermissions", why: "The subagent runs tools without asking. Worth a reviewer's look even where the parent mode makes it a no-op.", source: SRC.subagents }),
-  f("hook-event-unknown", "error", "Hook event name is not a documented event", "An unknown event never fires.", SRC.hooks),
+  // Activated in 0.4.14 (checks/claude-config.ts). Claude Code 2.1.355 skips the event with a warning only claude -p shows.
+  rule({ id: "hook-event-unknown", category: "config", defaultSeverity: "warning", scope: "project", summary: "Hook event name is not a documented event", why: "Claude Code skips hooks under an unknown event name (tested on 2.1.355), so they never run. Event names are case-sensitive.", source: SRC.hooks }),
   f("hook-type-unknown", "error", "Hook handler type is not command, http, mcp_tool, prompt or agent", "An unknown handler type is rejected.", SRC.hooks),
   f("hook-once-ignored", "note", "once on a subagent hook", "once is honoured only in skill frontmatter.", SRC.hooks),
   f("claude-md-too-large", "error", "CLAUDE.md is larger than 4 MiB", "Claude Code skips a larger file entirely.", SRC.memory),

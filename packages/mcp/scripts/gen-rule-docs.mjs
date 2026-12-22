@@ -32,6 +32,8 @@ export const SITE = "https://github.com/Katta041/asitis-agent-tools/blob/main/do
 const READ_ON = "14 October 2026";
 /** Rules whose sources were read later than READ_ON, when they were added or activated. */
 const READ_ON_BY_RULE = Object.fromEntries(["skill-description-vague", "skill-description-person", "skill-description-overlap", "skill-listing-budget", "skill-shadowed-command", "secret-in-steering"].map((id) => [id, "15 November 2026"]).concat([["stale-path", "16 November 2026"], ["dead-command", "16 November 2026"], ["cursor-rule-md-ignored", "22 December 2026"], ["never-applied", "22 December 2026"]]));
+// 0.4.14 Claude Code config rules (src/rules/claude-config.meta.ts and hook-event-unknown), read and tested 23 December 2026.
+for (const id of ["claude-tool-name-unknown", "claude-hook-shape", "hook-event-unknown", "hook-script-missing", "hook-script-not-executable", "claude-settings-key-ignored", "claude-permission-rule-dead", "agent-skill-missing"]) READ_ON_BY_RULE[id] = "23 December 2026";
 
 /** Rules with options besides severity (RULE_OPTIONS in src/config.ts), for the configure section. */
 const RULE_OPTION_DOCS = {

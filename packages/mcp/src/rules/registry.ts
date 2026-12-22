@@ -4,6 +4,7 @@
 
 import type { Category } from "../findings.js";
 import { AGENT_CONFIG_RULES } from "./agent-config.meta.js";
+import { CLAUDE_CONFIG_RULES } from "./claude-config.meta.js";
 import { CORE_RULES } from "./core.meta.js";
 import { DRIFT_RULES } from "./drift.meta.js";
 import { FIX_RULES } from "./fixes.meta.js";
@@ -27,6 +28,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "spec", owner: "unassigned", rules: SPEC_RULES },
   { name: "skill-triggers", owner: "0.4.0 track 2", rules: SKILL_TRIGGER_RULES },
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
+  { name: "claude-config", owner: "0.4.14 claude-config-dead", rules: CLAUDE_CONFIG_RULES },
 ];
 
 export const RULES: ReadonlyMap<string, RuleMeta> = (() => {
