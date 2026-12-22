@@ -17,11 +17,16 @@ import { PLAN_TOOLS, type LoadPlan, type LoadStep, type ToolId } from "./types.j
 export { loadContext, type LoadContext } from "./context.js";
 export { PLAN_TOOLS, totals, type LoadPlan, type LoadStep, type SkippedFile, type ToolId } from "./types.js";
 
-/** Windsurf and Cline: only what loads every session at the root, as context_budget has counted it since 0.2. */
+/**
+ * Windsurf (Devin Desktop) and Cline: only what loads every session at the root, as context_budget has
+ * counted it since 0.2. Devin docs (read 22 December 2026): "when both global_rules.md files exist,
+ * only .devin/global_rules.md loads".
+ */
 function planSimple(ctx: LoadContext, tool: "windsurf" | "cline", cwd: string): LoadPlan {
   const pick = tool === "windsurf" ? (k: string, l: string): boolean => k === "windsurf-rule" && l === "every-session" : (k: string, l: string): boolean => k === "cline-rule" && l === "every-session";
+  const devinGlobal = ctx.docs.some((d) => d.file.rel === ".devin/global_rules.md");
   const steps: LoadStep[] = ctx.docs
-    .filter((d) => pick(d.kind.kind, d.kind.load))
+    .filter((d) => pick(d.kind.kind, d.kind.load) && !(tool === "windsurf" && devinGlobal && d.file.rel === ".windsurf/global_rules.md"))
     .map((d) => ({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(d.text), scope: "", counted: true, basis: "documented", source: tool === "windsurf" ? DOC.windsurf : DOC.cline, note: tool === "windsurf" ? "always-on rule" : "rule" }) as LoadStep);
   return { tool, cwd, steps, skipped: [], warnings: [], notes: [] };
 }

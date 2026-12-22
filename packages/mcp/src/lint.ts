@@ -516,7 +516,10 @@ function checkLength(doc: Doc, c: Collector, tokens: number): void {
   if (kind === "agents-md" && bytes > VENDOR.codexAgentsMdBytes && !material) {
     c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Codex reads at most ${VENDOR.codexAgentsMdBytes.toLocaleString("en-US")} bytes (32 KiB) of AGENTS.md text by default (project_doc_max_bytes), shared by every AGENTS.md from the root down, so the rest is dropped. Nested AGENTS.md files do not help: they share the budget and are dropped first. Shorten it or move detail into docs it links to`);
   }
-  if (kind === "windsurf-rule" && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
+  // The 12,000-character limit was on the old Windsurf memories page. The Devin pages that replaced it
+  // (customizations and CLI rules, read 22 December 2026) give no limit, so files in .devin/ are not
+  // held to it; legacy .windsurf files and .windsurfrules still are, until the limit is confirmed gone.
+  if (kind === "windsurf-rule" && !/(?:^|\/)\.devin\//.test(doc.file.rel) && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
   if (kind === "memory-index") {
     if (lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load`, VENDOR.memoryIndexLines + 1);
     if (bytes > VENDOR.memoryIndexBytes) c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Claude Code loads only the first 25 KB of MEMORY.md`);

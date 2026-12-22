@@ -163,7 +163,7 @@ describe("Claude Code reads AGENTS.md on its own (memory docs, v2.1.277+)", () =
     expect(nested.tools).toEqual(expect.arrayContaining(["codex", "cursor", "grok-tui", "copilot"]));
   });
   test("CLAUDE.md lists the Grok Build surfaces; .claude/CLAUDE.md stays Claude Code only", () => {
-    expect(classify("CLAUDE.md").tools).toEqual(["claude-code", "cursor", "grok-tui"]);
+    expect(classify("CLAUDE.md").tools).toEqual(["claude-code", "cursor", "grok-tui", "windsurf"]);
     expect(classify(".claude/CLAUDE.md").tools).toEqual(["claude-code"]);
   });
 });
@@ -189,5 +189,45 @@ describe("subagent fields (sub-agents docs, read 22 December 2026)", () => {
     const f = await lint(root);
     expect(of(f, "missing-description").find((x) => x.path.endsWith("a.md"))?.message).toContain("Claude Code skips a subagent that has a name but no description");
     expect(of(f, "missing-name").find((x) => x.path.endsWith("b.md"))?.message).toContain("treats this file as documentation kept beside your agents");
+  });
+});
+
+describe("Devin Desktop and CLI (formerly Windsurf)", () => {
+  test(".devin/rules/*.md and .devin/global_rules.md are Devin rules; the legacy .windsurf files still are", () => {
+    expect(classify(".devin/rules/tests.md")).toMatchObject({ kind: "windsurf-rule", tools: ["windsurf"], load: "every-session" });
+    expect(classify(".devin/global_rules.md")).toMatchObject({ kind: "windsurf-rule", load: "every-session" });
+    expect(classify(".windsurf/global_rules.md")).toMatchObject({ kind: "windsurf-rule", load: "every-session" });
+    expect(classify("pkg/.devin/rules/x.md")).toMatchObject({ kind: "windsurf-rule", load: "on-demand" });
+    expect(classify(".windsurf/rules/a.md").kind).toBe("windsurf-rule");
+    expect(classify(".devin/notes.md").kind).toBe("markdown");
+    expect(classify("AGENTS.md").tools).toContain("windsurf");
+  });
+
+  test("a trigger in .devin/rules sets when it loads, and only .devin/global_rules.md loads when both exist", async () => {
+    const root = project({
+      ".devin/rules/always.md": "---\ntrigger: always_on\n---\n- a\n",
+      ".devin/rules/tests.md": "---\ntrigger: glob\nglobs: \"**/*.test.ts\"\n---\n- t\n",
+      ".devin/global_rules.md": "- g\n",
+      ".windsurf/global_rules.md": "- old\n",
+    });
+    expect(classify(".devin/rules/tests.md").load).toBe("every-session");
+    const p = await planFor(root, "", "windsurf");
+    expect(counted(p).sort()).toEqual([".devin/global_rules.md", ".devin/rules/always.md"]);
+  });
+
+  test("the 12,000-character limit, which the Devin pages no longer state, applies to legacy .windsurf files only", async () => {
+    const big = `- ${"x".repeat(12_100)}\n`;
+    const root = project({ ".devin/rules/big.md": big, ".windsurf/rules/big.md": big });
+    const f = of(await lint(root), "length").filter((x) => x.message.includes("12,000"));
+    expect(f.map((x) => x.path)).toEqual([".windsurf/rules/big.md"]);
+  });
+
+  test("agents-md-unread-variant says Devin reads AGENTS.local.md; AGENTS.override.md wording is unchanged", async () => {
+    const root = project({ "AGENTS.md": "# A\n", "AGENTS.local.md": "# Mine\n", "AGENTS.override.md": "# O\n" });
+    const f = of(await lint(root), "agents-md-unread-variant");
+    const local = f.find((x) => x.path === "AGENTS.local.md")!;
+    expect(local.message).toContain("only Devin (Desktop and CLI, formerly Windsurf) loads it");
+    expect(local.message).not.toContain("reach no agent");
+    expect(f.find((x) => x.path === "AGENTS.override.md")!.message).toContain("Codex reads this file instead of the AGENTS.md beside it");
   });
 });

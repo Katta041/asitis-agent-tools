@@ -65,7 +65,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   "cursor-rule": "Cursor rule",
   "cursor-legacy": "legacy .cursorrules",
   "grok-rule": "Grok Build Terminal UI rule (plain .md)",
-  "windsurf-rule": "Windsurf rule",
+  "windsurf-rule": "Devin (Windsurf) rule",
   "cline-rule": "Cline rule",
   "kiro-steering": "Kiro steering file",
   "copilot-instructions": "Copilot instructions",
@@ -92,7 +92,7 @@ export const TOOL_NAME: Record<string, string> = {
   cursor: "Cursor",
   "grok-tui": "Grok Build Terminal UI",
   copilot: "Copilot",
-  windsurf: "Windsurf",
+  windsurf: "Devin Desktop (Windsurf)",
   cline: "Cline",
   kiro: "Kiro",
 };
@@ -140,15 +140,16 @@ export function classify(rel: string, memory = false): Classified {
   }
   if (base === "CLAUDE.md" || base === "CLAUDE.local.md") {
     // Grok Build reads CLAUDE.md in a folder, not in .claude/; the Agents Window does not list CLAUDE.local.md.
-    const tools = inDotClaudeRoot ? ["claude-code"] : base === "CLAUDE.md" ? ["claude-code", "cursor", "grok-tui"] : ["claude-code", "grok-tui (unless .gitignore covers it)"];
+    // Devin CLI rules page: CLAUDE.md is read like AGENTS.md, as an always-on rule.
+    const tools = inDotClaudeRoot ? ["claude-code"] : base === "CLAUDE.md" ? ["claude-code", "cursor", "grok-tui", "windsurf"] : ["claude-code", "grok-tui (unless .gitignore covers it)"];
     return atRoot || inDotClaudeRoot
       ? { kind: "claude-md", tools, load: "every-session" }
       : { kind: "claude-md", tools, load: "on-demand", note: "Loads when Claude works in this folder" };
   }
   if (base === "AGENTS.md") {
     return atRoot || inDotClaudeRoot
-      ? { kind: "agents-md", tools: ["codex", "cursor", "grok-tui", "copilot", "gemini-cli (if configured)", "claude-code (when no CLAUDE.md or CLAUDE.local.md is in the start folder or above it; otherwise only through @AGENTS.md)"], load: "every-session" }
-      : { kind: "agents-md", tools: ["codex", "cursor", "grok-tui", "copilot", "claude-code (once Claude reads a file here, when no CLAUDE.md or CLAUDE.local.md shadows it)"], load: "on-demand", note: "The closest AGENTS.md to the edited file applies" };
+      ? { kind: "agents-md", tools: ["codex", "cursor", "grok-tui", "copilot", "windsurf", "gemini-cli (if configured)", "claude-code (when no CLAUDE.md or CLAUDE.local.md is in the start folder or above it; otherwise only through @AGENTS.md)"], load: "every-session" }
+      : { kind: "agents-md", tools: ["codex", "cursor", "grok-tui", "copilot", "windsurf", "claude-code (once Claude reads a file here, when no CLAUDE.md or CLAUDE.local.md shadows it)"], load: "on-demand", note: "The closest AGENTS.md to the edited file applies" };
   }
   if (base === "GEMINI.md") {
     return atRoot
@@ -186,6 +187,17 @@ export function classify(rel: string, memory = false): Classified {
   // Only the project's own root files load every session; copies in subfolders (templates, examples,
   // nested packages) apply when the editor works in that folder, if at all.
   const nestedNote = "In a subfolder: applies when the editor works there, not every session";
+  // Devin Desktop (formerly Windsurf) and Devin CLI share one harness. Customizations page and CLI rules
+  // page, read 22 December 2026: rule files go in .devin/rules/*.md (trigger frontmatter like
+  // .windsurf/rules), .devin/global_rules.md is "a single always-on file", and the legacy
+  // .windsurf/rules/*.md, .windsurf/global_rules.md and .windsurfrules are still imported. Both read
+  // at the workspace root and in each folder down to the working folder.
+  if (lower.endsWith(".md") && (has([".devin", "rules"]) || (dirs[dirs.length - 1] === ".devin" && lower === "global_rules.md") || (dirs[dirs.length - 1] === ".windsurf" && lower === "global_rules.md"))) {
+    const rootLevel = dirs[0] === ".devin" || dirs[0] === ".windsurf";
+    const legacy = dirs.includes(".windsurf");
+    const note = rootLevel ? (legacy ? "Legacy Windsurf location, still imported by Devin" : undefined) : "In a subfolder: Devin reads it when it works in this folder or below";
+    return { kind: "windsurf-rule", tools: ["windsurf"], load: rootLevel ? "every-session" : "on-demand", ...(note ? { note } : {}) };
+  }
   if (lower === ".cursorrules") return atRoot ? { kind: "cursor-legacy", tools: ["cursor"], load: "every-session", note: "Legacy format; Cursor recommends .cursor/rules/*.mdc" } : { kind: "cursor-legacy", tools: ["cursor"], load: "on-demand", note: nestedNote };
   if (lower === ".windsurfrules" || (lower.endsWith(".md") && has([".windsurf", "rules"]))) {
     const rootLevel = atRoot || (dirs[0] === ".windsurf" && dirs[1] === "rules");

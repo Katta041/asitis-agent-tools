@@ -8,11 +8,11 @@
 
 AGENTS.override.md, AGENTS.local.md or .agents/*.md is read by some agents only, or by none.
 
-An `AGENTS.override.md`, `AGENTS.local.md` or `.agents/*.md` file. Codex reads AGENTS.override.md in place of AGENTS.md; Claude Code never reads any of these. The note says which agents load the file, so nobody assumes it applies everywhere.
+An `AGENTS.override.md`, `AGENTS.local.md` or `.agents/*.md` file. Codex reads AGENTS.override.md in place of AGENTS.md; Claude Code never reads any of these. Devin (Desktop and CLI, formerly Windsurf) loads AGENTS.local.md as an always-on rule, for personal rules kept out of git ([Devin rules docs](https://docs.devin.ai/cli/extensibility/rules)). The note says which agents load the file, so nobody assumes it applies everywhere.
 
 ## Why it matters
 
-Codex reads AGENTS.override.md in place of AGENTS.md; Claude Code never reads these variants, and neither reads AGENTS.local.md or .agents/*.md. The note says which agents load the file.
+Codex reads AGENTS.override.md in place of AGENTS.md; Claude Code never reads these variants, and neither reads AGENTS.local.md or .agents/*.md. Devin (formerly Windsurf) loads AGENTS.local.md as an always-on rule. The note says which agents load the file.
 
 ## Bad example
 

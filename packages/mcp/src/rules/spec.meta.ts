@@ -68,7 +68,8 @@ export const SPEC_RULES: RuleMeta[] = [
   f("custom-agent-infer", "warning", "Custom agent uses infer", "infer is retired; use disable-model-invocation or user-invocable.", SRC.githubCustomAgents),
   planned({ id: "custom-agent-prompt-size", category: "budget", defaultSeverity: "error", summary: "Custom agent body longer than 30,000 characters", why: "GitHub.com rejects a longer prompt.", source: SRC.githubCustomAgents }),
   f("custom-agent-github-ignored", "note", "argument-hint or handoffs on an agent GitHub.com runs", "GitHub.com ignores these fields.", SRC.githubCustomAgents),
-  f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob or manual", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
+  // Devin CLI rules page (read 22 December 2026) also accepts trigger: agent; include it if this is built.
+  f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob, manual or agent", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
   f("windsurf-trigger-incomplete", "warning", "glob trigger without globs, or model_decision without description", "The rule has nothing to match on.", SRC.windsurf),
   f("windsurf-legacy-file", "note", ".windsurfrules is the legacy single file", "Still read, but .devin/rules/*.md is the documented place.", SRC.windsurf),
   f("cline-paths-type", "error", "Cline rule paths is not a list of strings", "Cline expects an array of glob patterns.", SRC.cline),

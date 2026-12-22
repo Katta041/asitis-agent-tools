@@ -39,7 +39,11 @@ export const VENDOR = {
   claudeMaxFileBytes: 4 * 1024 * 1024,
   /** Cursor rules docs: keep rules under 500 lines. */
   cursorRuleLines: 500,
-  /** Windsurf (Devin Desktop) memories docs: rule files limited to 12,000 characters. */
+  /**
+   * Windsurf (Devin Desktop) memories docs: rule files limited to 12,000 characters. On 22 December 2026
+   * neither https://docs.devin.ai/desktop/devin-local/customizations nor the Devin CLI rules page states a
+   * limit, so lint.ts applies it to legacy .windsurf files only.
+   */
   windsurfRuleChars: 12000,
 } as const;
 

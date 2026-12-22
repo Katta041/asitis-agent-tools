@@ -288,7 +288,9 @@ async function checkVariants(ctx: CheckContext, files: Files, dirs: Iterable<str
         : "Only Codex reads AGENTS.override.md; Claude Code never reads it. Rename it to AGENTS.md if every agent should see these instructions";
     } else if (v.name === "AGENTS.local.md") {
       if (mentioned("AGENTS.local.md")) continue;
-      message = "Neither Claude Code nor Codex reads AGENTS.local.md, so these instructions reach no agent unless a loaded file imports them";
+      // Devin customizations and CLI rules pages (read 22 December 2026): AGENTS.local.md is "loaded
+      // alongside AGENTS.md with the same always-on behavior", meant for personal rules kept out of git.
+      message = "Claude Code and Codex never read AGENTS.local.md; only Devin (Desktop and CLI, formerly Windsurf) loads it, as an always-on rule. Keep it out of git if it is personal, or merge it into AGENTS.md if every agent should follow it";
     } else {
       if (mentioned(v.name) || mentioned(v.rel)) continue;
       message = `Claude Code never reads files under .agents/ as instructions, and Codex reads only AGENTS.md or AGENTS.override.md in each folder, so this file loads only if a loaded file links to it`;
