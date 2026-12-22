@@ -60,7 +60,7 @@ describe("still reported", () => {
   });
   test("a bidi override on a Hebrew line is still bidi-control", () => {
     const r = scan("# x\n\nשלום ‮123\n");
-    expect(r.findings).toEqual([{ line: 3, count: 1, codepoints: ["U+202E RIGHT-TO-LEFT OVERRIDE"], bidi: true }]);
+    expect(r.findings).toEqual([{ line: 3, count: 1, codepoints: ["U+202E RIGHT-TO-LEFT OVERRIDE"], bidi: true, translated: false }]);
   });
   test("a ZWSP next to a kept ZWNJ: only the ZWSP counts", () => {
     const r = scan("# x\n\nمی‌خواهم​ ok\n");

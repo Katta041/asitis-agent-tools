@@ -4,6 +4,22 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-23
+
+### Fixed
+- `importTarget` (`src/scan.ts`): for Claude Code, one trailing `.`, `,`, `;`, `:` or `)` is not part of the import path, so `@x.md:` loads `x.md`. Canary files in Claude Code 2.1.355 (23 Dec 2026, two runs each, InstructionsLoaded hook and the model's answer agree); Claude Code's changelog dates the change to 2.1.339. `(@x.md)` still loads nothing, and its message names the version checked. Gemini CLI is unchanged. Tests in `fixes-0.3.1` and `load-surfaces` that used `@guide.md:` as an import that loads nothing now use `(@guide.md)`.
+- `forEachRule` (`src/lint.ts`): lines of a JSDoc block outside a fence (`/**`, then lines starting with `*`, up to the `*/`) are skipped, so they're not rules for `duplicate-rule`, `contradiction` or the drift checks.
+- `duplicate-rule`: `fieldRuns` groups list items written `key: value` into runs (two or more items of one list, ending where a key comes back). A copy in a different run is skipped unless the two runs have the same text. Each run's text is hashed once, so this stays linear.
+- `agents-md-shadowed` (`src/checks/drift.ts`): not reported for an AGENTS.md beside its CLAUDE.md that only points to it (at most 3 lines besides headings, one naming CLAUDE.md, no list items), or when `lineContainment` puts 80% or more of its lines in CLAUDE.md.
+- `anchorsOf`: a heading ending in ` [id]` (Elastic docs-builder) adds `id` and the slug of the text before it. A tag inside a code span in a heading is kept for one more slug (GitHub's); the slug without it stays.
+- `broken-link`: missing targets are notes in a project template (`inProjectTemplate` in `src/places.ts`: a folder named `templates`, `*-template-*`, `*_templates`, `scaffold`, `boilerplate` or `starter`, not right under skills, commands or agents), for any kind but skills and plain markdown, and for placeholder targets (`related-x-1`, `your-x`, `path/to`, `placeholder`).
+- `invisible-char`: `InvisibleKeep.translated` marks a lone ZWSP, ZWNJ or ZWJ touching a character of a script other than Latin, Greek, Cyrillic or CJK, in a document with 200 or more letters of such scripts making up at least a third of its letters. A line where every character is like that is a note. `demoteCodeExamples` (`src/project.ts`) makes `invisible-char` a note in a security skill's SKILL.md when every invisible character on the line is in a fence or code span.
+- `broken-import`: `@scope/name/subpath` with no extension is treated as an npm name when the first folder doesn't exist.
+- `unknown-key`: `demoteOtherPluginKeys` (`src/project.ts`) turns the near-miss warning into a note under `plugins/<name>/skills/` when the plugin folder has no `.claude-plugin`, `.codex-plugin` or `.cursor-plugin` manifest and the root has no marketplace. One probe per plugin folder.
+- `frontmatter-value-cut` (`src/frontmatter.ts`): not reported when two spaces or a tab come before the `#`, or the comment starts in capitals or with NOTE, TODO, FIXME, XXX or HACK.
+- Rule pages: `broken-link` and `invisible-char` say when they're notes.
+- Corpus: 662 to 654 errors and warnings, the 8 gone all `@x.md:` imports; 91.9% to 93.0% with those relabelled for Claude Code 2.1.339 and later. Evalset 100%. Top-1,000 kept files: 27,367 to 27,157, none added.
+
 ## [0.4.12] - 2026-12-22
 
 ### Changed
