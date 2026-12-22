@@ -4,6 +4,14 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+- `asitis sends [dir]` (`src/cli/asitis.ts`, `src/sends/`) and the `sends` MCP tool (`src/server.ts`), ported from the sendsto prototype. Same scanner, same findings: on the 50-repo check (22 December 2026) the port gives the prototype's output finding for finding, 477 at medium and high (233 high), 351 of 356 in-scope labels found.
+  - Every read goes through the sandbox with a new read class, `sends` (`src/policy/sends.ts`): markdown, scripts and agent config files by name, 512 KB at most, inside the root. `.claude.json` is read only with the `home` grant, which only `asitis sends --home` passes. The MCP tool scans the primary root only, lists at most 25 hosts per section and cuts its text at 24,000 characters; `--structured` adds the JSON with at most 300 findings.
+  - `--home` takes the home folder from `HOME` or `USERPROFILE`; the bundle's imports are unchanged.
+  - Vendor switches cite the pages they rest on, re-read 22 December 2026 (`src/sends/vendors.ts`). Codex's config pages moved to learn.chatgpt.com, and `ANTHROPIC_BEDROCK_MANTLE_BASE_URL` counts as a gateway variable.
+  - Linear on adversarial input: lines are cut at 8,000 characters, type annotations in assignments are one bounded class (nested space quantifiers were cubic on a long line), variable lookups use a map instead of one regex per variable, and at most 100 downloads and Request objects are tracked per file.
+- The server has eight tools.
+
 ### Fixed
 - From the CLI run on 30 popular repos outside the corpus (92 errors and warnings: 55 real, 17 wrong, 12 noise, 8 unsure). After these fixes: 55 real, 2 wrong, 1 noise.
   - `stale-path` (`src/refs.ts`): a path segment with foo, baz or qux as one word part (`noFooBar.ts`, `foo-service.ts`) is a placeholder; "bar" alone isn't, since `progress-bar.tsx` is real. "(e.g.,", "for example", "such as" or "would be" at the end of the wrapped line before a path counts like the same words on its own line. A name the file introduces as its running example ("implementing a new `commit3` command", "We'll implement `scale(x, factor)`") marks files named after it (`commit3.rs`, `test_scale.py`) as files to create.

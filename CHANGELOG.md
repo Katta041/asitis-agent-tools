@@ -4,6 +4,9 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+- `asitis sends` and an eighth MCP tool, `sends`: every outside host an agent setup can send data to, with file and line. It reads skills, commands, hooks and hook scripts, MCP configs, plugin manifests and agent settings, and groups what it finds by what happens (data posted out, a download piped into a shell, a hook that fires on every event, a model gateway, an OpenTelemetry exporter that includes prompts). `--home` scans your own `~/.claude`, `~/.codex`, `~/.gemini` and `~/.cursor` and says which vendor telemetry switches are on. Text, `--json`, `--md`, `--all`, `--fail-on`. The MCP tool scans the project folder only. On 50 skill and plugin repos it hadn't seen, none of its 477 medium and high findings was wrong that I could find. See [`docs/sends.md`](docs/sends.md).
+
 ### Fixed
 - Fewer false alarms on a first run. I ran the CLI on 30 popular repos outside the corpus (vite, pytorch, sentry, sglang, medusa and others) and 29 of the 84 errors and warnings I could judge were wrong or not worth fixing. These fixes remove 26 of them and keep all 55 real ones:
   - `stale-path`: a placeholder name such as `noFooBar.ts`, a path whose "(e.g.," or "would be" is at the end of the line before, and files named after a tutorial's running example ("We'll implement `scale(...)`", then `test_scale.py`) are no longer reported.

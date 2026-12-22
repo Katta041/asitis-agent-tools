@@ -65,7 +65,7 @@ In the Cline panel: MCP Servers, Configure, Configure MCP Servers. For the Cline
 }
 ```
 
-All seven tools only read, so you can list them in `autoApprove` if you'd rather not confirm each call: `read_markdown`, `outline`, `lint_steering`, `context_budget`, `load_plan`, `find_steering_files`, `suggest_fixes`.
+All eight tools only read, so you can list them in `autoApprove` if you'd rather not confirm each call: `read_markdown`, `outline`, `lint_steering`, `context_budget`, `load_plan`, `find_steering_files`, `sends`, `suggest_fixes`.
 
 ## Kiro
 

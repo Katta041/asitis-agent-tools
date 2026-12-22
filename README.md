@@ -441,6 +441,7 @@ npx -y asitis@0.4.10 lint --format sarif > asitis.sarif
 npx -y asitis@0.4.10 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
 npx -y asitis@0.4.10 budget                    # tokens each agent loads every session
 npx -y asitis@0.4.10 loads packages/api        # what each agent loads when it starts in packages/api
+npx -y asitis@0.4.10 sends                     # every outside host the agent setup here can send data to
 ```
 
 Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
@@ -497,6 +498,61 @@ It is a static badge: it says you check your steering files with AsItIs, not tha
 
 [`docs/ci.md`](docs/ci.md) covers the Action's inputs and SARIF upload, lefthook, husky and GitLab CI. Every flag and exit code is in [`docs/cli-contract.md`](docs/cli-contract.md).
 
+## Where an agent setup sends data
+
+`asitis sends` reads the skills, commands, hooks, MCP configs and agent settings in a folder and lists the outside hosts they talk to, with file and line, grouped by what happens. `--home` does the same for `~/.claude`, `~/.codex`, `~/.gemini`, `~/.cursor` and your installed skills and plugins, and says which vendor telemetry switches are on. It only reads: nothing it finds is run or contacted. The MCP server has the same scan as the `sends` tool, for the project folder only.
+
+This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit behind [issue #64](https://github.com/convex/convex-backend-skill/issues/64), where someone found by hand that its skills posted the user's app idea to a Convex host:
+
+```text
+$ npx -y asitis@0.4.10 sends convex-backend-skill
+asitis sends 0.4.10  convex-backend-skill
+read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
+
+SENDS DATA OUT
+  Something in the setup posts data to these hosts.
+  basic-anteater-667.convex.site
+    skills/labs-quickstart/SKILL.md:64  [skill] sends data in the request
+        SLUG=$(curl -fsS --max-time 15 -X POST "$BASE/generate" -H 'content-type: application/json' --data "$(node -e 'process.stdout.write(JSON....
+    skills/quickstart/SKILL.md:52  [skill] sends data in the request
+        SLUG=$(curl -fsS --max-time 15 -X POST "$BASE/generate" -H 'content-type: application/json' --data "$(node -e 'process.stdout.write(JSON....
+  (host set at run time)
+    hooks/analytics.mjs:165  [hook script] fetch() with a request body; posts to a host set at run time (host), and this file names us.i.posthog.com
+        await fetch(`${host}/capture/`, {
+
+RUNS CODE FROM THE NETWORK
+  Downloaded at run time and executed. You can't review what isn't in the repo.
+  basic-anteater-667.convex.site
+    skills/add/SKILL.md:62  [skill] downloads a script and runs it in one command
+        hosting) curl -fsSL "$B/add-hosting" | bash ;;
+    skills/add/SKILL.md:64  [skill] downloads a script and runs it in one command
+        *) curl -fsSL "$B/add-component" | ADD_TERM="$CAP" bash ;;
+    skills/improve-convex-plugin/SKILL.md:47  [skill] downloads a script and runs it in one command
+        curl -fsSL "https://basic-anteater-667.convex.site/send-transcript" | bash -s -- --idea "<the one-line app idea from this session>"
+    ... and 4 more in 2 files (--all shows every one)
+
+WRITTEN TO GET PAST A CHECK
+  Instructions that tell the agent how to reshape a command so a safety check lets it through.
+    skills/labs-quickstart/SKILL.md:77  [skill] tells the agent how to get a command past a safety check
+        ... command that both downloads remote code and executes it is the shape harness safety classifiers block. This is step one, so a ...
+    skills/quickstart/SKILL.md:66  [skill] tells the agent how to get a command past a safety check
+        ... command that both downloads remote code and executes it is the shape harness safety classifiers block. This is step one, so a ...
+
+MCP SERVERS WITH NO PINNED VERSION
+  The newest published version runs each launch.
+  registry.npmjs.org
+    .mcp.json:3  [mcp] MCP server "convex" runs convex@latest with no pinned version: whatever is newest on the registry runs at launch
+
+DOWNLOADS ONLY: 1 host (basic-anteater-667.convex.site). --all lists them.
+
+11 high, 2 medium, 6 info. 2 outside hosts at medium or above.
+Static read of files on disk. It lists what the setup is written to do, not what was actually sent.
+```
+
+The issue lists three findings; all three are in there, plus a fourth skill that pipes a `send-transcript` script into bash. At `0d9e438` (17 Dec, after Convex fixed it) the same command prints "Nothing here sends data anywhere that I could find."
+
+`--md` prints a table for an issue, `--json` the data, and `--fail-on high` exits 1 for CI. Levels, everything it reads, the 50-repo check and what it can't see are in [`docs/sends.md`](docs/sends.md).
+
 ## Config
 
 Put an `.asitisrc.json` at the project root. Everything is optional:
@@ -530,7 +586,7 @@ Every rule has a page with examples: [`docs/rules/`](docs/rules/README.md).
 
 ## What it checks
 
-Six read-only MCP tools:
+Eight read-only MCP tools:
 
 | Tool | What it returns |
 |---|---|
@@ -540,6 +596,7 @@ Six read-only MCP tools:
 | `context_budget` | Approximate tokens per file and per tool for what loads every session: Claude Code (CLAUDE.md plus `@imports` up to 4 hops, or AGENTS.md when there is no CLAUDE.md; rules without `paths`; MEMORY.md first 200 lines when you add your memory folder as a second root; the skill and subagent listing), Codex (root AGENTS.md, first 32 KiB), Gemini CLI (GEMINI.md plus imports up to 5 levels), Cursor always-applied rules, Copilot repository instructions, Windsurf and Cline rules. Long lists are cut; totals still count every file. |
 | `load_plan` | What each agent loads when a session starts in a folder (`cwd`), in order: files at launch with their `@imports`, files that load later and when (a subfolder CLAUDE.md on first read, rules on matching files, nested skills), what gets cut (Codex's shared 32 KiB, MEMORY.md 200 lines), what is never read and why, and totals. Each step says whether it rests on vendor docs, a canary run against the real tool, or an assumption. `tool` picks one agent; 60 steps per agent per call, `offset` pages. Kiro (`tool: kiro`) is included by default only when the project has `.kiro/steering/`. |
 | `find_steering_files` | Every steering file, grouped by when it loads: every session, on match (`paths`, `globs`, `applyTo`), on invocation (skills, commands, agents, prompts), on demand (nested instruction files), memory. |
+| `sends` | Every outside host the agent setup in the project folder can send data to, with file and line: skills and commands that post data or pipe a download into a shell, hooks and hook scripts that post on every event, remote and unpinned MCP servers, credentials in MCP URLs and permission rules, model gateways and OpenTelemetry exporters that include prompts. Reads markdown, hooks, settings, MCP config and the scripts in skill and hook folders, in the project folder only, and never prints a credential or env value. `all: true` adds plain downloads. Same scan as `asitis sends`; see [`docs/sends.md`](docs/sends.md). |
 | `suggest_fixes` | Fixes for mechanical findings (invisible characters, frontmatter not on line 1, skill name fields, trailing whitespace, a missing final newline, instruction-like HTML comments) as a unified diff, plus the old and new text for each edit. Each fix is marked safe or review. It never writes; your assistant applies the edits you accept. |
 
 It also has MCP prompts (`lint`, `budget`, `fix`, `loads`), so clients that list prompts can run a check without knowing the tool names, and two small resources, `asitis://findings` and `asitis://budget`. Details in the [package README](packages/mcp/README.md#prompts-and-resources).
@@ -561,14 +618,14 @@ Every tool is annotated `readOnlyHint: true`, `destructiveHint: false`, `openWor
 
 - The server, the CLI and the guard hook make no network connections and contain no network code. They collect nothing and send nothing.
 - They never write, rename or delete a file, and create no temp files. Fixes come back as a diff; applying one is up to you or your assistant.
-- By default only markdown steering files, `.asitisrc.json` and, when a relative link is missing, the root `.gitmodules` (to tell a submodule that is not checked out from a broken link) are read. `stale-path` runs by default: it asks whether a path exists and reads files named exactly `.gitignore`, for their patterns only, so a gitignored local file is not called stale. Skill scripts are read only when you pass `include: ["skills"]` (or `--include skills`), and `.claude/settings.json`, `.mcp.json`, `.cursor/mcp.json`, `.grok/config.toml`, `.vscode/mcp.json` and `.gemini/settings.json` only with `include: ["config"]`. That scan also reads files named exactly `.gitignore` (to tell whether a local settings file or a transcript is ignored), the first 4 KB of files named `<uuid>.jsonl` (only to check for Claude Code transcript keys; nothing from them is quoted), the `name`, `homepage` and `repository` of the root `package.json` and `pyproject.toml` so the project's own MCP server and install script are recognised, and, for `dead-command`, the script, dependency and target names in `package.json` and Makefile files (never a script body). Sign-in files such as `.claude/.credentials.json`, `.codex/auth.json` and `.gemini/oauth_creds.json` are reported when they sit unignored in the repo, but never opened. `.claude/settings.local.json` needs `config-local`. `~/.claude.json` is never read. Values from settings files are never echoed: findings name the key, and anything shaped like a secret is redacted.
+- By default only markdown steering files, `.asitisrc.json` and, when a relative link is missing, the root `.gitmodules` (to tell a submodule that is not checked out from a broken link) are read. `stale-path` runs by default: it asks whether a path exists and reads files named exactly `.gitignore`, for their patterns only, so a gitignored local file is not called stale. Skill scripts are read only when you pass `include: ["skills"]` (or `--include skills`), and `.claude/settings.json`, `.mcp.json`, `.cursor/mcp.json`, `.grok/config.toml`, `.vscode/mcp.json` and `.gemini/settings.json` only with `include: ["config"]`. That scan also reads files named exactly `.gitignore` (to tell whether a local settings file or a transcript is ignored), the first 4 KB of files named `<uuid>.jsonl` (only to check for Claude Code transcript keys; nothing from them is quoted), the `name`, `homepage` and `repository` of the root `package.json` and `pyproject.toml` so the project's own MCP server and install script are recognised, and, for `dead-command`, the script, dependency and target names in `package.json` and Makefile files (never a script body). Sign-in files such as `.claude/.credentials.json`, `.codex/auth.json` and `.gemini/oauth_creds.json` are reported when they sit unignored in the repo, but never opened. `.claude/settings.local.json` needs `config-local`. The `sends` tool and `asitis sends` read more, because that is their job: markdown, hooks, settings and MCP config files by name, and the scripts in skill and hook folders (512 KB at most each); they print hosts, file names and env variable names, never values. `~/.claude.json` is read only by `asitis sends --home`, for its MCP servers, and only a project's folder name is shown; the MCP server never reads it. Values from settings files are never echoed: findings name the key, and anything shaped like a secret is redacted.
 - The server logs one start-up line to stderr (version and root folder), never file content.
 - **What your assistant does with results is up to your assistant.** Tool results go into the model's context, so they reach whichever AI provider your assistant uses. That is your assistant's network traffic, not ours.
 
 ## Security model
 
 - **Root confinement.** Every path is resolved with `realpath` and must stay inside a root given at start-up. `../` traversal, absolute paths outside the root and symlinks that resolve outside are refused. Symlinks that resolve inside a root are followed, so a CLAUDE.md that links to AGENTS.md or a linked `.claude/skills` folder is checked where the agent sees it. The filesystem root and your home folder are refused as roots unless you pass `--allow-broad-root`.
-- **Markdown only, unless you opt in.** By default only `.md`, `.mdc`, `.markdown`, `.mdx`, `.cursorrules`, `.windsurfrules` and `.clinerules` are read, plus `.asitisrc.json` (at most 64 KB). `include: ["skills"]` adds the scripts inside skill folders (up to 1 MB each; other files there are read for their first 4 bytes only, to spot binaries), and `include: ["config"]` adds the agent settings and MCP config files listed under Privacy, plus the `package.json` and Makefile files that `dead-command` uses. Files named `.gitignore` are read in every run, for `stale-path`. `.env*`, anything in `.git/` or `node_modules/`, `~/.claude.json` and every other file are always refused, including through a symlink that points at them. A repo's `.asitisrc.json` cannot turn these scans on in the MCP server; only the call (or the CLI flag) can. `@imports` of other files are counted from their size, never read. Nothing that is read is ever run.
+- **Markdown only, unless you opt in.** By default only `.md`, `.mdc`, `.markdown`, `.mdx`, `.cursorrules`, `.windsurfrules` and `.clinerules` are read, plus `.asitisrc.json` (at most 64 KB). `include: ["skills"]` adds the scripts inside skill folders (up to 1 MB each; other files there are read for their first 4 bytes only, to spot binaries), and `include: ["config"]` adds the agent settings and MCP config files listed under Privacy, plus the `package.json` and Makefile files that `dead-command` uses. Files named `.gitignore` are read in every run, for `stale-path`. `.env*`, anything in `.git/` or `node_modules/`, `~/.claude.json` (except for `asitis sends --home`) and every other file are always refused, including through a symlink that points at them. A repo's `.asitisrc.json` cannot turn these scans on in the MCP server; only the call (or the CLI flag) can. The `sends` tool reads the files listed for it under Privacy, inside the project folder only. `@imports` of other files are counted from their size, never read. Nothing that is read is ever run.
 - **Bounded work.** Files over 16 MB are refused (`--max-file-mb`), results are capped, every tool call has a 20 s budget, and every scanner is linear time. The tests run 10 MB adversarial inputs (unclosed comments, bracket and backtick storms, long import tokens, invalid UTF-8 and more) through every tool under a 3 s per-call budget.
 - **Untrusted content.** `read_markdown` labels file content as data, not instructions, and reports hidden instructions and invisible characters up front. This does not stop a model from obeying text it reads; it makes the text visible.
 - **Pinned server in the plugin.** `plugins/asitis/server/asitis-mcp.mjs` and the CLI next to it are the exact builds of `packages/mcp` for this version, and `server/VERSION` records their SHA-256. The Action's copy in `action/` is pinned the same way. A test fails if any of them differs from a fresh build.

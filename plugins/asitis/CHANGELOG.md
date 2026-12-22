@@ -2,6 +2,11 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- The bundled server has an eighth tool, `sends`: every outside host the project's agent setup can send data to (skills, hooks, MCP servers, gateways, OTel exporters), with file and line. Read-only, project folder only. See the `@asitis/mcp` changelog.
+
 ## [0.4.10] - 2026-12-14
 
 ### Fixed

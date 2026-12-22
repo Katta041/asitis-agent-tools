@@ -6,6 +6,7 @@ The `asitis` MCP server in this extension reads markdown and agent steering file
 - `load_plan` shows what Gemini CLI, Codex, Claude Code, Cursor and Copilot load when a session starts in a folder.
 - `context_budget` estimates the tokens each tool loads every session.
 - `suggest_fixes` returns exact old and new text for mechanical fixes. It doesn't apply them.
+- `sends` lists every outside host the workspace's skills, hooks, MCP servers and agent settings can send data to, with file and line.
 
 Commands: `/asitis:md-lint`, `/asitis:md-loads`, `/asitis:md-budget`, `/asitis:md-fix`.
 
