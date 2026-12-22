@@ -34,6 +34,8 @@ const SKILL_HOLDERS: ReadonlyArray<[string, string]> = [
   [".codex/skills", "Codex"],
   [".kiro/skills", "Kiro"],
   [".opencode/skills", "OpenCode"],
+  // Copilot CLI 1.0.129 (18 December 2026): "Load project skills from .copilot/skills/".
+  [".copilot/skills", "Copilot CLI"],
 ];
 
 /** Loose files in a skills folder that are docs about the folder, not skills. */

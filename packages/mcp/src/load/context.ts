@@ -33,7 +33,8 @@ export async function loadContext(sandbox: Sandbox, deadline?: Deadline): Promis
       const opened = await sandbox.open(f.abs);
       docs.push(analyse(opened, sandbox.displayFile(opened)));
     } catch (e) {
-      skipped.push(`${f.path}: ${e instanceof UserError ? e.message : "could not be read"}`);
+      // The sandbox names the file as it was opened (absolute); show the project-relative path instead.
+      skipped.push(`${f.path}: ${e instanceof UserError ? e.message.split(f.abs).join(f.path) : "could not be read"}`);
     }
   }
   const complete = !found.cut.size && !found.cut.time;

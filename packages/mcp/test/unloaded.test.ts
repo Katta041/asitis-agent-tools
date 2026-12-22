@@ -61,6 +61,13 @@ describe("skill-not-in-folder", () => {
     expect(of(fs, "skill-not-in-folder").find((f) => f.path === ".agents/skills/commit.md")!.message).toContain("Codex and VS Code");
   });
 
+  test("Copilot CLI's .copilot/skills folder counts too", async () => {
+    const fs = await lint({ ".copilot/skills/deploy.md": "Deploy steps.\n", ".copilot/skills/ship/skill.md": SKILL, "AGENTS.md": AGENTS });
+    expect(paths(fs, "skill-not-in-folder")).toEqual([".copilot/skills/deploy.md"]);
+    expect(of(fs, "skill-not-in-folder")[0]!.message).toContain("Copilot CLI only loads skills from .copilot/skills/<name>/SKILL.md");
+    expect(paths(fs, "skill-filename-case")).toEqual([".copilot/skills/ship/skill.md"]);
+  });
+
   test("quiet for skill folders, folder docs, a page another skill links to, and test folders", async () => {
     const fs = await lint({
       ".claude/skills/good/SKILL.md": `${SKILL}\nSee [shared rules](../shared-rules.md).\n`,

@@ -4,6 +4,24 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-23
+
+### Added
+- `src/checks/claude-config.ts` and `src/rules/claude-config.meta.ts`: `claude-tool-name-unknown`, `claude-hook-shape`, `hook-script-missing`, `hook-script-not-executable`, `claude-settings-key-ignored`, `claude-permission-rule-dead` and `agent-skill-missing`, and `hook-event-unknown` moved from reserved to active (`spec.meta.ts`). Tool names, hook events and settings keys live in one dated list, `src/claude/names.ts` (Claude Code 2.1.355, docs and the SchemaStore settings schema read 23 Dec). Frontmatter checks run by default. Settings checks need `include: ["config"]`; `policy/agent-config.ts` now also allows `.claude/settings.json` in subfolders and `hooks/hooks.json` (only a Claude plugin's are used), and the hook script checks only stat the script.
+- `src/checks/unloaded.ts` and `src/rules/unloaded.meta.ts`: `skill-not-in-folder`, `mdc-outside-rules`, `instructions-suffix-missing`, `prompt-suffix-missing` and `steering-file-case`, plus `skill-filename-case`, `plugin-claude-md-ignored`, `cursor-legacy-deprecated`, `prompt-mode-deprecated` (note), `chatmode-renamed` (note) and `empty-instructions` moved from reserved to active. Path rules use the walk's file names; the only reads are candidate files when following links from loaded files (three hops at most) and the first 4 KB of a `.github/prompts` candidate.
+- `src/checks/skill-files.ts` and `src/rules/skill-files.meta.ts`: `skill-file-missing`. `checkLinks` in `src/lint.ts` hands a missing SKILL.md link into the skill's own files to it (`skillLinkTarget`) and reports each path once; `reportedLinks` keeps the project check from repeating those. Script runs are read from shell blocks and code spans.
+- `src/checks/review-md.ts` and `src/rules/review-md.meta.ts`: `review-md-links`, `review-md-include`, `review-md-size`, `review-md-skipped-dir`, `review-md-not-root` and `kiro-steering-size`. New kind `review-md` in `src/kinds.ts` (a REVIEW.md in a folder Code Review skips stays plain markdown), and a `/code-review` step in the Claude load plan (`src/load/claude.ts`).
+- `custom-agent-github-ignored` moved from reserved to active, as a note (`src/lint.ts`).
+- Copilot CLI: `.copilot/skills/` is a skill folder (`SPEC_SKILL_DIR` in `src/lint.ts`, `SKILL_HOLDERS` in `src/checks/unloaded.ts`), and `.copilot/mcp-config.json` is read by the config audit and by `sends`.
+
+### Changed
+- Messages: `frontmatter-too-large` on a skill, command or subagent says Claude Code 2.1.340 and later doesn't load it; the MEMORY.md `length` warnings say Claude Code 2.1.354 warns too; `agents-md-shadowed` for a root AGENTS.md says Copilot CLI loads it twice through `@AGENTS.md` (github/copilot-cli issue 5762).
+
+### Fixed
+- `loadContext` (`src/load/context.ts`): a file the walk found but couldn't read is listed with its project-relative path. A file over `--max-file-mb` showed its absolute path in the "Not read:" line of `asitis budget` and `context_budget`, text and structured. Tests for both in `load-surfaces.test.ts`.
+- `precision-0412.test.ts` used a random key, which failed when it happened to contain `xxxx`, `your` or `fake` (`placeholderKey`). It's fixed text now.
+- Corpus (71 repos, 0.4.13 vs 0.4.14, `asitis lint --root` on each): no 0.4.13 finding changed; 4 new warnings and 39 new notes. Top-1,000 kept files: 7,589 `broken-link` findings move to `skill-file-missing` on the same files, 50 that the 50-per-file cap hid before now show, and nothing else changed except new-rule findings and the reworded messages above.
+
 ## [0.4.13] - 2026-12-23
 
 ### Fixed
