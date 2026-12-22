@@ -12,7 +12,7 @@ An opening `---` followed by more than 64 KB before any closing `---`. asitis do
 
 ## Why it matters
 
-Frontmatter over 64 KB is not parsed, which protects against YAML that takes a long time to read. Real frontmatter is a few lines.
+Frontmatter over 64 KB is not parsed, which protects against YAML that takes a long time to read. Real frontmatter is a few lines. Claude Code 2.1.340 and later doesn't load a project or plugin skill, command or subagent whose frontmatter is over 64 KB.
 
 ## Bad example
 

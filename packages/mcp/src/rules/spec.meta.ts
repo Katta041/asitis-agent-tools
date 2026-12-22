@@ -73,7 +73,10 @@ export const SPEC_RULES: RuleMeta[] = [
   f("custom-agent-target", "error", "Custom agent target is not vscode or github-copilot", "Other targets are not recognised.", SRC.githubCustomAgents),
   f("custom-agent-infer", "warning", "Custom agent uses infer", "infer is retired; use disable-model-invocation or user-invocable.", SRC.githubCustomAgents),
   planned({ id: "custom-agent-prompt-size", category: "budget", defaultSeverity: "error", summary: "Custom agent body longer than 30,000 characters", why: "GitHub.com rejects a longer prompt.", source: SRC.githubCustomAgents }),
-  f("custom-agent-github-ignored", "note", "argument-hint or handoffs on an agent GitHub.com runs", "GitHub.com ignores these fields.", SRC.githubCustomAgents),
+  // VS Code custom agent file reference (page dated 15 December 2026): "Copilot doesn't accept handoffs,
+  // agents, argument-hint, or advancedOptions", and "The Local harness is deprecated and will be removed
+  // in February 2027". GitHub's custom agents reference: argument-hint and handoffs "are ignored".
+  rule({ id: "custom-agent-github-ignored", category: "format", defaultSeverity: "note", summary: "handoffs, agents, argument-hint or advancedOptions in a custom agent", why: "VS Code's Copilot harness, its default, doesn't accept these fields, and Copilot on GitHub.com ignores argument-hint and handoffs. Only VS Code's Local harness reads them, and it is deprecated and goes away in February 2027.", source: SRC.vscodeAgentFileRef }),
   // Devin CLI rules page (read 22 December 2026) also accepts trigger: agent; include it if this is built.
   f("windsurf-trigger", "error", "Windsurf trigger is not always_on, model_decision, glob, manual or agent", "An unknown trigger means the rule never applies as intended.", SRC.windsurf),
   f("windsurf-trigger-incomplete", "warning", "glob trigger without globs, or model_decision without description", "The rule has nothing to match on.", SRC.windsurf),

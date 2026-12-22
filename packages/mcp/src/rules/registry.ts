@@ -7,6 +7,7 @@ import { AGENT_CONFIG_RULES } from "./agent-config.meta.js";
 import { CORE_RULES } from "./core.meta.js";
 import { DRIFT_RULES } from "./drift.meta.js";
 import { FIX_RULES } from "./fixes.meta.js";
+import { REVIEW_MD_RULES } from "./review-md.meta.js";
 import { SECURITY_RULES } from "./security.meta.js";
 import { SKILLS_RULES } from "./skills.meta.js";
 import { SKILL_TRIGGER_RULES } from "./skill-triggers.meta.js";
@@ -27,6 +28,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "spec", owner: "unassigned", rules: SPEC_RULES },
   { name: "skill-triggers", owner: "0.4.0 track 2", rules: SKILL_TRIGGER_RULES },
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
+  { name: "review-md", owner: "0.4.14 vendor surfaces", rules: REVIEW_MD_RULES },
 ];
 
 export const RULES: ReadonlyMap<string, RuleMeta> = (() => {

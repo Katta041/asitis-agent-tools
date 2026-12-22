@@ -22,6 +22,7 @@ export const DOC = {
   claudeSkills: "https://code.claude.com/docs/en/skills",
   claudeLargeCodebases: "https://code.claude.com/docs/en/large-codebases",
   claudeSubagents: "https://code.claude.com/docs/en/sub-agents",
+  claudeReviewMd: "https://code.claude.com/docs/en/code-review-customize",
   codexAgentsMd: "https://learn.chatgpt.com/docs/agent-configuration/agents-md",
   codexSource: "https://github.com/openai/codex/blob/main/codex-rs/core/src/agents_md.rs",
   codexReleases: "https://github.com/openai/codex/releases",

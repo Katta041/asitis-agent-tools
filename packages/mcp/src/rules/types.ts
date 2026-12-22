@@ -90,6 +90,7 @@ export const SRC = {
   vscodeInstructions: "https://code.visualstudio.com/docs/agent-customization/custom-instructions",
   vscodePromptFiles: "https://code.visualstudio.com/docs/agent-customization/prompt-files",
   vscodeCustomAgents: "https://code.visualstudio.com/docs/agent-customization/custom-agents",
+  vscodeAgentFileRef: "https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference",
   githubCustomAgents: "https://docs.github.com/en/copilot/reference/custom-agents-configuration",
   githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
   codexAgentsMd: "https://learn.chatgpt.com/docs/agent-configuration/agents-md",

@@ -187,6 +187,10 @@ interface ShadowResult {
 }
 
 /** What the 22 Dec 2026 canary showed for a nested AGENTS.md under a CLAUDE.md (see the top of this file). */
+// github/copilot-cli issue 5762 (open, read 23 December 2026; tested by the reporter on Copilot CLI 1.0.125,
+// no fix in the changelog up to 1.0.129): Copilot CLI reads both files and expands the import, so a
+// CLAUDE.md with @AGENTS.md sends the guide twice. A symlink or an exact copy loads it once.
+const COPILOT_TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that";
 const nestedWhy = (where: string): string => `An @AGENTS.md import in a CLAUDE.md loads only the file it names, and reading a file in ${where} does not load it either (tested 22 Dec 2026, Claude Code 2.1.355).`;
 
 async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[]): Promise<ShadowResult> {
@@ -239,7 +243,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       : {
           severity: "warning",
           rule: "agents-md-shadowed",
-          message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config` : nestedMsg,
+          message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
     if (nearestDir === dir) {

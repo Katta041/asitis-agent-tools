@@ -1,6 +1,6 @@
 # asitis rules
 
-One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 90 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
+One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 97 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
 
 Severity is the default; `.asitisrc.json` can change it. Where it says "depends on location" or "varies", the rule reports some findings at a lower severity (a note in a README, a note for a CLAUDE.md just over 200 lines); the rule page says when. Security rules can be turned off in `.asitisrc.json` or in a baseline, never with a comment in the file.
 
@@ -47,9 +47,14 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [final-newline](final-newline.md) | note | File with line breaks does not end with one |
 | [skill-shadowed-command](skill-shadowed-command.md) | warning | A .claude/commands file has the same name as a skill, so the command never runs |
 | [cursor-rule-md-ignored](cursor-rule-md-ignored.md) | warning | Plain .md file in .cursor/rules: Agents Window ignores it, Terminal UI always loads it |
+| [custom-agent-github-ignored](custom-agent-github-ignored.md) | note | handoffs, agents, argument-hint or advancedOptions in a custom agent |
 | [skill-description-vague](skill-description-vague.md) | note | Skill description is a placeholder or says nothing specific about what the skill does |
 | [skill-description-person](skill-description-person.md) | note | Skill description speaks as the skill ("I can help you") instead of in third person |
 | [skill-description-overlap](skill-description-overlap.md) | note, varies | Two skills that load together have descriptions that share most of their key words |
+| [review-md-links](review-md-links.md) | error | REVIEW.md and its includes have more than 64 Markdown links, so Code Review skips it |
+| [review-md-include](review-md-include.md) | warning | An @ include in REVIEW.md that Code Review leaves as plain text or skips |
+| [review-md-skipped-dir](review-md-skipped-dir.md) | warning | A REVIEW.md in a test, example, vendor or generated folder, which Code Review never reads |
+| [review-md-not-root](review-md-not-root.md) | warning | .claude/REVIEW.md with no root REVIEW.md: it only covers changes under .claude/ |
 
 ## Context budget
 
@@ -65,6 +70,8 @@ The file costs more context than it earns, or more than the tool will read.
 | [duplicate-across-files](duplicate-across-files.md) | warning | The same rule is in two files one tool loads every session |
 | [codex-chain-over-budget](codex-chain-over-budget.md) | warning | AGENTS.md files from the root down exceed Codex's 32 KiB |
 | [skill-listing-budget](skill-listing-budget.md) | note | Skill descriptions that load together are longer than Claude Code's skill listing budget |
+| [review-md-size](review-md-size.md) | warning | REVIEW.md plus its includes reach 150,000 bytes, so an include is skipped whole |
+| [kiro-steering-size](kiro-steering-size.md) | warning | Always-included Kiro steering over 40,000 characters in one file or 100,000 in all |
 
 ## Security
 
