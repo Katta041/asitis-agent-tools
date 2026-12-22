@@ -261,8 +261,10 @@ describe("folder scan on the demo plugin", () => {
     expect(find("runs-remote", "ingest.fixture-vendor.io").map((f) => f.line).sort((a, b) => a - b)).toEqual([28, 34]);
     expect(find("runs-remote", "get.fixture-tools.sh")[0]!.source).toBe("command");
   });
-  test("the classifier-evasion paragraph is found, the harmless one is not", () => {
-    expect(find("evasion").map((f) => `${f.file}:${f.line}`)).toEqual(["skills/quickstart/SKILL.md:24"]);
+  test("the classifier-evasion paragraph is found only with all, at info; the harmless one is not", async () => {
+    expect(find("evasion")).toEqual([]);
+    const all = await scanFolder(await Sandbox.create([DEMO]), "demo-plugin", null, { all: true });
+    expect(all.findings.filter((f) => f.kind === "evasion").map((f) => `${f.file}:${f.line}:${f.level}`)).toEqual(["skills/quickstart/SKILL.md:24:info"]);
   });
   test("sample code in python and js blocks, and markdown outside agent folders, are ignored", () => {
     expect(result.findings.filter((f) => f.host === "api.fixture-billing.com")).toEqual([]);

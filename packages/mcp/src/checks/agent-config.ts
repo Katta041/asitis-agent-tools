@@ -740,7 +740,15 @@ function auditPermissions(fc: FileCtx, doc: Obj): void {
       const two = `${bin} ${(words[1] ?? "").toLowerCase()}`;
       const netTwo = NET_TWO[two];
       if (netTwo && /\*/.test(spec.slice(first.length))) {
-        emit(fc, ptr, { ...fp, severity: "warning", rule: "sec-permission-allow", message: `${quote(r)} lets Claude ${netTwo}; allow the exact commands you need instead` }, false);
+        // "gh api repos/*/pulls/*/comments*" is not "any endpoint", but a wildcard owner still lets
+        // it post to a repository of the attacker's choosing (redis/docs, 22 Dec 2026: the old
+        // message said any endpoint). Same severity, the message says what it allows.
+        const ghPath = two === "gh api" ? /^gh\s+api\s+\/?(repos\/[^\s]*)/i.exec(spec)?.[1] : undefined;
+        const anyRepo = !!ghPath && /^repos\/\*/.test(ghPath);
+        const what = ghPath
+          ? `call gh api on ${quote(ghPath)}${anyRepo ? " for any repository" : ""} without asking, writes included (gh api posts once it gets a -f field), so injected text can post data ${anyRepo ? "to a repository it picks" : "there"}`
+          : netTwo;
+        emit(fc, ptr, { ...fp, severity: "warning", rule: "sec-permission-allow", message: `${quote(r)} lets Claude ${what}; allow the exact commands you need instead` }, false);
         return;
       }
       if (NET_TOOLS.has(bin)) {

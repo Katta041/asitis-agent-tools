@@ -155,7 +155,9 @@ network calls. Values of credentials and env variables are never printed.
                            telemetry switches and whether your settings and shell turn them off
   --json                   machine-readable output (same as --format json)
   --md                     a markdown table to paste into an issue or PR (same as --format md)
-  --all                    also list plain downloads, run-time sends at info, and every finding
+  --all                    also list plain downloads, run-time sends at info and every finding,
+                           and look for wording that gets a command past a safety check (off by
+                           default: it was wrong in every case I checked)
   --fail-on <level>        high, medium, info or never (default): lowest level that exits 1
   --allow-broad-root       allow your home folder or the filesystem root as dir
   --allow-partial          exit 0 or 1 as usual when the walk stops at a limit (default: exit 4)
@@ -474,7 +476,7 @@ async function sends(a: SendsArgs, io: CliIO): Promise<number> {
       if (!(e instanceof UserError)) throw e;
       throw usage("--home: your home folder (from HOME) was not found or is not a folder");
     }
-    result = await scanHome(sandbox, env, deadline);
+    result = await scanHome(sandbox, env, deadline, { all: a.all });
   } else {
     const given = a.dir ?? ".";
     let sandbox: Sandbox;
@@ -484,7 +486,7 @@ async function sends(a: SendsArgs, io: CliIO): Promise<number> {
       if (e instanceof Failure) throw new Failure(e.code, e.line.replace(/^--root /, "").replace("pass your project with --root, or add --allow-broad-root", "use asitis sends --home for your own agent config, or pass a project folder"));
       throw e;
     }
-    result = await scanFolder(sandbox, given.replace(/\\/g, "/"), deadline);
+    result = await scanFolder(sandbox, given.replace(/\\/g, "/"), deadline, { all: a.all });
   }
   if (a.format === "json") io.out(`${JSON.stringify(toJson(result), null, 2)}\n`);
   else if (a.format === "md") io.out(`${renderMarkdown(result)}\n`);

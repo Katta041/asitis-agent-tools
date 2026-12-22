@@ -320,6 +320,18 @@ class Ignores {
 }
 const ignoresBySandbox = new WeakMap<Sandbox, Ignores>();
 
+/** Whether a root-relative POSIX path is covered by a .gitignore in the repository (root down to its folder). */
+export async function gitignored(sandbox: Sandbox, grants: ReadonlySet<string>, rel: string): Promise<boolean> {
+  let ignores = ignoresBySandbox.get(sandbox);
+  if (!ignores) {
+    ignores = new Ignores(sandbox, grants);
+    ignoresBySandbox.set(sandbox, ignores);
+  }
+  const parts = rel.split("/");
+  for (let d = 0; d < parts.length; d++) await ignores.load(parts.slice(0, d).join("/"));
+  return ignores.tree.ignored(rel, false);
+}
+
 /**
  * A folder name that usually holds files a script or a run writes (scripts/pr-status/results/).
  * Skipped even when no .gitignore covers it: the ignore may be global or in a folder not walked.

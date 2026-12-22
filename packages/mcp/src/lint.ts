@@ -19,7 +19,7 @@ import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
 import { inFixtureTree, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
-import { checkRefs } from "./refs.js";
+import { checkRefs, gitignored } from "./refs.js";
 import type { FindingFix, Suppression } from "./findings.js";
 
 export type Severity = "error" | "warning" | "info";
@@ -404,8 +404,13 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     if (data && data["paths"] !== undefined && !isStrOrList(data["paths"])) c.add("error", "field-type", "paths must be a glob string or a list of globs", line("paths"));
   } else if (kind === "copilot-scoped") {
     // VS Code custom instructions docs: without applyTo the file is still found on demand through its
-    // description; only with neither is it used just when attached manually.
-    if (!data || (!data["applyTo"] && !data["description"])) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+    // description; only with neither is it used just when attached manually. VS Code reads them from
+    // .github/instructions (load/copilot.ts), and collections such as awesome-copilot keep them in an
+    // instructions/ folder to copy there. Elsewhere a name ending in .instructions.md is often an
+    // app's prompt fragment, a workflow include or a docs page: 5 of the 6 missing-applyTo findings
+    // sampled on the top 1,000 repos (22 Dec 2026) were that, none in an instructions folder.
+    const inDefaultFolder = /(?:^|\/)instructions\//.test(doc.file.rel);
+    if (inDefaultFolder && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {
@@ -559,7 +564,7 @@ function checkHidden(doc: Doc, c: Collector): void {
       f.line,
     );
   }
-  const com = scanComments(doc.lines, doc.fence);
+  const com = scanComments(doc.lines, doc.fence, doc.frontmatter.present ? doc.frontmatter.endLine : -1);
   let benign = 0;
   let firstBenign = Infinity; // the note points at the first plain comment, HTML or [//]: #
   let firstPreview = "";
@@ -754,8 +759,16 @@ const AVOID_RULE = /^(?:please )?(?:always )?avoid (.+)$/;
 const NEG_RULE = /^(?:please )?(?:you )?(?:never|do not|must not|must never|should not|should never)(?: ever)? (.+)$/;
 const POS_RULE = /^(?:please )?(?:you )?(?:always|must always|must|should always|should|do)(?: always)? (.+)$/;
 
+/**
+ * "Do: ..." and "Don't: ..." written as labels are examples, usually a pair that differs on
+ * purpose (n8n's content-design skill: "Do: Connect apps, databases, and APIs." against "Don't:
+ * Connect apps, databases and APIs.", showing the serial comma). Top 1,000 repos, 22 Dec 2026.
+ */
+const EXAMPLE_LABEL = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__|\*|_)?\s*(?:do|don['\u2019]?t|do not)\s*(?:\*\*|__|\*|_)?\s*(?::|\u2013|\u2014|-\s)/i;
+
 /** Splits a rule into its polarity and the action it is about, or null when it is not a do or do-not rule. */
 function polarity(text: string, negativeContext: boolean): { neg: boolean; core: string; explicit: boolean } | null {
+  if (EXAMPLE_LABEL.test(text.trimStart().slice(0, 40))) return null;
   const norm = contraNorm(text);
   const avoid = AVOID_RULE.exec(norm);
   if (avoid) return { neg: true, core: `prefer: ${avoid[1]!}`, explicit: true };
@@ -1473,6 +1486,10 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       // A heading such as "# @cypress/angular" names the package the file is about.
       if (!sure && HEADING.test(doc.lines.line(im.line - 1))) continue;
       const npmName = im.looksLikePath && !sure;
+      if (sure && (await optionalImport(want, dir, sandbox))) {
+        c.add("info", "broken-import", optionalMessage(`@${want}`), im.line);
+        continue;
+      }
       c.add(
         sure ? "warning" : "info",
         "broken-import",
@@ -1490,6 +1507,32 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   if (loaded.length) await checkImportChains(doc, loaded, tool, sandbox, c);
   if (tool === "claude") await importsInHtmlBlocks(doc, agents, dir, sandbox, c);
 }
+
+/**
+ * A personal file each developer keeps out of git: CLAUDE.local.md and other *.local.md, *.private.md,
+ * a name with PERSONAL in it, or a target a .gitignore covers. Claude Code's memory docs (read 22
+ * Dec 2026) describe CLAUDE.local.md as "private per-project preferences that shouldn't be checked
+ * into version control" and say to add it to .gitignore, so an @import of one is missing from every
+ * clone by design. 4 of the 5 broken-import warnings sampled on the top 1,000 repos were this.
+ */
+const PERSONAL_IMPORT = /(?:\.local|\.private)\.md$|(?:^|\/|[-_.])personal(?:[-_.][^/]*)?\.md$/i;
+/** Answers per sandbox and resolved path: a 10 MB file can repeat one missing import 2,500 times. */
+const optionalCache = new WeakMap<Sandbox, Map<string, Promise<boolean>>>();
+async function optionalImport(want: string, dir: string, sandbox: Sandbox): Promise<boolean> {
+  if (PERSONAL_IMPORT.test(want)) return true;
+  const rel = path.relative(sandbox.primary.real, path.resolve(dir, want)).split(path.sep).join("/");
+  // A real file sits a few folders down; a path dozens of folders deep is junk, not worth the lookups.
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || rel.length > 400 || rel.split("/").length > 16) return false;
+  let cache = optionalCache.get(sandbox);
+  if (!cache) optionalCache.set(sandbox, (cache = new Map()));
+  let hit = cache.get(rel);
+  if (!hit) {
+    if (cache.size >= 2000) return false;
+    cache.set(rel, (hit = gitignored(sandbox, new Set(), rel)));
+  }
+  return hit;
+}
+const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
 
 /**
  * An @import Claude Code leaves as plain text because it sits in an HTML block: the line above it
@@ -1610,7 +1653,8 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
       const where = `${child.path} line ${im.line}`;
       const probe = await sandbox.probe(want, childDir);
       if (probe.state === "missing") {
-        c.add("warning", "broken-import", `${label}: the last file does not exist (imported at ${where}), so that part of the instructions never loads. Fix the path there or remove the import`, topLine);
+        if (await optionalImport(want, childDir, sandbox)) c.add("info", "broken-import", `${label}: ${optionalMessage("the last file")}`, topLine);
+        else c.add("warning", "broken-import", `${label}: the last file does not exist (imported at ${where}), so that part of the instructions never loads. Fix the path there or remove the import`, topLine);
       } else if (probe.state === "ok" && probe.real) {
         const why = await notLoadedAsWritten(im, want, tool, childDir, sandbox);
         if (why) c.add("warning", "broken-import", `${label}: the import at ${where} is not loaded: ${why}`, topLine);
@@ -1642,6 +1686,7 @@ export function placeholderKey(value: string): boolean {
   if (/^[A-Za-z]{1,40}(?:[-_][A-Za-z]{1,40}){1,30}$/.test(body) && !/[A-Z].*[a-z].*[A-Z]|[a-z].*[A-Z].*[a-z]/.test(body)) return true;
   let run = 1;
   let up = 1;
+  let triples = 0;
   const distinct = new Set<string>();
   for (let i = 0; i < body.length; i++) {
     distinct.add(body[i]!);
@@ -1649,8 +1694,10 @@ export function placeholderKey(value: string): boolean {
     const d = body.charCodeAt(i) - body.charCodeAt(i - 1);
     run = d === 0 ? run + 1 : 1;
     up = d === 1 ? up + 1 : 1;
+    if (up === 3) triples++;
     // Five of one character, or six in a row like abcdef or 123456, is typed, not generated.
-    if (run >= 5 || up >= 6) return true;
+    // So are three short runs such as abc123def456 (a detecting-secrets skill's sample key).
+    if (run >= 5 || up >= 6 || triples >= 3) return true;
   }
   return distinct.size < Math.min(10, Math.floor(body.length / 2));
 }
@@ -1664,6 +1711,13 @@ function pemBodyFollows(doc: Doc, line: number): boolean {
   return false;
 }
 
+/**
+ * A code comment that marks a sample as the wrong way to do it: "// VULNERABLE: key visible in
+ * source", "# BAD:", "<!-- INSECURE -->". Upper case only, as a label: "bad" in a sentence is not
+ * this. Skills scan, 22 Dec 2026: both secret-in-steering errors were fake keys under such a comment.
+ */
+const SAMPLE_MARK = /(?:\/\/|#|<!--|\/\*|--)\s*(?:=+\s*)?(?:VULNERABLE|INSECURE|BAD|WRONG|UNSAFE|ANTI-?PATTERN)\b/;
+
 function checkSecrets(doc: Doc, c: Collector): void {
   if (!isSteering(doc.kind.kind)) return;
   for (const s of findSecrets(doc.text, CAPS.maxFindingsPerRule)) {
@@ -1671,10 +1725,11 @@ function checkSecrets(doc: Doc, c: Collector): void {
     const li = doc.lines.lineOf(s.start);
     if (s.type === "private key" ? !pemBodyFollows(doc, li) : placeholderKey(value)) continue;
     const column = s.start - doc.lines.start(li) + 1;
+    const sample = SAMPLE_MARK.test(doc.lines.line(li)) || (li > 0 && SAMPLE_MARK.test(doc.lines.line(li - 1))) || (li > 1 && SAMPLE_MARK.test(doc.lines.line(li - 2)));
     c.issues.push({
-      severity: "error",
+      severity: sample ? "info" : "error",
       rule: "secret-in-steering",
-      message: `Something shaped like a ${s.type} is on this line (column ${column}). Steering files are committed and sent to the model provider every session: revoke the key, delete it here and load it from an environment variable or a secret store. Deleting it does not remove it from git history, which is why it has to be revoked`,
+      message: `${sample ? "Marked as a bad example (VULNERABLE, BAD, INSECURE) on this line or the two above, so a note: if it is a real key, the rest still applies. " : ""}Something shaped like a ${s.type} is on this line (column ${column}). Steering files are committed and sent to the model provider every session: revoke the key, delete it here and load it from an environment variable or a secret store. Deleting it does not remove it from git history, which is why it has to be revoked`,
       line: li + 1,
       column,
       endLine: li + 1,

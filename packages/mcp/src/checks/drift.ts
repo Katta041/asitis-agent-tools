@@ -490,7 +490,12 @@ export function driftCheck(opts: DriftOptions = DRIFT_DEFAULTS): ProjectCheck {
     run: async (ctx) => {
       const files = new Files(ctx.sandbox, ctx.docs);
       const docs: Doc[] = [];
-      for (const d of ctx.docs) if (!d.file.root.extra && !notProjectInstructions(d.file.rel) && !(await files.inSkill(dirOf(d.file.rel)))) docs.push(d);
+      // A file at the repository root is the repo's own instructions even when a SKILL.md sits next
+      // to it: someone who opens the repo in Claude Code gets the root CLAUDE.md (memory docs, read
+      // 22 Dec 2026, "When Claude Code reads AGENTS.md"), and nothing there makes a root SKILL.md
+      // change that. Four top-1,000 repos (22 Dec 2026) with a root SKILL.md, CLAUDE.md and AGENTS.md
+      // got no agents-md-shadowed finding because of it.
+      for (const d of ctx.docs) if (!d.file.root.extra && !notProjectInstructions(d.file.rel) && (dirOf(d.file.rel) === "" || !(await files.inSkill(dirOf(d.file.rel))))) docs.push(d);
       const base = (d: Doc): string => d.file.rel.slice(d.file.rel.lastIndexOf("/") + 1);
       const agentsDocs = docs.filter((d) => base(d) === "AGENTS.md");
       const variantDocs = docs.filter((d) => base(d) === "AGENTS.override.md" || base(d) === "AGENTS.local.md" || /(?:^|\/)\.agents\/[^/]+\.md$/i.test(d.file.rel));
