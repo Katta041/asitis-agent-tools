@@ -7,11 +7,27 @@
 [![CI](https://github.com/Katta041/asitis-agent-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/Katta041/asitis-agent-tools/actions/workflows/ci.yml)
 [![Glama](https://glama.ai/mcp/servers/Katta041/asitis-agent-tools/badges/score.svg)](https://glama.ai/mcp/servers/Katta041/asitis-agent-tools)
 
+If a folder has a CLAUDE.md, Claude Code doesn't read the AGENTS.md next to it unless CLAUDE.md imports it with `@AGENTS.md`. I checked the 300 most-starred repos that have these files. 119 have both at the root, and in 25 of them CLAUDE.md doesn't import, link to or copy AGENTS.md, so Claude Code never sees it ([write-up](https://asitis.app/research/steering-files-300-repos)). Nothing on GitHub shows it. `asitis lint` reports it as [`agents-md-shadowed`](docs/rules/agents-md-shadowed.md), next to things like broken `@imports` and instructions hidden in HTML comments.
+
 Run it at the root of any repo. Nothing to install, and it only reads files:
 
 ```bash
 npx -y asitis@0.4.10 lint
 ```
+
+On a repo with a CLAUDE.md next to an AGENTS.md, that prints this. It took about 4 seconds the first time on my machine (npx fetching the package) and under a second after that:
+
+```text
+AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config
+
+Linted 2 files: 0 errors, 1 warning, 0 notes.
+```
+
+`Linted 0 files` means there's no steering file under the folder you ran it in, so `cd` to the repo root and run it again. It needs Node 22.13 or later. No terminal handy? Paste one file into the [browser checker](https://asitis.app/tools/steering-file-checker); it's the same linter and nothing is uploaded.
+
+If it caught something in your repo, a star helps other people find it.
+
+<p align="center"><img src="https://raw.githubusercontent.com/Katta041/asitis-agent-tools/main/docs/img/agents-md-shadowed.png" width="640" alt="Cartoon: a bouncer labelled Claude Code lets a three-line CLAUDE.md into a club and stops AGENTS.md at the rope, saying &quot;Not tonight. There's a CLAUDE.md.&quot; Caption: 25 of 119 popular repos with both files never import AGENTS.md. Fix: add @AGENTS.md to CLAUDE.md."></p>
 
 Here it is on [`examples/monorepo`](examples/monorepo), a small made-up repo, with one line added to its AGENTS.md: an HTML comment, which GitHub hides when it renders the file. Two of the messages are cut short and one note is left out:
 
@@ -65,13 +81,13 @@ One person's CLAUDE.local.md is enough to stop Claude Code reading the team's AG
 
 **Install**, pick one:
 
+- Any terminal, nothing to install: `npx -y asitis@0.4.10 lint`
 - GitHub Action, so every pull request that touches a steering file gets checked: copy the workflow under [Run it in CI](#run-it-in-ci)
 - Claude Code plugin: `claude plugin marketplace add Katta041/asitis-agent-tools && claude plugin install asitis@asitis`
 - Codex plugin: `codex plugin marketplace add Katta041/asitis-agent-tools && codex plugin add asitis@asitis`
 - Gemini CLI extension: `gemini extensions install https://github.com/Katta041/asitis-agent-tools`
 - Cursor: [Add to Cursor](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1+LyIsIi15IiwiQGFzaXRpcy9tY3BAMC40LjEwIiwiLS1yb290IiwiJHt3b3Jrc3BhY2VGb2xkZXJ9Il19) (adds the MCP server to your Cursor settings)
 - VS Code (Copilot agent mode): [add the MCP server](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.4.10%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D)
-- Any terminal, nothing to install: `npx -y asitis@0.4.10 lint`
 - Devin Desktop (Windsurf), Cline, Kiro, Zed, Goose, Continue, JetBrains and Docker: [docs/install.md](docs/install.md)
 
 ## Run it in CI
@@ -697,7 +713,7 @@ The plugin starts the server under Node's permission model (`node --permission`)
 Please [open an issue](https://github.com/Katta041/asitis-agent-tools/issues/new/choose) with the smallest file that shows it. False positives are treated as bugs.
 
 **Who makes this, and what is the asitis.app line?**
-AsItIs is a markdown editor that never rewrites your file; these tools come from the same people. Tool results carry no link unless you pass `--footer`, in which case the first result of a session ends with one line pointing at asitis.app and later results do not repeat it.
+I'm one developer. AsItIs is also the name of a desktop markdown editor I'm building, one that saves only the lines you change; it isn't out yet. Tool results carry no link unless you pass `--footer`, in which case the first result of a session ends with one line pointing at asitis.app and later results do not repeat it.
 
 ## Contributing
 
