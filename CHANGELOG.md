@@ -4,7 +4,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-## [0.4.12] - 2026-12-23
+## [0.4.12] - 2026-12-22
 
 Fewer false alarms, mostly from `asitis sends` and the security rules, all found by running 0.4.10 and 0.4.11 on public repos on 22 Dec.
 
@@ -30,7 +30,7 @@ Fewer false alarms, mostly from `asitis sends` and the security rules, all found
 
 On the 71-repo corpus, errors and warnings go from 666 to 662, no true positive lost, no new false positive, precision 92.6% to 93.1%. The `sends` 50-repo check stays at 0 wrong in 476 medium and high findings, with the same labelled recall.
 
-Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0412---2026-12-23) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0412---2026-12-23).
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0412---2026-12-22) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0412---2026-12-22).
 
 ## [0.4.11] - 2026-12-22
 

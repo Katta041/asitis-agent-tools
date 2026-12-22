@@ -4,7 +4,7 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
-## [0.4.12] - 2026-12-23
+## [0.4.12] - 2026-12-22
 
 ### Fixed
 - Fewer false alarms from `/asitis:md-lint` and the `sends` tool, all from real repos (see the `@asitis/mcp` changelog): generator banners read as hidden instructions, sample keys under a VULNERABLE comment, deny lists read as credential theft, `jq -nc` read as netcat, personal `@CLAUDE.local.md` imports, Do/Don't example pairs, `*.instructions.md` files that aren't VS Code instruction files, and a GET reported as a send.

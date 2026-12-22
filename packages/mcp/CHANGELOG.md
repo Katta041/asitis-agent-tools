@@ -4,7 +4,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
-## [0.4.12] - 2026-12-23
+## [0.4.12] - 2026-12-22
 
 ### Changed
 - `sends` evasion check (`src/sends/scan.ts`): off unless `all` is passed (`scanFolder(..., { all })`, `asitis sends --all`, the MCP tool's `all: true`), and info when on. 13 of 13 hits read on public repos on 22 Dec were wrong; the 50-repo check had none.
