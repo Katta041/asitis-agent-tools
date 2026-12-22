@@ -236,7 +236,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
     const want = importIntent(im, tool);
     if (!want) continue;
     const probe = await sandbox.probe(want, dir);
-    // "@guide.md:" and "(@guide.md)" load nothing in Claude Code or Gemini CLI (see importTarget).
+    // "(@guide.md)" loads nothing in Claude Code or Gemini CLI, and "@guide.md:" nothing in Gemini CLI (see importTarget).
     const read = probe.state === "ok" ? importTarget(im, tool) : want;
     if (read !== want && (read === null || (read !== "" && (await sandbox.probe(read, dir)).state === "missing"))) {
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: "not loaded as written (see lint_steering), not counted", depth, via });

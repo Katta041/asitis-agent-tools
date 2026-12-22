@@ -58,6 +58,25 @@ export function inFixtureTree(rel: string): boolean {
   return folders(rel).some((p) => FIXTURE_DIR.test(p));
 }
 
+/**
+ * A folder that holds a project template: "templates", "app-template-default", "agent_templates",
+ * "scaffold", "starter-kit". Folder names only; a skill called "atlassian-templates" sits in a
+ * skills folder and is not one (see inProjectTemplate).
+ */
+const PROJECT_TEMPLATE_DIR = /^(?:[\w.-]*[-_])?(?:templates?|scaffolds?|boilerplates?|starters?)(?:[-_][\w.-]*)?$/i;
+
+/**
+ * True for a file inside a project template that a tool copies to start a new project
+ * (nocobase's packages/templates/app-template-default/AGENTS.md). Its relative links are written
+ * for the project it creates, where folders such as .agents/skills get installed later, so a
+ * missing target there is not a broken link in this repo. A folder named after a skill, command or
+ * agent (skills/x-templates/) does not count.
+ */
+export function inProjectTemplate(rel: string): boolean {
+  const parts = folders(rel);
+  return parts.some((p, i) => PROJECT_TEMPLATE_DIR.test(p) && !(i > 0 && NAMED_HOLDER.test(parts[i - 1]!)));
+}
+
 /** True when the file's own folder is a template folder ("template/SKILL.md"). */
 export function inTemplateFolder(rel: string): boolean {
   const parts = folders(rel);

@@ -17,7 +17,7 @@ import { lineOfByte } from "./text.js";
 import { approxTokens } from "./tokens.js";
 import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
-import { inFixtureTree, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
+import { inFixtureTree, inProjectTemplate, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs, gitignored } from "./refs.js";
 import { fenceKinds, message as skillFileMessage, reportedLinks, skillLinkTarget } from "./checks/skill-files.js";
@@ -558,10 +558,11 @@ const hiddenSeverity = (matched: string | null): Severity => (matched !== null &
 function checkHidden(doc: Doc, c: Collector): void {
   const inv = scanInvisible(doc.lines);
   for (const f of inv.findings) {
+    const translated = f.translated && !f.bidi;
     c.add(
-      DANGEROUS_HIDDEN_SEVERITY,
+      translated ? "info" : DANGEROUS_HIDDEN_SEVERITY,
       f.bidi ? "bidi-control" : "invisible-char",
-      `${f.count === 1 ? "1 invisible character" : `${f.count} invisible characters`}: ${f.codepoints.join(", ")}.${f.bidi ? " Bidirectional controls can make text read differently than it displays." : ""} Agents read these; people do not see them. Delete ${f.count === 1 ? "it" : "them"} unless you put ${f.count === 1 ? "it" : "them"} there on purpose`,
+      `${translated ? "On its own next to Khmer, Thai, Malayalam or similar text in a document written mostly in such a script, where machine translation leaves these, so a note: " : ""}${f.count === 1 ? "1 invisible character" : `${f.count} invisible characters`}: ${f.codepoints.join(", ")}.${f.bidi ? " Bidirectional controls can make text read differently than it displays." : ""} Agents read these; people do not see them. Delete ${f.count === 1 ? "it" : "them"} unless you put ${f.count === 1 ? "it" : "them"} there on purpose`,
       f.line,
     );
   }
@@ -940,12 +941,28 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
     }
   };
 
+  // Inside a JSDoc block written outside a code fence: "/**", then lines that start with "*".
+  // Generated API references paste them as plain text (windmill-labs/windmill's write-script skills,
+  // 30 duplicate-rule warnings on "* @param tag - ..." lines, top-1,000 scan 22 Dec 2026); the
+  // "* " lines read as list items but are signatures, not rules.
+  let jsdoc = false;
   for (let i = start; i < doc.lines.count; i++) {
-    if (doc.fence[i]) { flush(); continue; }
+    if (doc.fence[i]) { jsdoc = false; flush(); continue; }
     const len = doc.lines.end(i) - doc.lines.start(i);
     if (len > MAX_BLOCK_CHARS) { flush(); continue; } // too long to compare; it ends the block it belongs to
     const raw = doc.lines.line(i);
     const trimmed = raw.trim();
+    if (jsdoc && trimmed.startsWith("*")) {
+      flush();
+      if (trimmed.includes("*/")) jsdoc = false;
+      continue;
+    }
+    jsdoc = false;
+    if (trimmed.startsWith("/**") && !trimmed.includes("*/")) {
+      flush();
+      jsdoc = true;
+      continue;
+    }
     if (HEADING.test(raw)) {
       flush();
       section = i;
@@ -1080,6 +1097,59 @@ function codeOnly(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
 }
 
+/** A list item that documents a field: "- Type: number", "- align: Must be one of: 'start', 'end'", "- `timeout`: seconds". */
+const FIELD_ITEM = /^`?[A-Za-z_$][\w$.-]{0,40}`?\??:\s+\S/;
+
+/**
+ * For each unit, an id for the run of field items it sits in (two or more items of one list, each
+ * "key: value"; items too short to be rules, such as "Default: 10", are not units and do not break
+ * the run), or -1. Runs with the same text share an id. Two specs share fields
+ * ("Type: number" under two questions, "align: ..." under Box and Card in a component reference:
+ * CopilotKit and claude-code-templates, top-1,000 scan 22 Dec 2026), and that is not a rule said
+ * twice. A spec list copied whole is still a duplicate: its two copies have the same id. Each run's
+ * text is hashed once, so this stays linear.
+ */
+function fieldRuns(units: RuleUnit[]): { run: Int32Array; text: Int32Array } {
+  const run = new Int32Array(units.length).fill(-1);
+  const text = new Int32Array(units.length).fill(-1);
+  const ids = new Map<string, number>();
+  const keyOf = (u: RuleUnit): string | null => {
+    if (!u.listItem) return null;
+    const m = FIELD_ITEM.exec(u.preview.replace(LIST_MARKER, ""));
+    return m ? m[0].slice(0, m[0].indexOf(":")).toLowerCase() : null;
+  };
+  for (let j = 0; j < units.length; ) {
+    const first = keyOf(units[j]!);
+    if (first === null) {
+      j++;
+      continue;
+    }
+    // A key that comes back starts the next spec: "Card(...)" written right under Box's last item
+    // joins that item, so the item numbers alone do not show where Box's fields end.
+    const keys = new Set([first]);
+    let e = j;
+    for (;;) {
+      const next = units[e + 1];
+      if (!next || next.section !== units[j]!.section || next.nested !== units[e]!.nested || next.item <= units[e]!.item) break;
+      const k = keyOf(next);
+      if (k === null || keys.has(k)) break;
+      keys.add(k);
+      e++;
+    }
+    if (e > j) {
+      const key = units.slice(j, e + 1).map((u) => u.norm).join("\n");
+      let id = ids.get(key);
+      if (id === undefined) ids.set(key, (id = ids.size));
+      for (let k = j; k <= e; k++) {
+        run[k] = j;
+        text[k] = id;
+      }
+    }
+    j = e + 1;
+  }
+  return { run, text };
+}
+
 function checkRules(doc: Doc, c: Collector): void {
   // Heuristics: duplicate rules, and "do X" against "do not X".
   // Noise control: bold labels ("**Instructions:**") and short labels ("Code comments:")
@@ -1158,6 +1228,12 @@ function checkRules(doc: Doc, c: Collector): void {
     // dependencies" as item 6 of two unrelated lists).
     return a[d]!.level >= 7 && u.listItem && first.listItem && u.item >= 1 && u.item === first.item && d === a.length - 1 && d === b.length - 1 && !(j > 0 && f > 0 && firstOf[j - 1] === f - 1);
   };
+  // Two different field lists that share a field. Two copies of one whole list are still reported.
+  let runs: { run: Int32Array; text: Int32Array } | null = null;
+  const inOtherSpec = (j: number, f: number): boolean => {
+    runs ??= fieldRuns(units);
+    return runs.run[f]! >= 0 && runs.run[j]! >= 0 && runs.run[f] !== runs.run[j] && runs.text[f] !== runs.text[j];
+  };
   // The finding for each paragraph or list item: the strongest of its sentences.
   const best = new Map<number, { j: number; kind: DupKind }>();
   const rank: Record<DupKind, number> = { "same-section": 2, copied: 2, elsewhere: 1, shared: 0 };
@@ -1186,6 +1262,7 @@ function checkRules(doc: Doc, c: Collector): void {
     // Steps (numbered or checkbox items) repeat across procedures and loops on purpose ("Wait for
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
+    if (inOtherSpec(j, f)) continue;
     if (structural || isPlaceholder(u.preview) || (rel === "same" && u.block !== first.block && codeOnly(u.preview)) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
     if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";
@@ -1277,9 +1354,25 @@ function anchorsOf(doc: Doc): Set<string> {
   for (const h of outline(doc.lines, doc.fence, doc.frontmatter.present ? doc.frontmatter.endLine : -1).headings) {
     const custom = /\{#([^}\s]{1,200})\}\s*$/.exec(h.text);
     if (custom) out.add(custom[1]!.toLowerCase());
-    const text = h.text
-      .replace(/\{#[^}]*\}\s*$/, "")
-      .replace(/!?\[([^\]]{0,300})\]\([^)]{0,500}\)/g, "$1")
+    // Elastic's docs-builder takes the id from brackets after the text ("### Index sorting
+    // [index-sorting]", elastic/elasticsearch, top-1,000 scan 22 Dec 2026) and drops them from the title.
+    const bracket = /\s\[([A-Za-z0-9][\w.-]{0,199})\]\s*$/.exec(h.text);
+    if (bracket) {
+      out.add(bracket[1]!.toLowerCase());
+      out.add(slug(h.text.slice(0, bracket.index).replace(/[`*~]/g, "").trim()));
+    }
+    const plain = h.text.replace(/\{#[^}]*\}\s*$/, "").replace(/!?\[([^\]]{0,300})\]\([^)]{0,500}\)/g, "$1");
+    // GitHub shows a tag inside a code span as text, so "Per-directory overrides - `paths.<prefix>`"
+    // keeps "prefix" in its anchor (hindsightai/hindsight); other renderers drop it there too
+    // (crewAIInc/crewAI links "#method-methods" for "Method (`methods.<name>`)"). Both count.
+    const inCode = plain
+      .split("`")
+      .map((part, k) => (k % 2 === 1 ? part : part.replace(HTML_TAG, "")))
+      .join("`")
+      .replace(/[`*~]/g, "")
+      .trim();
+    if (inCode !== plain.replace(HTML_TAG, "").replace(/[`*~]/g, "").trim()) add(slug(inCode));
+    const text = plain
       .replace(HTML_TAG, "")
       .replace(/[`*~]/g, "")
       .trim();
@@ -1295,6 +1388,17 @@ function anchorsOf(doc: Doc): Set<string> {
   }
   return out;
 }
+
+/**
+ * A link target named like a placeholder: "../related-skill-1/", "your-skill/SKILL.md",
+ * "path/to/file.md". ruvnet/ruflo's skill-builder writes a skill template in a markdown fence that
+ * a nested bash fence closes early, so its "Related Skill 1" links render as real links (top-1,000
+ * sample, 23 Dec 2026). Lower case only: MY-STYLES.md is a real file in lemomo-ai/lemo-opuscar.
+ */
+const PLACEHOLDER_TARGET = /(?:^|\/)(?:related-[a-z]+-\d+|your[-_][\w.-]+|path\/to|placeholder[\w-]*)(?:\/|\.|$)/;
+
+/** An npm package with a subpath and no file extension: scope/name/sub, written after an @. */
+const NPM_SUBPATH = /^[a-z0-9][\w.-]{0,100}\/[a-z0-9][\w-]{0,100}(?:\/[\w-]{1,100}){1,4}$/i;
 
 const MARKDOWN_TARGET = /\.(?:md|markdown|mdx|mdc)$/i;
 
@@ -1348,6 +1452,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   // tests/AGENTS.md is still checked: that one is instructions.
   if (inFixtureTree(doc.file.rel)) return;
   const dir = path.dirname(doc.file.real);
+  // Instructions in a project template link into the project it creates. Skills kept in a folder
+  // called templates (nexu-io/openmotion's design templates) are still checked in full.
+  const template = doc.kind.kind !== "skill" && doc.kind.kind !== "markdown" && inProjectTemplate(doc.file.rel);
   const links = extractLinks(doc.lines, doc.fence);
   const cache = new Map<string, { state: string; real?: string }>();
   // What a missing target turned out to be. A 10 MB file can repeat one dead link 400,000 times,
@@ -1443,6 +1550,10 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       } else if (typeof verdict === "object") {
         const as = verdict.as === t ? "" : ` as ${q(verdict.as, 200)}`;
         c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from ${q(verdict.folder + "/", 200)}${as}; an agent working in that folder finds it, but editors and Markdown viewers do not, so write the path relative to this file`, l.line);
+      } else if (verdict === "broken" && PLACEHOLDER_TARGET.test(t)) {
+        c.add("info", "broken-link", `Relative link target not found: ${q(l.target, 200)}. It reads as a placeholder in a template or example, so a note; if it is a real link, fix the path`, l.line);
+      } else if (verdict === "broken" && template) {
+        c.add("info", "broken-link", `Relative link target not found: ${q(l.target, 200)}. This file is in a project template, so the link may work in the project it creates; check it there`, l.line);
       } else if (verdict === "broken") {
         // A file the skill should ship (references/x.md): skill-file-missing, once per path.
         let own: string | null = null;
@@ -1500,7 +1611,10 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     const probe = await sandbox.probe(want, dir);
     if (probe.state === "missing") {
       // @scope/package (an npm name: one slash, no file extension, not ./ or ../) is far more often a package than a file.
-      const sure = importIsSurelyFile(im);
+      let sure = importIsSurelyFile(im);
+      // @scope/name/subpath ("@superset-ui/core/components", apache/superset) is an npm import path
+      // too, when there is no folder named like the scope.
+      if (sure && NPM_SUBPATH.test(want) && (await sandbox.probe(want.slice(0, want.indexOf("/")), dir)).state === "missing") sure = false;
       // A heading such as "# @cypress/angular" names the package the file is about.
       if (!sure && HEADING.test(doc.lines.line(im.line - 1))) continue;
       const npmName = im.looksLikePath && !sure;
@@ -1608,7 +1722,7 @@ const TOOL_NAME = { claude: "Claude Code", gemini: "Gemini CLI" } as const;
 async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox): Promise<string | null> {
   const read = importTarget(im, tool);
   if (read === null) {
-    return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "(". Take it out of the parentheses or put a space on both sides`;
+    return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.355)" : ""}. Take it out of the parentheses or put a space on both sides`;
   }
   if (read === want || read === "") return null;
   if ((await sandbox.probe(read, dir)).state !== "missing") return null;

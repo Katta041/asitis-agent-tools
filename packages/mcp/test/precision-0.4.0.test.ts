@@ -87,6 +87,7 @@ describe("unknown-key", () => {
     const root = project({
       ".claude/skills/a/SKILL.md": skill("a", "Body.", "user_invocable: true\n"),
       "skills/b/SKILL.md": skill("b", "Body.", "allowed_tools: Read\n"),
+      "plugins/p/.claude-plugin/plugin.json": '{"name":"p"}\n',
       "plugins/p/skills/c/SKILL.md": skill("c", "Body.", "allowedTools: Read\n"),
       ".agents/skills/d/SKILL.md": skill("d", "Body.", "allowed_tools: Read\n"),
     });
