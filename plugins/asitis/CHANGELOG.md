@@ -4,7 +4,7 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
-## [0.4.11] - 2026-12-24
+## [0.4.11] - 2026-12-22
 
 ### Added
 - The bundled server has an eighth tool, `sends`: every outside host the project's agent setup can send data to (skills, hooks, MCP servers, gateways, OTel exporters), with file and line. Read-only, project folder only. See the `@asitis/mcp` changelog.

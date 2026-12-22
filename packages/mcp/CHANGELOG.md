@@ -4,7 +4,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
-## [0.4.11] - 2026-12-24
+## [0.4.11] - 2026-12-22
 
 ### Added
 - `asitis sends [dir]` (`src/cli/asitis.ts`, `src/sends/`) and the `sends` MCP tool (`src/server.ts`), ported from the sendsto prototype. Same scanner, same findings: on the 50-repo check (22 December 2026) the port gives the prototype's output finding for finding, 477 at medium and high (233 high), 351 of 356 in-scope labels found.

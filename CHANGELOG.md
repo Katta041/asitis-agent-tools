@@ -4,7 +4,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-## [0.4.11] - 2026-12-24
+## [0.4.11] - 2026-12-22
 
 Fewer false alarms on a first run, Grok Build support, a tested fix for nested AGENTS.md under a root CLAUDE.md, and `asitis sends`.
 
@@ -34,7 +34,7 @@ I ran 0.4.10 on 30 popular repos it had never seen and judged its 84 errors and 
 - Devin (formerly Windsurf): `.devin/rules/*.md` and `.devin/global_rules.md` are recognised. `agents-md-unread-variant` no longer says AGENTS.local.md reaches no agent, since Devin loads it.
 - Claude Code subagents: `autoCompactWindow` is no longer an unknown key, and a subagent with a name but no description is reported as skipped. `find_steering_files` says Claude Code reads AGENTS.md on its own when there is no CLAUDE.md.
 
-Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0411---2026-12-24) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0411---2026-12-24).
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0411---2026-12-22) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0411---2026-12-22).
 
 ## [0.4.10] - 2026-12-14
 
