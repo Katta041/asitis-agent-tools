@@ -350,10 +350,13 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
 
   test("unknown ref, empty repo, range, bad names", () => {
     const r = new Repo();
-    expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD"], r.dir), /--base HEAD: no branch, tag or commit by that name here; check the spelling, or run git fetch origin HEAD first/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD"], r.dir), /--base HEAD: HEAD does not point at a commit here; make a first commit, or check out a branch that has one/);
     r.write({ "CLAUDE.md": "x\n" }).commit();
     expectLine(cli(["budget", "--root", r.dir, "--base", "nope"], r.dir), /--base nope: no branch, tag or commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "main..HEAD"], r.dir), /--base takes one commit, not a range/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "main....HEAD"], r.dir), /--base main\.\.\.\.HEAD: too many dots; pass one commit, or two with exactly three dots/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "main...nope"], r.dir), /--base main\.\.\.nope: nope is not a branch, tag or commit here; check the spelling, or run git fetch origin nope first/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "nope~2"], r.dir), /--base nope~2: nope is not a branch, tag or commit here; .* git fetch origin nope first/);
     expectLine(cli(["budget", "--root", r.dir, "--base", ".git/config"], r.dir), /no branch, tag or commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD~3"], r.dir), /HEAD~3 goes back past the first commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "config"], r.dir), /no branch, tag or commit/);

@@ -310,7 +310,7 @@ Vendor limits checked, with sources in [`src/limits.ts`](https://github.com/Katt
 |---|---|
 | CLAUDE.md | target under 200 lines (Claude Code memory docs) |
 | SKILL.md | under 500 lines; `description` plus `when_to_use` truncated at 1,536 characters in the listing (Claude Code skills docs); `name` up to 64 and `description` up to 1,024 characters (Agent Skills spec; the Claude API and claude.ai reject longer ones, while Claude Code loads them and truncates the listing) |
-| MEMORY.md | first 200 lines or 25 KB load (Claude Code memory docs) |
+| MEMORY.md | first 200 lines or 25,000 characters load, in whole lines (the Claude Code memory docs say 25KB; measured on 2.1.357) |
 | AGENTS.md | 32 KiB combined across the AGENTS.md files Codex loads, root first (`project_doc_max_bytes`) |
 | Cursor rules | under 500 lines |
 | Windsurf rules | 12,000 characters per workspace rule file (6,000 for `global_rules.md`) |

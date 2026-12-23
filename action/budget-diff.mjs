@@ -50,22 +50,18 @@ function readEvent() {
   }
 }
 
-/** The commit checked out in the workspace, read from .git/HEAD (no git process), or "". */
-function checkedOut(ws) {
-  const read = (rel) => {
-    try {
-      return readFileSync(path.join(ws, ".git", rel), "utf8");
-    } catch {
-      return "";
-    }
-  };
-  const head = read("HEAD").trim();
-  if (/^[0-9a-f]{40}$/.test(head)) return head;
-  const ref = /^ref: (refs\/[\w./-]+)$/.exec(head)?.[1];
-  if (!ref || ref.includes("..")) return "";
-  const loose = read(ref).trim();
-  if (/^[0-9a-f]{40}$/.test(loose)) return loose;
-  return read("packed-refs").split("\n").map((l) => l.split(" ")).find((p) => p[1] === ref)?.[0] ?? "";
+/**
+ * The commit checked out where root is, or "". The CLI finds the repository from root, so this also
+ * works when actions/checkout used `path:`, and only its checked git reader opens anything in .git.
+ */
+function checkedOut(root) {
+  const r = runCli(["budget", "--root", root, "--base", "HEAD", "--format", "json"]);
+  if (r.code !== 0) return "";
+  try {
+    return String(JSON.parse(r.out).base?.commit ?? "");
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -74,14 +70,13 @@ function checkedOut(ws) {
  * pull request's change. With the pull request's head checked out instead, the merge base of the
  * base branch and HEAD, so commits that landed on the base branch later do not show up reversed.
  */
-function pickBase(pr) {
+function pickBase(pr, root) {
   const given = (env.INPUT_BUDGET_BASE ?? "").trim();
   if (given) return given;
   const merge = env.GITHUB_SHA ?? "";
-  const ws = env.GITHUB_WORKSPACE || process.cwd();
   // Only on pull_request: there GITHUB_SHA is the merge commit. Under pull_request_target it is the
   // base branch tip, and HEAD^1 would compare the base branch with its own previous commit.
-  if (env.GITHUB_EVENT_NAME === "pull_request" && pr?.head?.sha && /^[0-9a-f]{40}$/.test(merge) && merge !== pr.head.sha && checkedOut(ws) === merge) return "HEAD^1";
+  if (env.GITHUB_EVENT_NAME === "pull_request" && pr?.head?.sha && /^[0-9a-f]{40}$/.test(merge) && merge !== pr.head.sha && checkedOut(root) === merge) return "HEAD^1";
   const baseSha = pr?.base?.sha ?? "";
   return /^[0-9a-f]{40}$/.test(baseSha) ? `${baseSha}...HEAD` : "";
 }
@@ -147,7 +142,7 @@ async function main() {
   const author = (env.INPUT_COMMENT_AUTHOR ?? "").trim() || "github-actions[bot]";
   const event = readEvent();
   const pr = event?.pull_request ?? null;
-  const base = pickBase(pr);
+  const base = pickBase(pr, root);
   if (!base) {
     say("notice", `budget-diff runs on pull_request events (this is ${env.GITHUB_EVENT_NAME || "not a pull request"}); set budget-base to compare with a commit on other events. Skipped.`);
     return;

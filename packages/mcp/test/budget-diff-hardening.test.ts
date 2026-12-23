@@ -94,7 +94,7 @@ describe("reads stay inside the git folder (M2)", () => {
   test("a symbolic ref with .. never reads the file it names", () => {
     const r = run(build(t.dir, "symref-escape"), "--base", "HEAD");
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/^asitis: --base HEAD: no branch, tag or commit by that name here/);
+    expect(r.err).toMatch(/^asitis: --base HEAD: HEAD does not point at a commit here/);
   });
 
   test.skipIf(!canLink)("a ref file that is a symlink out of .git is ignored", () => {

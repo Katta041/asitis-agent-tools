@@ -423,7 +423,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     {
       title: "Lint steering files",
       description:
-        "Check agent steering files: frontmatter on line 1 and valid YAML, required SKILL.md and subagent fields, unknown keys, length against vendor limits (CLAUDE.md 200 lines, SKILL.md 500 lines, 1,536-character skill listing, MEMORY.md 200 lines or 25 KB, AGENTS.md 32 KiB for Codex), broken relative links and @imports, invisible and bidirectional characters, hidden HTML comments with instructions, duplicate and contradictory-looking rules. With no path, lints every steering file under the allowed folder.",
+        "Check agent steering files: frontmatter on line 1 and valid YAML, required SKILL.md and subagent fields, unknown keys, length against vendor limits (CLAUDE.md 200 lines, SKILL.md 500 lines, 1,536-character skill listing, MEMORY.md 200 lines or 25,000 characters, AGENTS.md 32 KiB for Codex), broken relative links and @imports, invisible and bidirectional characters, hidden HTML comments with instructions, duplicate and contradictory-looking rules. With no path, lints every steering file under the allowed folder.",
       inputSchema: {
         path: z.string().min(1).max(CAPS.maxPathChars).optional().describe("One file to lint"),
         paths: z.array(z.string().min(1).max(CAPS.maxPathChars)).max(CAPS.lintMaxPaths).optional().describe("Several files to lint"),

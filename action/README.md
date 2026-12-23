@@ -162,7 +162,7 @@ jobs:
           comment: true
 ```
 
-Which commit is the base: with the default pull request checkout (the merge commit GitHub makes), its first parent, so the table shows exactly this pull request's change. If you check out the pull request's head instead, the merge base of the base branch and that head, so commits that landed on the base branch since the branch was cut do not show up reversed. `budget-base` overrides both.
+Which commit is the base: with the default pull request checkout (the merge commit GitHub makes), its first parent, so the table shows exactly this pull request's change. If you check out the pull request's head instead, the merge base of the base branch and that head, so commits that landed on the base branch since the branch was cut do not show up reversed. `budget-base` overrides both. If `actions/checkout` puts the repo in a subfolder (`path: sub`), set `root: sub` as well.
 
 Don't switch to `pull_request_target` to get comments on fork pull requests unless you have to. The Action never runs code from the checkout, but under that trigger the token can write to your repo. If you do use it: keep the job's `permissions` to `contents: read` and `pull-requests: write`, keep `persist-credentials: false`, and run nothing else from the pull request's files in that job.
 
