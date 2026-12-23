@@ -5,7 +5,7 @@
 // files at the top of the root folder:
 //   .claude/settings.json, .mcp.json, .cursor/mcp.json, .grok/config.toml, .vscode/mcp.json,
 //   .gemini/settings.json, .copilot/mcp-config.json (Copilot CLI 1.0.129, 18 December 2026: "Load ...
-//   MCP servers from .copilot/mcp-config.json")
+//   MCP servers from .copilot/mcp-config.json"), .github/mcp.json (Copilot CLI's other project file)
 // (.cursor/cli.json was on this list until 22 December 2026, when no Grok Build page documented it any
 // more; the Terminal UI keeps allow and deny rules in .grok/config.toml.)
 // and, for the project's own name and URLs only, the root package.json and pyproject.toml.
@@ -23,7 +23,9 @@
 import type { ReadPolicy } from "../paths.js";
 
 /** Files the audit reads with include "config", root-relative, lower case. */
-export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".grok/config.toml", ".vscode/mcp.json", ".gemini/settings.json", ".copilot/mcp-config.json"];
+export const AGENT_CONFIG_FILES: readonly string[] = [".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".grok/config.toml", ".vscode/mcp.json", ".gemini/settings.json", ".copilot/mcp-config.json", ".github/mcp.json"];
+/** MCP files in a place Claude Code never looks (checks/mcp-config.ts opens them only to see whether they hold a server). */
+export const UNREAD_MCP_FILES: readonly string[] = [".claude/mcp.json", ".claude/.mcp.json"];
 /** Root manifests read with include "config" for the project's own name and URLs only. */
 export const AGENT_CONFIG_MANIFESTS: readonly string[] = ["package.json", "pyproject.toml"];
 /** Read only with include "config-local". */
@@ -52,7 +54,7 @@ export const AGENT_CONFIG_POLICY: ReadPolicy = {
     if (lower === AGENT_CONFIG_LOCAL_FILE) {
       return ctx.grants.has("config-local") ? null : `${relPosix} holds personal settings and often tokens; it is read only with include "config-local"`;
     }
-    if (AGENT_CONFIG_FILES.includes(lower)) return null;
+    if (AGENT_CONFIG_FILES.includes(lower) || UNREAD_MCP_FILES.includes(lower)) return null;
     // Claude Code settings in a subfolder (a project inside the repo) and a plugin's hooks/hooks.json,
     // read by checks/claude-config.ts for hooks that never run. Same opt-in as the files above.
     if (/(?:^|\/)\.claude\/settings\.json$/.test(lower) || /(?:^|\/)hooks\/hooks\.json$/.test(lower)) return null;

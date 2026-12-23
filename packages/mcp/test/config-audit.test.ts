@@ -42,7 +42,8 @@ function folder(files: Record<string, string>): string {
 async function audit(dir: string, include: Include[] = ["config"], targets?: string[]): Promise<Finding[]> {
   const sb = await Sandbox.create([dir]);
   const p = await lintProject(sb, { include, deadline: deadline(), ...(targets ? { targets } : {}) });
-  return p.findings().filter((f) => f.path !== "CLAUDE.md");
+  // The mcp-* rules (configs a tool ignores) run in the same audit and have their own file, mcp-config.test.ts.
+  return p.findings().filter((f) => f.path !== "CLAUDE.md" && !f.ruleId.startsWith("mcp-"));
 }
 
 const J = (v: unknown): string => JSON.stringify(v, null, 2) + "\n";
