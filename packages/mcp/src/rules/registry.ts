@@ -12,6 +12,7 @@ import { REVIEW_MD_RULES } from "./review-md.meta.js";
 import { SECURITY_RULES } from "./security.meta.js";
 import { SKILLS_RULES } from "./skills.meta.js";
 import { SKILL_TRIGGER_RULES } from "./skill-triggers.meta.js";
+import { SKILL_FIELD_RULES } from "./skill-fields.meta.js";
 import { SKILL_FILE_RULES } from "./skill-files.meta.js";
 import { SPEC_RULES } from "./spec.meta.js";
 import { SUPPRESS_RULES } from "./suppress.meta.js";
@@ -34,6 +35,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "security", owner: "unassigned", rules: SECURITY_RULES },
   { name: "claude-config", owner: "0.4.14 claude-config-dead", rules: CLAUDE_CONFIG_RULES },
   { name: "unloaded", owner: "0.4.14 unloaded-files", rules: UNLOADED_RULES },
+  { name: "skill-fields", owner: "skill portability", rules: SKILL_FIELD_RULES },
   { name: "review-md", owner: "0.4.14 vendor surfaces", rules: REVIEW_MD_RULES },
 ];
 
