@@ -67,8 +67,9 @@ const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch
 
 function missingMessage(repo: GitRepo, flag: string, rev: string): string {
   if (repo.skippedAlternates) return `${flag} ${rev}: this clone borrows objects from another repository (objects/info/alternates), which asitis does not read; run git repack -a -d to copy them in, then try again`;
-  if (repo.shallow) return `${flag} ${rev}: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchHint(rev)}`;
+  // Before shallow: more history does not bring the files a filtered clone left out.
   if (repo.partial) return `${flag} ${rev}: this is a partial clone (--filter) and the files of that commit were never downloaded; clone without --filter (in GitHub Actions, leave filter unset on actions/checkout)`;
+  if (repo.shallow) return `${flag} ${rev}: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchHint(rev)}`;
   return `${flag} ${rev}: this clone is missing objects for that commit; run git fetch origin and try again`;
 }
 
@@ -204,6 +205,28 @@ export interface DiffOptions {
   /** A second commit; undefined compares with the working tree. */
   head?: string;
   deadline?: Deadline;
+}
+
+/**
+ * --if-contains: whether the compared side (HEAD, or --head) is the given commit or descends from it.
+ * The Action asks this under pull_request_target, where the default checkout is the base branch and
+ * a comparison would say "no change" whatever the pull request does. True when there is no
+ * repository, so budgetDiff reports that.
+ */
+export function headContains(sandbox: Sandbox, commit: string, head: string | undefined, deadline?: Deadline): boolean {
+  const repo = GitRepo.find(sandbox.primary.real);
+  if (!repo) return true;
+  const flag = head !== undefined ? "--head" : "--if-contains";
+  const rev = head ?? "HEAD";
+  try {
+    repo.limits = { blobBytes: sandbox.maxFileBytes, ...(deadline ? { deadline } : {}) };
+    return repo.contains(commit, resolveRev(repo, flag, rev));
+  } catch (e) {
+    if (e instanceof MissingObject) throw new UserError(missingMessage(repo, flag, rev));
+    throw damaged(e, flag, rev);
+  } finally {
+    repo.close();
+  }
 }
 
 export async function budgetDiff(sandbox: Sandbox, opts: DiffOptions): Promise<BudgetDiff> {

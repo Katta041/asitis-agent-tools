@@ -29,17 +29,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.14
+      - uses: Katta041/asitis-agent-tools@v0.4.15
         with:
           sarif-file: ""
 ```
 
 `actions/setup-node` is required: the linter needs Node 22.13 or later and the runner's own Node is often older. Without it the step stops with one line that says so.
 
-To pin this action to a commit as well, look up the commit the tag points to and use that SHA in place of `v0.4.14`. The tag is annotated, so ask for the peeled ref (`^{}`); the plain ref gives the tag object's SHA, which `uses:` does not accept:
+To pin this action to a commit as well, look up the commit the tag points to and use that SHA in place of `v0.4.15`. The tag is annotated, so ask for the peeled ref (`^{}`); the plain ref gives the tag object's SHA, which `uses:` does not accept:
 
 ```
-git ls-remote https://github.com/Katta041/asitis-agent-tools 'refs/tags/v0.4.14^{}'
+git ls-remote https://github.com/Katta041/asitis-agent-tools 'refs/tags/v0.4.15^{}'
 ```
 
 GitHub shows at most 10 annotations of each type (error, warning, notice) per step on the pull request. The step log has every finding, and the SARIF file below has them all in one place.
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.14
+      - uses: Katta041/asitis-agent-tools@v0.4.15
         with:
           upload-sarif: ${{ github.event_name == 'push' }}
 ```
@@ -113,7 +113,7 @@ The upload uses `github/codeql-action/upload-sarif`, pinned to a commit inside `
 | `warnings` | Number of warnings, not counting suppressed ones. |
 | `notes` | Number of notes, not counting suppressed ones. |
 | `sarif-file` | Path of the SARIF file, or empty. |
-| `budget-changed` | With `budget-diff`: `true` when any agent's always-loaded tokens changed, `false` when none did, empty when it did not run. |
+| `budget-changed` | With `budget-diff`: `true` when any agent's always-loaded tokens changed, `false` when none did, empty when nothing was compared: `budget-diff` is off, the event has no pull request, or the pull request's files are not checked out. Test for `== 'true'` or `== 'false'`, since empty is neither. |
 
 The step fails on exit code 1, 2, 3 or 4. For 4, point `root` at a subfolder, list `paths`, or set `allow-partial: true`. When you want the numbers without failing the job, set `fail-on: never` and read the outputs.
 
@@ -155,7 +155,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.14
+      - uses: Katta041/asitis-agent-tools@v0.4.15
         with:
           sarif-file: ""
           budget-diff: true
@@ -166,6 +166,8 @@ Which commit is the base: with the default pull request checkout (the merge comm
 
 Don't switch to `pull_request_target` to get comments on fork pull requests unless you have to. The Action never runs code from the checkout, but under that trigger the token can write to your repo. If you do use it: keep the job's `permissions` to `contents: read` and `pull-requests: write`, keep `persist-credentials: false`, and run nothing else from the pull request's files in that job.
 
+`pull_request_target` checks out the base branch unless you tell it otherwise, and comparing the base branch with itself would always say "no change". So on any event other than `pull_request`, the step first checks that the pull request's head commit is what's checked out, or is in its history. If it isn't, the step prints a notice and skips: nothing goes in the job summary, a budget comment from an earlier run is left alone, and `budget-changed` stays empty. That holds with `budget-base` set too.
+
 The counts are estimates (about 4 characters per token), and only project files count: `~/.claude/CLAUDE.md`, personal skills and plugins are not in the repo. Locally, `asitis budget --base main` prints the same comparison against the working tree.
 
 ## Adopting it on a repo with existing findings
@@ -173,11 +175,11 @@ The counts are estimates (about 4 characters per token), and only project files 
 Write a baseline once and commit it. Old findings then show as suppressed, and only new ones fail the check.
 
 ```
-npx -y asitis@0.4.14 lint --format json --write-baseline > .asitis-baseline.json
+npx -y asitis@0.4.15 lint --format json --write-baseline > .asitis-baseline.json
 ```
 
 ```yaml
-      - uses: Katta041/asitis-agent-tools@v0.4.14
+      - uses: Katta041/asitis-agent-tools@v0.4.15
         with:
           baseline: .asitis-baseline.json
 ```
@@ -212,7 +214,7 @@ The badge is static. It says the repo's steering files are checked by this Actio
 2. Runs `node action/asitis.mjs lint --format github` (or the format you chose), with `--fail-on-hidden-security` unless you turned it off. Each finding becomes one `::error`, `::warning` or `::notice` line. Text from your files is escaped, so a file cannot start a workflow command of its own.
 3. If `sarif-file` is set, runs a second pass with `--format sarif` into that file.
 4. If `upload-sarif` is `true`, uploads the file. A failed upload is a warning, not a failure.
-5. If `budget-diff` is `true`, runs `node action/budget-diff.mjs`: `asitis budget --base <base>` twice (JSON for the `budget-changed` output, Markdown for the job summary) and, with `comment: true`, one GitHub API call to list the pull request's comments and one to post or edit its own (only a comment by `comment-author`). The token is never passed to the CLI. That comment is the only network call the Action makes itself.
+5. If `budget-diff` is `true`, runs `node action/budget-diff.mjs`: `asitis budget --base <base>` twice (once, and nothing after it, when the pull request's files are not checked out) (JSON for the `budget-changed` output, Markdown for the job summary) and, with `comment: true`, one GitHub API call to list the pull request's comments and one to post or edit its own (only a comment by `comment-author`). The token is never passed to the CLI. That comment is the only network call the Action makes itself.
 6. Fails the step if the lint pass exited non-zero. A partial run (exit 4) still writes the counts and the SARIF file first.
 
 Inputs are handed to the script as environment variables, never pasted into shell code, so a strange path or file name cannot run commands.

@@ -6,7 +6,9 @@ import { cpSync, linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFile
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import { run as runInProcess, type CliIO } from "../src/cli/asitis.js";
+import { GitDamaged, GitRepo } from "../src/git/repo.js";
 import { build } from "./git-fixtures.js";
 import { PKG, tempDir } from "./helpers.js";
 
@@ -212,5 +214,53 @@ describe("reads stay inside the git folder (M2)", () => {
     renameSync(path.join(elsewhere, "good"), path.join(top, ".git", "modules", "good"));
     const ok = run(sub, "--base", "HEAD~1", "--head", "HEAD", "--format", "json");
     expect(ok.code, ok.err).toBe(0);
+  });
+
+  test.skipIf(!hasGit)("a submodule inside a linked worktree gets its own message (re-check N2)", () => {
+    const lib = other("n2w-lib");
+    const top = other("n2w-top");
+    g(top, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "sub");
+    g(top, "commit", "-qm", "add sub");
+    const wt = path.join(t.dir, "n2w-wt");
+    g(top, "worktree", "add", "-q", "-b", "wt", wt);
+    g(wt, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+    const r = run(path.join(wt, "sub"), "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toBe("asitis: this is a submodule inside a linked worktree, which asitis budget --base does not read yet; run it from the main checkout\n");
+    expect(r.out).toBe("");
+    // The same submodule in the main checkout, and the worktree itself, are read.
+    for (const d of [path.join(top, "sub"), wt]) {
+      const ok = run(d, "--base", "HEAD~1", "--head", "HEAD", "--format", "json");
+      expect(ok.code, ok.err).toBe(0);
+    }
+  });
+});
+
+describe("a bug in asitis is not blamed on the repository (re-check N4)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  /** The CLI in this process, so a git read can be made to throw. */
+  async function withThrow(e: Error): Promise<{ code: number; err: string }> {
+    const d = build(t.dir, "loose-lie", 1);
+    vi.spyOn(GitRepo.prototype, "commit").mockImplementation(() => {
+      throw e;
+    });
+    let err = "";
+    const io: CliIO = { out: () => {}, err: (s) => void (err += s), cwd: d, nodeVersion: process.versions.node, debug: false };
+    const code = await runInProcess(["budget", "--root", d, "--base", "main"], io);
+    return { code, err };
+  }
+
+  test.each([new TypeError("Cannot read properties of undefined (reading 'sha')"), new RangeError("Invalid array length"), new Error("something else")])("%s says internal error", async (e) => {
+    const r = await withThrow(e);
+    expect(r.code).toBe(3);
+    expect(r.err).toMatch(/^asitis: internal error in asitis [^\n]+Please report it at [^\n]+\n$/);
+    expect(r.err).toContain(e.message);
+    expect(r.err).not.toContain("git fsck");
+  });
+
+  test("a damaged object at the same place still says run git fsck", async () => {
+    const r = await withThrow(new GitDamaged("a commit object has no tree"));
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/could not be read \(a commit object has no tree\); run git fsck\n$/);
   });
 });

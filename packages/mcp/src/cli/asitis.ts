@@ -29,8 +29,8 @@ import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
-import { budgetDiff } from "../budget-diff.js";
-import { diffJson, diffMarkdown, diffText } from "./budget-diff.js";
+import { budgetDiff, headContains } from "../budget-diff.js";
+import { diffJson, diffMarkdown, diffText, notComparedJson, notComparedLine } from "./budget-diff.js";
 import { homeFromEnv, scanFolder, scanHome } from "../sends/scan.js";
 import { renderMarkdown, renderText, toJson } from "../sends/report.js";
 
@@ -128,6 +128,9 @@ estimates. Exits 0 when the count ran, 2 on a usage or input error.
                            directly: no checkout, no git binary, no network. A shallow clone
                            needs the base fetched (actions/checkout fetch-depth: 0)
   --head <ref>             with --base, compare with this commit instead of the working tree
+  --if-contains <sha>      with --base, compare only when HEAD (or --head) is this commit or descends
+                           from it; otherwise say so and exit 0. For CI, where a checkout may not be
+                           the pull request
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
 `;
@@ -425,6 +428,10 @@ async function budget(a: BudgetArgs, io: CliIO): Promise<number> {
   const { sandbox, rootShown } = await openSandbox(a.root, io, a);
   const deadline = new Deadline(RUN_BUDGET_MS);
   if (a.base !== undefined) {
+    if (a.ifContains !== undefined && !headContains(sandbox, a.ifContains, a.head, deadline)) {
+      io.out(a.format === "json" ? `${JSON.stringify(notComparedJson(a.ifContains), null, 2)}\n` : `${notComparedLine(a.ifContains)}\n`);
+      return EXIT.ok;
+    }
     const d = await budgetDiff(sandbox, { base: a.base, ...(a.head !== undefined ? { head: a.head } : {}), deadline });
     if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
     io.out(a.format === "json" ? `${JSON.stringify(diffJson(d), null, 2)}\n` : a.format === "md" ? diffMarkdown(d) : diffText(d));

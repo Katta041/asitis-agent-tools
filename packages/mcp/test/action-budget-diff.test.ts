@@ -2,7 +2,7 @@
 // GITHUB_* environment, an event payload file, and a local HTTP server standing in for the GitHub
 // API, so the comment logic (post once, then edit the same comment) is tested without network.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -286,13 +286,112 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
 
   test("under pull_request_target the merge-commit shortcut is not taken (re-check N1)", async () => {
     // pull_request_target checks out the base branch tip: GITHUB_SHA is that tip, not a merge commit.
-    const { ws, head } = prRepo();
+    // The pull request's head is in its history here (the closed event of a merged one), so it compares.
+    const { ws, base: merged, head } = prRepo();
     const tip = git(ws, "rev-parse", "HEAD");
-    const r = await step(ws, prEvent(tip, "e".repeat(40)), { GITHUB_EVENT_NAME: "pull_request_target", GITHUB_SHA: tip });
+    const r = await step(ws, prEvent(tip, merged), { GITHUB_EVENT_NAME: "pull_request_target", GITHUB_SHA: tip });
     expect(r.code, r.out).toBe(0);
     // base...HEAD is HEAD itself: no change, where HEAD^1 would have shown the base branch's last commit.
     expect(r.output).toBe("budget-changed=false\n");
     expect(head).toBe(tip);
+  });
+
+  describe("the pull request's files are not checked out (second re-check F1)", () => {
+    const TARGET = { GITHUB_EVENT_NAME: "pull_request_target", INPUT_COMMENT: "true" };
+    const NOTICE = /^::notice title=asitis budget-diff::the pull request's files are not checked out, so there is nothing to compare: its head commit [0-9a-f]{7} is not in the checked-out history [^\n]+ Skipped\.\n$/;
+
+    /** A repo whose main is two commits long, with a pull request branch cut from the first one. */
+    function forked(): { ws: string; fork: string; main: string; head: string } {
+      const { ws, base: fork, head } = prRepo();
+      git(ws, "branch", "-q", "pr", head);
+      git(ws, "reset", "-q", "--hard", fork);
+      writeFileSync(path.join(ws, "other.txt"), "main moved on\n");
+      git(ws, "add", "-A");
+      git(ws, "commit", "-qm", "main moved");
+      return { ws, fork, main: git(ws, "rev-parse", "HEAD"), head };
+    }
+    /** A clone of one branch only, as actions/checkout makes it. */
+    function clone(from: string, branch: string, ...args: string[]): string {
+      const t = tempDir("asitis-action-clone-");
+      cleanups.push(t.cleanup);
+      git(t.dir, "clone", "-q", "--single-branch", "--no-tags", "--branch", branch, ...args, fileUrl(from), "c");
+      return path.join(t.dir, "c");
+    }
+    function expectSkipped(r: Ran): void {
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(NOTICE);
+      expect(r.summary).toBe("");
+      expect(r.output).toBe("");
+      expect(api.calls).toEqual([]);
+    }
+
+    test("pull_request_target with the base checked out: a notice, no summary, no output, the old comment left alone", async () => {
+      const { ws, fork, main, head } = forked();
+      const old = `${MARKER}\n### Steering file tokens\nold table`;
+      api.comments = [{ id: 2, body: old, user: { login: "github-actions[bot]", type: "Bot" } }];
+      const env = { ...TARGET, GITHUB_SHA: main };
+      // The head commit is in the clone, just not checked out.
+      expectSkipped(await step(ws, prEvent(main, head), env));
+      // A full clone of main that never saw it.
+      expectSkipped(await step(clone(ws, "main"), prEvent(main, head), env));
+      // The default checkout, depth 1, with an event base older than what was checked out: this one
+      // used to fail asking for fetch-depth: 0, which would not have helped.
+      expectSkipped(await step(clone(ws, "main", "--depth", "1"), prEvent(fork, head), env));
+      // budget-base does not make the base branch the pull request.
+      expectSkipped(await step(ws, prEvent(main, head), { ...env, INPUT_BUDGET_BASE: fork }));
+      expect(api.comments[0]!.body).toBe(old);
+    });
+
+    test("pull_request_target with the pull request's head checked out still compares and comments", async () => {
+      const { ws, main, fork, head } = forked();
+      git(ws, "checkout", "-q", "--detach", head);
+      const r = await step(ws, prEvent(main, head), { ...TARGET, GITHUB_SHA: main });
+      expect(r.code, r.out).toBe(0);
+      expect(r.output).toBe("budget-changed=true\n");
+      expect(r.summary).toContain(`\`${fork.slice(0, 7)}\``);
+      expect(r.summary).toMatch(/\| Codex \| \d+ \| \d+ \| \+\d+/);
+      expect(r.out).toContain("asitis: pull request comment created");
+    });
+
+    test("a commit on top of the head, or a merge of it, counts as checked out", async () => {
+      const { ws, main, head } = forked();
+      git(ws, "checkout", "-q", "-b", "merged", "main");
+      git(ws, "merge", "-q", "--no-ff", "-m", "merge", head);
+      const env = { ...TARGET, GITHUB_SHA: main };
+      expect((await step(ws, prEvent(main, head), env)).output).toBe("budget-changed=true\n");
+      // At depth 1 the merge commit still names the head as a parent, so what's missing is the base.
+      const shallow = await step(clone(ws, "merged", "--depth", "1"), prEvent(main, head), env);
+      expect(shallow.code).toBe(2);
+      expect(shallow.out).toMatch(/which is shallow; in GitHub Actions set fetch-depth: 0/);
+      writeFileSync(path.join(ws, "other.txt"), "one more\n");
+      git(ws, "commit", "-qam", "on top");
+      expect((await step(ws, prEvent(main, head), env)).output).toBe("budget-changed=true\n");
+    });
+
+    test("what the CLI is asked, per event, and never with the token", async () => {
+      // The step script next to a stand-in CLI that prints its arguments and environment names.
+      const { ws, main, head } = forked();
+      const dir = tempDir("asitis-action-stub-");
+      cleanups.push(dir.cleanup);
+      copyFileSync(SCRIPT, path.join(dir.dir, "budget-diff.mjs"));
+      const log = path.join(dir.dir, "log.txt");
+      writeFileSync(path.join(dir.dir, "asitis.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), secret: JSON.stringify(process.env).includes("s3cret-token") }) + "\\n");\nprocess.stdout.write("{}");\n`);
+      const asked = (event: string): Array<{ args: string[]; secret: boolean }> => {
+        writeFileSync(log, "");
+        const eventPath = path.join(dir.dir, "event.json");
+        writeFileSync(eventPath, JSON.stringify(prEvent(main, head)));
+        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "", ...(process.env["SystemRoot"] ? { SystemRoot: process.env["SystemRoot"] } : {}), GITHUB_WORKSPACE: ws, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: eventPath, GITHUB_SHA: main, INPUT_GITHUB_TOKEN: "s3cret-token" };
+        const r = spawnSync(process.execPath, [path.join(dir.dir, "budget-diff.mjs")], { cwd: ws, env, encoding: "utf8" });
+        expect(r.status, r.stderr).toBe(0);
+        return readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; secret: boolean });
+      };
+      const target = asked("pull_request_target");
+      expect(target[0]!.args).toEqual(["budget", "--root", ".", "--base", `${main}...HEAD`, "--if-contains", head, "--format", "json"]);
+      const plain = asked("pull_request");
+      // HEAD is GITHUB_SHA here, as with the default checkout, so it's the merge commit's first parent.
+      expect(plain.map((c) => c.args)).toEqual([["budget", "--root", ".", "--base", "HEAD^1", "--format", "json"], ["budget", "--root", ".", "--base", "HEAD^1", "--format", "md"]]);
+      expect([...target, ...plain].some((c) => c.secret)).toBe(false);
+    });
   });
 
   test("comment-author matches logins without regard to case (re-check N3)", async () => {

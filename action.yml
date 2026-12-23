@@ -97,7 +97,7 @@ outputs:
     description: Path of the SARIF file written, or empty.
     value: ${{ steps.lint.outputs.sarif-file }}
   budget-changed:
-    description: With budget-diff, true when the always-loaded tokens of any agent changed, false when not, empty when budget-diff did not run.
+    description: With budget-diff, true when the always-loaded tokens of any agent changed, false when not, empty when nothing was compared (budget-diff off, no pull request, or the pull request's files not checked out).
     value: ${{ steps.budget.outputs.budget-changed }}
 
 runs:

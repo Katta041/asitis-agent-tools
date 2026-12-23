@@ -366,6 +366,9 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
     expectLine(cli(["budget", "--root", r.dir, "--format", "md"], r.dir), /--format md only applies with --base/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD", "CLAUDE.md"], r.dir), /--base compares the whole folder; leave out the file name/);
     expectLine(cli(["lint", "--root", r.dir, "--base", "HEAD"], r.dir), /--base only applies to asitis budget/);
+    expectLine(cli(["budget", "--root", r.dir, "--if-contains", "a".repeat(40)], r.dir), /--if-contains needs --base/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD", "--if-contains", "main"], r.dir), /--if-contains takes a full commit SHA/);
+    expectLine(cli(["lint", "--root", r.dir, "--if-contains", "a".repeat(40)], r.dir), /--if-contains only applies to asitis budget/);
   });
 
   test("a shallow clone without the base says to set fetch-depth: 0", () => {
@@ -380,6 +383,52 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
     expectLine(cli(["budget", "--root", s, "--base", "HEAD~1"], s), /--base HEAD~1: that commit or its files are not in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions\/checkout/);
     expectLine(cli(["budget", "--root", s, "--base", first], s), new RegExp(`--base ${first}: that commit or its files are not in this clone, which is shallow`));
     expectLine(cli(["budget", "--root", s, "--base", "origin/older"], s), /not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0/);
+  });
+
+  test("a clone that is both shallow and blobless says it is partial, not to set fetch-depth", () => {
+    const r = new Repo().write({ "CLAUDE.md": words(10) });
+    r.commit();
+    r.write({ "CLAUDE.md": words(20) });
+    r.commit();
+    r.write({ "CLAUDE.md": words(30) });
+    r.commit();
+    git(r.dir, "config", "uploadpack.allowFilter", "true");
+    const t = tempDir("asitis-bdiff-blobless-");
+    cleanups.push(t.cleanup);
+    const partial = /^asitis: --base \S+: this is a partial clone \(--filter\) and the files of that commit were never downloaded; clone without --filter \(in GitHub Actions, leave filter unset on actions\/checkout\)\n$/;
+    git(t.dir, "clone", "-q", "--depth", "2", "--filter=blob:none", fileUrl(r.dir), "both");
+    git(t.dir, "clone", "-q", "--filter=blob:none", fileUrl(r.dir), "full");
+    for (const name of ["both", "full"]) {
+      const d = path.join(t.dir, name);
+      expect(GitRepo.find(d)).toMatchObject({ partial: true, shallow: name === "both" });
+      expectLine(cli(["budget", "--root", d, "--base", "HEAD~1"], d), partial);
+    }
+    const both = path.join(t.dir, "both");
+    // The commit itself is past the shallow edge here.
+    expectLine(cli(["budget", "--root", both, "--base", "HEAD~2"], both), partial);
+  });
+
+  test("--if-contains compares only when the commit is in the compared side's history", () => {
+    const r = new Repo().write({ "CLAUDE.md": words(10) });
+    const first = r.commit();
+    git(r.dir, "checkout", "-qb", "side");
+    r.write({ "CLAUDE.md": words(50) });
+    const side = r.commit();
+    git(r.dir, "checkout", "-q", "main");
+    r.write({ "other.txt": "x\n" });
+    const main = r.commit();
+    const ask = (sha: string, ...more: string[]): Ran => cli(["budget", "--root", r.dir, "--base", first, "--if-contains", sha, ...more], r.dir);
+    for (const sha of [first, main]) expect(JSON.parse(ask(sha, "--format", "json").out)).toMatchObject({ changed: false });
+    for (const sha of [side, "e".repeat(40)]) {
+      const no = ask(sha, "--format", "json");
+      expect(no.code, no.err).toBe(0);
+      const j = JSON.parse(no.out) as Record<string, unknown>;
+      expect(j).toMatchObject({ compared: false, missingCommit: sha });
+      expect(j).not.toHaveProperty("changed");
+      expect(ask(sha).out).toBe(`Not compared: the checked-out commit does not contain ${sha.slice(0, 7)}.\n`);
+    }
+    // --head is the side that counts when it's given.
+    expect(JSON.parse(ask(side, "--head", "side", "--format", "json").out)).toMatchObject({ changed: true });
   });
 
   test("ref names that could leave .git are refused before any file is read", () => {

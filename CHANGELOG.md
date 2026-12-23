@@ -4,6 +4,23 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-23
+
+`asitis budget` can now tell you what a pull request adds to every session, and one false alarm from 0.4.14 is gone.
+
+### Added
+- **Token change per pull request.** `asitis budget --base main` shows how the tokens each agent loads at session start changed since a commit: per agent, per subfolder and per file, including renames and `@import`s. `--base main...HEAD` compares with the merge base. It reads the commit from `.git` itself, with no checkout and no git binary, and treats the repository as untrusted input (what it will and won't follow is in [SECURITY.md](SECURITY.md)). In the GitHub Action, `budget-diff: true` writes the table to the job summary, and `comment: true` keeps one pull request comment up to date with it. Set `fetch-depth: 0` on checkout so the base commit is there.
+- On `pull_request_target`, where the default checkout is the base branch, the Action's `budget-diff` step prints a notice and skips when the pull request's files aren't checked out. Comparing the base with itself would say "No change" whatever the pull request does. The `budget-changed` output stays empty when nothing was compared. The check behind it is `asitis budget --base <ref> --if-contains <sha>`, which you can use in other CI systems too.
+
+### Fixed
+- `skill-file-missing` no longer reports a script run when the lines just above say to copy the file into the project first. I saw it in github/awesome-copilot's foundry-agentic-loop skill.
+
+Not covered yet: `budget --base` stops with a line saying what to do in a submodule inside a linked worktree and in a clone made with `--reference` or `--shared`. And if `actions/checkout` puts the repo in a subfolder with `path:`, the Action compares with the base commit named in the event, which can be older than the one GitHub merged against; set `budget-base` if that matters.
+
+On the 71-repo corpus that finding is the only difference from 0.4.14, with and without `--include config`.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0415---2026-12-23) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0415---2026-12-23).
+
 ## [0.4.14] - 2026-12-23
 
 Four new sets of checks, all for the same kind of problem: a steering file or a bit of config that looks fine and then does nothing. They came out of the 23 Dec research on what the linter missed in the top 1,000 repos. Where a rule rests on what a tool actually does rather than on its docs, I checked it with `claude -p` on Claude Code 2.1.355.

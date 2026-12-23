@@ -783,6 +783,44 @@ export class GitRepo {
     return null;
   }
 
+  /**
+   * Whether `from` is `ancestor` or descends from it. Parents are matched by name, so this still
+   * answers in a shallow clone that has the merge commit but not the commit it merged.
+   */
+  contains(ancestor: string, from: string): boolean {
+    if (ancestor === from) return true;
+    let since: number | null = null;
+    try {
+      since = this.commit(ancestor).time;
+    } catch (e) {
+      if (!(e instanceof MissingObject)) throw e;
+      // A full clone has every ancestor of its HEAD, so no walk is needed to say no.
+      if (!this.shallow) return this.commit(from).parents.includes(ancestor);
+    }
+    const seen = new Set([from]);
+    const todo = [from];
+    for (let steps = 0; todo.length && steps < MAX_ANCESTOR_STEPS; steps++) {
+      const sha = todo.pop()!;
+      let c: { parents: string[]; time: number };
+      try {
+        c = this.commit(sha);
+      } catch (e) {
+        if (sha !== from && e instanceof MissingObject) continue; // the edge of a shallow clone
+        throw e;
+      }
+      // A commit a day or more older than the ancestor can't descend from it (the day is for clock skew).
+      if (sha !== from && since !== null && c.time < since - 86_400) continue;
+      for (const p of c.parents) {
+        if (p === ancestor) return true;
+        if (!seen.has(p)) {
+          seen.add(p);
+          todo.push(p);
+        }
+      }
+    }
+    return false;
+  }
+
   // ---- refs ----
 
   private packed(): Map<string, string> {

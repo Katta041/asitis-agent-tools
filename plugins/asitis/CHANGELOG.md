@@ -4,6 +4,14 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-23
+
+### Fixed
+- `/asitis:md-lint` no longer reports `skill-file-missing` for a script the skill says to copy into the project first.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.15. The bundled CLI has `asitis budget --base <ref>`, the token change since a commit; the MCP tools are the same as in 0.4.14.
+
 ## [0.4.14] - 2026-12-23
 
 ### Added

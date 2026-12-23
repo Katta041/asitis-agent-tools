@@ -114,6 +114,10 @@ function mdSide(d: BudgetDiff, which: "base" | "head"): string {
   return mdCode(short(s.commit));
 }
 
+/** What --if-contains prints when the commit is not in the compared side: no counts, and no `changed`. */
+export const notComparedLine = (commit: string): string => `Not compared: the checked-out commit does not contain ${short(commit)}.`;
+export const notComparedJson = (commit: string): Record<string, unknown> => ({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, compared: false, missingCommit: commit });
+
 export function diffJson(d: BudgetDiff): Record<string, unknown> {
   return {
     schemaVersion: 1,

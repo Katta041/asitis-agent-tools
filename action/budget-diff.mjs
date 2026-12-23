@@ -153,13 +153,27 @@ async function main() {
     return;
   }
 
-  const json = runCli(["budget", "--root", root, "--base", base, "--format", "json"]);
+  // Any other event with a pull request in its payload (pull_request_target above all) may have the
+  // base branch checked out, and comparing that would say "no change" whatever the pull request
+  // does. The CLI looks for the pull request's head commit in HEAD's history, and skips without it.
+  const headSha = pr?.head?.sha ?? "";
+  const only = env.GITHUB_EVENT_NAME !== "pull_request" && /^[0-9a-f]{40}$/.test(headSha) ? ["--if-contains", headSha] : [];
+  const json = runCli(["budget", "--root", root, "--base", base, ...only, "--format", "json"]);
   if (json.code !== 0) fail(json.code === 3 ? 3 : 2, json.err.split("\n")[0]?.replace(/^asitis: /, "") || `asitis budget exited with code ${json.code}.`);
   let changed = true;
+  let compared = true;
   try {
-    changed = JSON.parse(json.out).changed !== false;
+    const r = JSON.parse(json.out);
+    changed = r.changed !== false;
+    compared = r.compared !== false;
   } catch {
     // keep true: show the table rather than hide it
+  }
+  if (!compared) {
+    // No summary, no comment and no budget-changed: nothing was compared, so there is nothing to say
+    // about this pull request, and a comment from an earlier run stays as it was.
+    say("notice", `the pull request's files are not checked out, so there is nothing to compare: its head commit ${headSha.slice(0, 7)} is not in the checked-out history (${env.GITHUB_EVENT_NAME || "this event"} may check out the base branch by default). Run budget-diff on pull_request, or see "Token change on pull requests" in action/README.md. Skipped.`);
+    return;
   }
   const md = runCli(["budget", "--root", root, "--base", base, "--format", "md"]);
   if (md.code !== 0) fail(md.code === 3 ? 3 : 2, md.err.split("\n")[0]?.replace(/^asitis: /, "") || `asitis budget exited with code ${md.code}.`);
