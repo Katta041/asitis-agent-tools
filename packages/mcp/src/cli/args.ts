@@ -41,7 +41,14 @@ export interface BudgetArgs {
   command: "budget";
   path: string | undefined;
   root: string | undefined;
-  format: "text" | "json";
+  /** --base <ref>: compare with that commit instead of printing one budget. */
+  base?: string;
+  /** --head <ref>: with --base, compare with this commit instead of the working tree. */
+  head?: string;
+  /** --if-contains <sha>: with --base, compare only when that commit is in the compared side's history. */
+  ifContains?: string;
+  /** md only with --base. */
+  format: "text" | "json" | "md";
   maxFileBytes: number | undefined;
   allowBroadRoot: boolean;
 }
@@ -169,6 +176,9 @@ export function parse(argv: string[]): Parsed {
         md: { type: "boolean" },
         all: { type: "boolean" },
         home: { type: "boolean" },
+        base: { type: "string", multiple: true },
+        "if-contains": { type: "string", multiple: true },
+        head: { type: "string", multiple: true },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -190,6 +200,8 @@ export function parse(argv: string[]): Parsed {
   const allowBroadRoot = !!v["allow-broad-root"];
 
   if (command !== "loads" && v.tool?.length) throw new UserError("--tool only applies to asitis loads");
+  if (command !== "budget" && v["if-contains"]?.length) throw new UserError("--if-contains only applies to asitis budget");
+  if (command !== "budget" && (v.base?.length || v.head?.length)) throw new UserError(`--${v.base?.length ? "base" : "head"} only applies to asitis budget`);
   if (command !== "sends") {
     for (const flag of ["json", "md", "all", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
   }
@@ -223,11 +235,23 @@ export function parse(argv: string[]): Parsed {
       return { command: "loads", dir: rest[0], root, tools, format: pick("--format", single("--format", v.format), ["text", "json"] as const, "text"), maxFileBytes, allowBroadRoot };
     }
     if (rest.length > 1) throw new UserError("asitis budget takes at most one file; leave it out for the whole folder");
+    const base = single("--base", v.base);
+    const head = single("--head", v.head);
+    if (head !== undefined && base === undefined) throw new UserError("--head needs --base: pass the commit to compare it with");
+    const ifContains = single("--if-contains", v["if-contains"]);
+    if (ifContains !== undefined && base === undefined) throw new UserError("--if-contains needs --base: it decides whether that comparison runs");
+    if (ifContains !== undefined && !/^[0-9a-f]{40}$/.test(ifContains)) throw new UserError("--if-contains takes a full commit SHA (40 characters)");
+    if (base !== undefined && rest.length) throw new UserError("--base compares the whole folder; leave out the file name");
+    const format = pick("--format", single("--format", v.format), ["text", "json", "md"] as const, "text");
+    if (format === "md" && base === undefined) throw new UserError("--format md only applies with --base; use text or json for one budget");
     return {
       command: "budget",
       path: rest[0],
       root,
-      format: pick("--format", single("--format", v.format), ["text", "json"] as const, "text"),
+      ...(base !== undefined ? { base } : {}),
+      ...(head !== undefined ? { head } : {}),
+      ...(ifContains !== undefined ? { ifContains } : {}),
+      format,
       maxFileBytes,
       allowBroadRoot,
     };

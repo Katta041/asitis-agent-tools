@@ -4,6 +4,21 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-23
+
+### Added
+- `asitis budget --base <ref> [--head <ref>]` (`src/budget-diff.ts`, `src/cli/budget-diff.ts`), with `--format text|json|md`. `src/git/repo.ts` reads refs, loose objects and packs straight from `.git`, and `TreeSandbox` (`src/git/tree-sandbox.ts`) puts a commit's tree through the same load model as the working tree. Sizes are capped before anything is inflated, and every read has to `realpath` inside the git folder. CLI only: the MCP server doesn't touch `.git`. The CLI bundle imports `node:zlib` for this.
+- `--if-contains <sha>`: compares only when HEAD, or `--head`, is that commit or descends from it (`GitRepo.contains`); otherwise it prints one line, or `"compared": false` in JSON, and exits 0. `action/budget-diff.mjs` passes the pull request's head commit on every event but `pull_request`.
+- A clone that is both shallow and partial (`--filter`) gets the partial-clone message. `fetch-depth: 0` wouldn't bring its files.
+
+### Fixed
+- `skill-file-missing` (`src/checks/skill-files.ts`): a missing script run is skipped when the same shell block above it, or the three lines before that, have a copy word and two of these hold: the line names the file, it names the run's folder or the project as the target, the skill ships a file with that name at another path.
+
+- Corpus (71 repos, 0.4.14 vs 0.4.15, `asitis lint --root` on each): 1,198 to 1,197 findings, 1,213 to 1,212 with `--include config`. The one gone is `skill-file-missing` on github/awesome-copilot's `rbac-preflight.md` line 54.
+
+### Tests
+- A submodule inside a linked worktree gets its own message, and an ordinary bug while reading git data still says "internal error" and not "run git fsck".
+
 ## [0.4.14] - 2026-12-23
 
 ### Added

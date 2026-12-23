@@ -196,7 +196,8 @@ describe("no write, exec or network code", () => {
     expect(b.startsWith("#!/usr/bin/env node\n")).toBe(true);
     // (?<![\w-]): the agent-config check has the string "--from" (npx flags), which minifies to --from","
     const mods = new Set([...b.matchAll(/(?<![\w-])(?:from\s*["']|require\(["']|import\(["'])([^"']+)["']/g)].map((m) => m[1]!));
-    const allowed = new Set(["node:fs", "node:path", "node:crypto", "node:os", "node:util", "node:process", "node:module"]);
+    // node:zlib: asitis budget --base inflates git objects read from .git (src/git/repo.ts). It only decompresses.
+    const allowed = new Set(["node:fs", "node:path", "node:crypto", "node:os", "node:util", "node:process", "node:module", "node:zlib"]);
     for (const m of mods) expect(allowed.has(m), m).toBe(true);
     for (const m of ["child_process", "net", "http", "https", "http2", "dns", "tls", "dgram", "worker_threads", "cluster"]) {
       expect(b, m).not.toMatch(new RegExp(`(from\\s*["']|require\\(["'])(node:)?${m}["']`));

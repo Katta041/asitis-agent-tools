@@ -17,19 +17,19 @@ All of them need Node 22.13 or later. The full flag list is in [cli-contract.md]
 Works anywhere Node runs, nothing to install first:
 
 ```
-npx -y asitis@0.4.14 lint
+npx -y asitis@0.4.15 lint
 ```
 
 Keep the exact version in the command. `@latest` would let a new release change what your CI checks without a commit on your side.
 
-npx runs the copy in the repo's own `node_modules/asitis` first when its version matches, and it reads the repo's `.npmrc`. If your pipeline runs on pull or merge requests from people you don't trust, they can commit both and run their own code in the job. Use the [GitHub Action](#github-actions) or the [pre-commit hook](#pre-commit) there: both run the CLI bundled in this repo and never look at the project's `node_modules`. Elsewhere, `npx --prefix=~/ -y asitis@0.4.14 lint` makes npx look in the home folder instead of the project.
+npx runs the copy in the repo's own `node_modules/asitis` first when its version matches, and it reads the repo's `.npmrc`. If your pipeline runs on pull or merge requests from people you don't trust, they can commit both and run their own code in the job. Use the [GitHub Action](#github-actions) or the [pre-commit hook](#pre-commit) there: both run the CLI bundled in this repo and never look at the project's `node_modules`. Elsewhere, `npx --prefix=~/ -y asitis@0.4.15 lint` makes npx look in the home folder instead of the project.
 
 Useful variants:
 
 ```
-npx -y asitis@0.4.14 lint --fail-on warning
-npx -y asitis@0.4.14 lint --format json > asitis.json
-npx -y asitis@0.4.14 lint --format sarif > asitis.sarif
+npx -y asitis@0.4.15 lint --fail-on warning
+npx -y asitis@0.4.15 lint --format json > asitis.json
+npx -y asitis@0.4.15 lint --format sarif > asitis.sarif
 ```
 
 ## GitHub Actions
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.14
+      - uses: Katta041/asitis-agent-tools@v0.4.15
         with:
           sarif-file: ""
 ```
@@ -58,6 +58,10 @@ jobs:
 Findings appear as annotations on the pull request. GitHub shows at most 10 annotations of each type per step; the step log and the SARIF file have every finding. [action/README.md](../action/README.md) covers every input, the outputs and the code scanning upload.
 
 Give `root` as a path relative to the repository top. The Action turns an absolute path inside the workspace into a relative one, because annotation and SARIF paths are read relative to the checkout.
+
+### Token change per pull request
+
+`budget-diff: true` adds a table to the job summary with each agent's always-loaded tokens before and after the pull request, and `comment: true` posts it as one pull request comment (needs `pull-requests: write`). The base commit has to be in the checkout, so set `fetch-depth: 0` on `actions/checkout`. On other CI systems run `npx -y asitis@0.4.15 budget --base "$BASE_SHA" --format md` after a full clone; it reads the commit from `.git` without running git. See [action/README.md](../action/README.md#token-change-on-pull-requests).
 
 ### Code scanning
 
@@ -76,7 +80,7 @@ Add this to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.4.14
+    rev: v0.4.15
     hooks:
       - id: asitis-lint
 ```
@@ -97,7 +101,7 @@ The hook uses `language: script` and the file's `#!/usr/bin/env node` line. pre-
 To try the hook without installing it:
 
 ```
-pre-commit try-repo https://github.com/Katta041/asitis-agent-tools asitis-lint --ref v0.4.14 --all-files
+pre-commit try-repo https://github.com/Katta041/asitis-agent-tools asitis-lint --ref v0.4.15 --all-files
 ```
 
 ### lefthook and husky
@@ -112,7 +116,7 @@ pre-commit:
   commands:
     asitis:
       glob: "{**/CLAUDE.md,**/CLAUDE.local.md,**/AGENTS.md,**/GEMINI.md,**/SKILL.md,**/MEMORY.md,**/.cursorrules,**/.windsurfrules,**/.clinerules,**/.claude/agents/**/*.md,**/.claude/commands/**/*.md,**/.claude/rules/**/*.md,**/.cursor/rules/**/*.mdc,**/.windsurf/rules/**/*.md,**/.clinerules/**/*.md,.github/copilot-instructions.md,**/.github/agents/**/*.md,**/*.instructions.md,**/*.prompt.md,**/*.agent.md,**/*.chatmode.md,memory/*.md}"
-      run: npx -y asitis@0.4.14 lint -- {staged_files}
+      run: npx -y asitis@0.4.15 lint -- {staged_files}
 ```
 
 husky (`.husky/pre-commit`). `--diff-filter=ACMR` keeps added, copied, modified and renamed files and leaves deleted ones out. `-z` with `xargs -0 -r` keeps a file name with spaces in one piece and runs nothing when no steering file is staged.
@@ -126,7 +130,7 @@ git diff --cached --name-only --diff-filter=ACMR -z -- \
   ':(glob)**/.clinerules/**/*.md' ':(glob).github/copilot-instructions.md' ':(glob)**/.github/agents/**/*.md' \
   ':(glob)**/*.instructions.md' ':(glob)**/*.prompt.md' ':(glob)**/*.agent.md' ':(glob)**/*.chatmode.md' \
   ':(glob)memory/*.md' \
-  | xargs -0 -r npx -y asitis@0.4.14 lint --
+  | xargs -0 -r npx -y asitis@0.4.15 lint --
 ```
 
 ## GitLab CI
@@ -138,7 +142,7 @@ asitis:
   stage: test
   image: node:22
   script:
-    - npx -y asitis@0.4.14 lint
+    - npx -y asitis@0.4.15 lint
 ```
 
 To keep the full report with the job, write JSON as an artifact. `--fail-on never` lets the second command decide the job result:
@@ -148,8 +152,8 @@ asitis:
   stage: test
   image: node:22
   script:
-    - npx -y asitis@0.4.14 lint --format json --fail-on never > asitis.json
-    - npx -y asitis@0.4.14 lint
+    - npx -y asitis@0.4.15 lint --format json --fail-on never > asitis.json
+    - npx -y asitis@0.4.15 lint
   artifacts:
     when: always
     paths:
@@ -167,6 +171,6 @@ Anything that can run Node 22.13 can run the npx line. Use `--format sarif` wher
 Write a baseline, commit it, and point CI at it. Findings listed there are reported as suppressed, and only new ones fail.
 
 ```
-npx -y asitis@0.4.14 lint --format json --write-baseline > .asitis-baseline.json
-npx -y asitis@0.4.14 lint --baseline .asitis-baseline.json
+npx -y asitis@0.4.15 lint --format json --write-baseline > .asitis-baseline.json
+npx -y asitis@0.4.15 lint --baseline .asitis-baseline.json
 ```

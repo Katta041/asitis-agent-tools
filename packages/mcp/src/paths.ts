@@ -277,7 +277,7 @@ export function fsError(e: unknown, input: string): UserError | null {
 export class Sandbox {
   readonly maxFileBytes: number;
 
-  private constructor(readonly roots: Root[], opts: SandboxOptions) {
+  protected constructor(readonly roots: Root[], opts: SandboxOptions) {
     this.maxFileBytes = opts.maxFileBytes ?? CAPS.maxFileBytes;
   }
 

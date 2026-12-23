@@ -3,7 +3,7 @@
 The short name for the `asitis` CLI. It checks CLAUDE.md, AGENTS.md, SKILL.md, Cursor rules and other agent steering files for hidden instructions, invisible characters, token budget and files your agent never loads. Read-only: it never writes, runs or fetches anything.
 
 ```bash
-npx -y asitis@0.4.14 lint
+npx -y asitis@0.4.15 lint
 ```
 
 Run it at the root of a repo. On one with a CLAUDE.md next to an AGENTS.md it prints:
