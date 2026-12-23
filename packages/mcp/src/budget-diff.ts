@@ -94,9 +94,13 @@ function resolveRev(repo: GitRepo, flag: string, rev: string): string {
  */
 function damaged(e: unknown, flag: string, rev: string): unknown {
   if (e instanceof UserError) return e;
-  const why = (e instanceof Error ? e.message : String(e)).replace(/(?:[A-Za-z]:\\|\/)\S*/g, "<path>").split("\n")[0]!.slice(0, 160);
-  if (e instanceof GitDamaged || e instanceof Error) return new UserError(`${flag} ${rev}: the git object store here could not be read (${why}); run git fsck`);
-  return e;
+  // Damage: what the reader itself found, or a zlib or filesystem error while reading git data. Any
+  // other error is a bug in asitis and keeps saying so.
+  const code = (e as NodeJS.ErrnoException | null)?.code ?? "";
+  const gitData = e instanceof GitDamaged || /^(Z_|ERR_ZLIB|ERR_BUFFER_TOO_LARGE|E[A-Z]+$)/.test(code);
+  if (!gitData) return e;
+  const why = (e as Error).message.replace(/(?:[A-Za-z]:\\|\/)\S*/g, "<path>").split("\n")[0]!.slice(0, 160);
+  return new UserError(`${flag} ${rev}: the git object store here could not be read (${why}); run git fsck`);
 }
 
 async function treeContext(like: Sandbox, repo: GitRepo, sub: string, commit: string, eolPeer: Sandbox | null, headTree: string | null, deadline: Deadline | undefined): Promise<LoadContext> {

@@ -2,7 +2,7 @@
 // anything is inflated or allocated, loops end, reads stay inside the git folder, damaged repos are
 // exit 2 with "run git fsck", and warning lines in the Markdown cannot add links or mentions.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -126,5 +126,91 @@ describe("reads stay inside the git folder (M2)", () => {
     const r = run(path.join(t.dir, "alt-clone"), "--base", "HEAD");
     expect(r.code).toBe(2);
     expect(r.err).toMatch(/this clone borrows objects from another repository \(objects\/info\/alternates\), which asitis does not read; run git repack -a -d/);
+  });
+
+  // The re-check's n1 to n6: a symlink or hard link that decides where the git folder is.
+  const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@e", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@e" };
+  const g = (cwd: string, ...a: string[]): void => {
+    const r = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, env: GIT_ENV, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(r.stderr);
+  };
+  /** Another repository with two commits that touch CLAUDE.md, as the thing a link must not reach. */
+  function other(name: string): string {
+    const d = path.join(t.dir, name);
+    mkdirSync(d, { recursive: true });
+    g(d, "init", "-q");
+    for (const n of [1, 2]) {
+      writeFileSync(path.join(d, "CLAUDE.md"), `secret project rule ${n}\n`);
+      g(d, "add", "-A");
+      g(d, "commit", "-qm", `c${n}`);
+    }
+    return d;
+  }
+  const project = (name: string): string => {
+    const d = path.join(t.dir, name);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(path.join(d, "CLAUDE.md"), "x\n");
+    return d;
+  };
+
+  test.skipIf(!hasGit || !canLink)("n1: .git is a symlink to another repository's .git folder", () => {
+    const a = other("n1-other");
+    const p = project("n1-project");
+    symlinkSync(path.join(a, ".git"), path.join(p, ".git"));
+    const r = run(p, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/^asitis: the \.git here is a symlink; git follows it, but asitis budget --base does not/);
+    expect(r.out).toBe("");
+  });
+
+  test.skipIf(!hasGit || !canLink)("n6: .git is a symlink to a real linked worktree's .git file", () => {
+    const a = other("n6-other");
+    g(a, "worktree", "add", "-q", "-b", "wt", path.join(t.dir, "n6-wt"));
+    const p = project("n6-project");
+    symlinkSync(path.join(t.dir, "n6-wt", ".git"), path.join(p, ".git"));
+    const r = run(p, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/^asitis: the \.git here is a symlink/);
+  });
+
+  test.skipIf(!hasGit || !canLink)("n5: .git is a hard link to a real linked worktree's .git file", () => {
+    const a = other("n5-other");
+    g(a, "worktree", "add", "-q", "-b", "wt", path.join(t.dir, "n5-wt"));
+    const p = project("n5-project");
+    linkSync(path.join(t.dir, "n5-wt", ".git"), path.join(p, ".git"));
+    const r = run(p, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toBe("asitis: the .git file here points at a git folder outside this project; asitis budget --base only follows linked worktrees and submodules\n");
+  });
+
+  test.skipIf(!hasGit || !canLink)("n2: .git/objects is a symlink to another repository's objects", () => {
+    const a = other("n2-other");
+    const p = other("n2-project");
+    rmSync(path.join(p, ".git", "objects"), { recursive: true, force: true });
+    symlinkSync(path.join(a, ".git", "objects"), path.join(p, ".git", "objects"));
+    const r = run(p, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/the \.git\/objects folder here is a link to somewhere outside this repository/);
+  });
+
+  test.skipIf(!hasGit || !canLink)("n3: a submodule pointer through a symlinked .git/modules", () => {
+    const a = other("n3-other");
+    const top = other("n3-top");
+    const elsewhere = path.join(t.dir, "n3-elsewhere");
+    mkdirSync(elsewhere, { recursive: true });
+    // A git folder that looks like a submodule's, kept outside the superproject.
+    cpSync(path.join(a, ".git"), path.join(elsewhere, "good"), { recursive: true });
+    symlinkSync(elsewhere, path.join(top, ".git", "modules"));
+    const sub = project(path.join("n3-top", "sub"));
+    writeFileSync(path.join(sub, ".git"), "gitdir: ../.git/modules/good\n");
+    const r = run(sub, "--base", "HEAD~1", "--head", "HEAD");
+    expect(r.code).toBe(2);
+    expect(r.err).toBe("asitis: the .git file here points at a git folder outside this project; asitis budget --base only follows linked worktrees and submodules\n");
+    // And a real submodule layout under a real .git/modules still works.
+    rmSync(path.join(top, ".git", "modules"));
+    mkdirSync(path.join(top, ".git", "modules"));
+    renameSync(path.join(elsewhere, "good"), path.join(top, ".git", "modules", "good"));
+    const ok = run(sub, "--base", "HEAD~1", "--head", "HEAD", "--format", "json");
+    expect(ok.code, ok.err).toBe(0);
   });
 });

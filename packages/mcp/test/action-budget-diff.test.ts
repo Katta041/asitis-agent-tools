@@ -284,6 +284,25 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
     expect(r.summary).toMatch(/\| Codex \| \d+ \| \d+ \| 0 \|/);
   });
 
+  test("under pull_request_target the merge-commit shortcut is not taken (re-check N1)", async () => {
+    // pull_request_target checks out the base branch tip: GITHUB_SHA is that tip, not a merge commit.
+    const { ws, head } = prRepo();
+    const tip = git(ws, "rev-parse", "HEAD");
+    const r = await step(ws, prEvent(tip, "e".repeat(40)), { GITHUB_EVENT_NAME: "pull_request_target", GITHUB_SHA: tip });
+    expect(r.code, r.out).toBe(0);
+    // base...HEAD is HEAD itself: no change, where HEAD^1 would have shown the base branch's last commit.
+    expect(r.output).toBe("budget-changed=false\n");
+    expect(head).toBe(tip);
+  });
+
+  test("comment-author matches logins without regard to case (re-check N3)", async () => {
+    const { ws, base, head } = prRepo();
+    api.comments = [{ id: 7, body: `${MARKER}\nold`, user: { login: "my-app[bot]", type: "Bot" } }];
+    const r = await step(ws, prEvent(base, head), { INPUT_COMMENT: "true", INPUT_COMMENT_AUTHOR: "My-App[bot]" });
+    expect(r.out).toContain("asitis: pull request comment updated");
+    expect(api.comments).toHaveLength(1);
+  });
+
   test("a shallow checkout without the base fails with one error line naming fetch-depth", async () => {
     const { ws, base } = prRepo();
     const t = tempDir("asitis-action-shallow-");

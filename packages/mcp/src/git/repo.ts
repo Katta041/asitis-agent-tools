@@ -10,7 +10,7 @@
 // object and pack file must resolve (realpath) inside the git folder it was found in. Objects are
 // not checked against their SHA-1: a damaged object can only give wrong counts, not a wider read.
 
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { constants as zc, inflateSync } from "node:zlib";
 import type { Deadline } from "../discover.js";
@@ -79,12 +79,22 @@ const within = (dir: string, p: string): boolean => {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
-/** Same file by device and inode: path spellings differ on Windows (8.3 short names, case). */
-const sameEntry = (a: string, b: string): boolean => {
-  const x = statSync(a, { bigint: true, throwIfNoEntry: false });
-  const y = statSync(b, { bigint: true, throwIfNoEntry: false });
-  return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
+/**
+ * Same path, as the OS spells it (realpath.native: long names and on-disk case on Windows). Not
+ * inode equality: a hard link to a worktree's .git file has the inode but not the path git wrote.
+ */
+const samePath = (a: string, b: string): boolean => {
+  try {
+    const x = realpathSync.native(a);
+    const y = realpathSync.native(b);
+    return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
+  } catch {
+    return false;
+  }
 };
+
+/** True when the path is a symbolic link, checked with lstat so it is never followed. */
+const isLink = (p: string): boolean => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
 /** Reads len bytes at pos, fewer at the end of the file. */
 function readAt(fd: number, pos: number, len: number): Buffer {
@@ -367,24 +377,12 @@ export class GitRepo {
     let d = dir;
     for (;;) {
       const dotgit = path.join(d, ".git");
-      let gitDir: string | null = null;
-      let pointer = false;
-      if (isDir(dotgit)) gitDir = realOrNull(dotgit);
-      else {
-        const t = readText(dotgit);
-        const m = t ? /^gitdir:\s*(.+?)\s*$/m.exec(t) : null;
-        if (m) {
-          gitDir = realOrNull(path.resolve(d, m[1]!));
-          pointer = true;
-        }
-      }
-      if (gitDir && isDir(gitDir)) {
-        const common = readInside(path.join(gitDir, "commondir"), [gitDir]);
-        const commonDir = common ? realOrNull(path.resolve(gitDir, common.trim())) : gitDir;
-        if (!commonDir) throw new UserError("the .git folder names a commondir that does not exist; run git worktree prune");
-        if (commonDir !== gitDir && !within(path.join(commonDir, "worktrees"), gitDir)) throw new UserError("the .git folder's commondir points outside its repository; asitis budget --base only reads linked worktrees that git made");
+      if (isLink(dotgit)) throw new UserError("the .git here is a symlink; git follows it, but asitis budget --base does not, so it cannot be pointed at another repository; run it from a clone or a linked worktree");
+      const at = GitRepo.gitDirAt(d);
+      if (at) {
+        const { gitDir, commonDir, pointer } = at;
         if (pointer && !GitRepo.knownPointer(dotgit, gitDir, commonDir, d)) {
-          throw new UserError("the .git file here points at a git folder outside this project; asitis budget --base only follows linked worktrees and submodules");
+          throw new UserError(GitRepo.inWorktreeModules(gitDir) ? "this is a submodule inside a linked worktree, which asitis budget --base does not read yet; run it from the main checkout" : "the .git file here points at a git folder outside this project; asitis budget --base only follows linked worktrees and submodules");
         }
         const config = readInside(path.join(commonDir, "config"), [commonDir]) ?? "";
         if (/^\s*objectformat\s*=\s*sha256\s*$/im.test(config)) throw new UserError("this repository uses SHA-256 object names, which asitis budget --base cannot read yet");
@@ -398,16 +396,50 @@ export class GitRepo {
     }
   }
 
+  /** The git folder of `d` (its .git folder, or where its .git file points), or null. */
+  private static gitDirAt(d: string): { gitDir: string; commonDir: string; pointer: boolean } | null {
+    const dotgit = path.join(d, ".git");
+    if (isLink(dotgit)) return null;
+    let gitDir: string | null = null;
+    let pointer = false;
+    if (isDir(dotgit)) gitDir = realOrNull(dotgit);
+    else {
+      const t = readText(dotgit);
+      const m = t ? /^gitdir:\s*(.+?)\s*$/m.exec(t) : null;
+      if (m) {
+        gitDir = realOrNull(path.resolve(d, m[1]!));
+        pointer = true;
+      }
+    }
+    if (!gitDir || !isDir(gitDir)) return null;
+    const common = readInside(path.join(gitDir, "commondir"), [gitDir]);
+    const commonDir = common ? realOrNull(path.resolve(gitDir, common.trim())) : gitDir;
+    if (!commonDir) throw new UserError("the .git folder names a commondir that does not exist; run git worktree prune");
+    if (commonDir !== gitDir && !within(path.join(commonDir, "worktrees"), gitDir)) throw new UserError("the .git folder's commondir points outside its repository; asitis budget --base only reads linked worktrees that git made");
+    return { gitDir, commonDir, pointer };
+  }
+
+  /** <repo>/.git/worktrees/<name>/modules/...: where git keeps a submodule of a linked worktree. */
+  private static inWorktreeModules(gitDir: string): boolean {
+    return /[\\/]worktrees[\\/][^\\/]+[\\/]modules[\\/]/.test(gitDir);
+  }
+
   private static knownPointer(dotgit: string, gitDir: string, commonDir: string, d: string): boolean {
-    // Linked worktree: git writes the path of this .git file into <gitDir>/gitdir.
+    // Linked worktree: git writes the path of this .git file into <gitDir>/gitdir. The path must
+    // match, not just the file: a hard link to another worktree's .git file is the same inode.
     if (commonDir !== gitDir) {
       const back = readInside(path.join(gitDir, "gitdir"), [gitDir]);
-      return !!back && sameEntry(path.resolve(gitDir, back.trim()), dotgit);
+      return !!back && samePath(path.resolve(gitDir, back.trim()), dotgit);
     }
-    // Submodule: <superproject>/.git/modules/<name>, with the superproject a folder above this one.
+    // Submodule: <superproject>/.git/modules/<name>, with the superproject a folder above this one
+    // and its .git a real folder (no symlink at .git or at modules).
     for (let a = path.dirname(d); ; a = path.dirname(a)) {
-      const modules = realOrNull(path.join(a, ".git", "modules"));
-      if (modules && within(modules, gitDir)) return true;
+      const top = path.join(a, ".git");
+      if (isDir(top) && !isLink(top)) {
+        const real = realOrNull(top);
+        const modules = realOrNull(path.join(top, "modules"));
+        if (real && modules && !isLink(path.join(top, "modules")) && within(real, modules) && within(modules, gitDir)) return true;
+      }
       if (path.dirname(a) === a) return false;
     }
   }
@@ -436,7 +468,10 @@ export class GitRepo {
    */
   private objectDirs(): string[] {
     if (this.objDirs) return this.objDirs;
-    const own = realOrNull(path.join(this.commonDir, "objects"));
+    // objects must be a real folder inside the git folder, not a symlink to another repository's.
+    const ownReal = realOrNull(path.join(this.commonDir, "objects"));
+    if (ownReal && !within(this.commonDir, ownReal)) throw new UserError("the .git/objects folder here is a link to somewhere outside this repository, which asitis budget --base does not read");
+    const own = ownReal;
     const out: string[] = own ? [own] : [];
     const add = (dir: string, depth: number): void => {
       for (const line of (readInside(path.join(dir, "info", "alternates"), [dir]) ?? "").split(/\r?\n/)) {

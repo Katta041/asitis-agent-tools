@@ -79,7 +79,9 @@ function pickBase(pr) {
   if (given) return given;
   const merge = env.GITHUB_SHA ?? "";
   const ws = env.GITHUB_WORKSPACE || process.cwd();
-  if (pr?.head?.sha && /^[0-9a-f]{40}$/.test(merge) && merge !== pr.head.sha && checkedOut(ws) === merge) return "HEAD^1";
+  // Only on pull_request: there GITHUB_SHA is the merge commit. Under pull_request_target it is the
+  // base branch tip, and HEAD^1 would compare the base branch with its own previous commit.
+  if (env.GITHUB_EVENT_NAME === "pull_request" && pr?.head?.sha && /^[0-9a-f]{40}$/.test(merge) && merge !== pr.head.sha && checkedOut(ws) === merge) return "HEAD^1";
   const baseSha = pr?.base?.sha ?? "";
   return /^[0-9a-f]{40}$/.test(baseSha) ? `${baseSha}...HEAD` : "";
 }
@@ -116,8 +118,9 @@ export async function upsertComment({ apiUrl, repo, number, token, body, changed
       if (typeof c?.body !== "string" || !c.body.startsWith(MARKER)) continue;
       // Only the comment-author's own comment (by default the Actions bot, which must be a Bot
       // account): a comment by anyone else that starts with the marker is never edited.
-      if (c.user?.login !== author) continue;
-      if (author === "github-actions[bot]" && c.user?.type !== "Bot") continue;
+      // Logins are not case-sensitive on GitHub.
+      if (String(c.user?.login ?? "").toLowerCase() !== author.toLowerCase()) continue;
+      if (author.toLowerCase() === "github-actions[bot]" && c.user?.type !== "Bot") continue;
       mine = c;
     }
     if (r.json.length < 100) break;
