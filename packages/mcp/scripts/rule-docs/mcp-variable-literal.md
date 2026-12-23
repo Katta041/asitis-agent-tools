@@ -11,7 +11,7 @@ A variable written in a form this tool doesn't expand, so the server gets the te
 
 I checked all but the VS Code row on 23 December 2026 with a server that writes down what it receives. The VS Code row is from its [MCP reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and its source. Gemini CLI turns the forms it doesn't know into an empty string in `env` and leaves them as text in `args`.
 
-`$NAME` counts only in upper case and at the start of a word. In `sh -c "..."` the shell expands it, so that isn't reported. `${input:id}` in a `.mcp.json` next to a Visual Studio solution is a note, because it may be there for Visual Studio (not tested). The message names the place and the form, never the value.
+`$NAME` counts only in upper case and at the start of a word. In `sh -c "..."` the shell expands it, so that isn't reported. `${input:id}` in a `.mcp.json` that declares `inputs`, or sits next to a Visual Studio solution, is a note, because it may be there for an editor that asks for the value (not tested). The message names the place and the form, never the value.
 
 ## Bad
 `.mcp.json`:

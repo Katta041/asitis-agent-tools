@@ -257,8 +257,9 @@ function literalVariable(f: McpFile, ptr: string[], label: string, e: Obj): void
   const more = spots.length > 1 ? ` (and ${spots.length - 1} more place${spots.length === 2 ? "" : "s"})` : "";
   // Gemini CLI resolves env values twice, and the second pass turns an unknown variable into "".
   const effect = f.tool === "gemini" ? "Gemini CLI doesn't know that form, so the server gets the text itself, or an empty string in env" : `${APP[f.tool]} doesn't expand that form, so the server gets the text itself`;
-  // Next to a Visual Studio solution, ${input:id} in .mcp.json may be there for Visual Studio.
-  const forVs = f.tool === "claude-mcp" && f.facts.visualStudio && spots.every((s) => s.form === INPUT_FORM.shown);
+  // Next to a Visual Studio solution, or in a file that declares "inputs", ${input:id} in .mcp.json is
+  // there for an editor that prompts for it.
+  const forVs = f.tool === "claude-mcp" && (f.facts.visualStudio || Array.isArray(f.doc["inputs"])) && spots.every((s) => s.form === INPUT_FORM.shown);
   f.emit(first.ptr, { severity: forVs ? "info" : "warning", rule: "mcp-variable-literal", message: `${label} uses ${first.form} in ${first.where}${more}, and ${effect}; ${fix}` });
 }
 

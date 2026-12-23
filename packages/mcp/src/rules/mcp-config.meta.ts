@@ -31,7 +31,7 @@ export const MCP_CONFIG_RULES: RuleMeta[] = [
     summary: "An MCP config uses a variable form this tool passes on as plain text",
     why: "Claude Code expands ${VAR}, VS Code ${env:VAR} and ${input:id}, Gemini CLI $VAR and ${VAR}. The wrong form isn't an error: the server gets the text \"${input:token}\" as its token and fails to sign in.",
     source: CLAUDE_MCP,
-    severityVaries: "a note for ${input:id} in a .mcp.json next to a Visual Studio solution or project file",
+    severityVaries: "a note for ${input:id} in a .mcp.json that declares \"inputs\" or sits next to a Visual Studio solution or project file",
   }),
   rule({
     id: "mcp-config-unread",

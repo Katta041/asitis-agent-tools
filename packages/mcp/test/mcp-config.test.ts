@@ -148,6 +148,13 @@ describe("mcp-variable-literal", () => {
     for (const v of good) expect(await env(file, v), v).toEqual([]);
   });
 
+  test("${input:id} in a file that declares inputs is a note, other forms there still warn", async () => {
+    const inputs = [{ type: "promptString", id: "pat", password: true }];
+    const file = (v: string) => ({ ".mcp.json": { inputs, mcpServers: { s: { ...HTTP, headers: { Authorization: `Bearer ${v}` } } } } });
+    expect(ids(await lint(file("${input:pat}")))).toEqual(["mcp-variable-literal:note"]);
+    expect(ids(await lint(file("${env:PAT}")))).toEqual(["mcp-variable-literal:warning"]);
+  });
+
   test("${input:id} next to a Visual Studio solution is a note", async () => {
     const doc = (v: string) => ({ ".mcp.json": { mcpServers: { s: { ...NODE, env: { TOKEN: v } } } }, "App.slnx": "" });
     expect(ids(await lint(doc("${input:pat}")))).toEqual(["mcp-variable-literal:note"]);
