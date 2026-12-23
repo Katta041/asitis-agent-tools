@@ -9,6 +9,7 @@ import { CORE_RULES } from "./core.meta.js";
 import { DRIFT_RULES } from "./drift.meta.js";
 import { FIX_RULES } from "./fixes.meta.js";
 import { MCP_CONFIG_RULES } from "./mcp-config.meta.js";
+import { PLUGIN_MANIFEST_RULES } from "./plugin-manifest.meta.js";
 import { REVIEW_MD_RULES } from "./review-md.meta.js";
 import { SECURITY_RULES } from "./security.meta.js";
 import { SKILLS_RULES } from "./skills.meta.js";
@@ -39,6 +40,7 @@ export const RULE_GROUPS: ReadonlyArray<{ name: string; owner: string; rules: re
   { name: "skill-fields", owner: "skill portability", rules: SKILL_FIELD_RULES },
   { name: "review-md", owner: "0.4.14 vendor surfaces", rules: REVIEW_MD_RULES },
   { name: "mcp-config", owner: "0.4.16 mcp-config", rules: MCP_CONFIG_RULES },
+  { name: "plugin-manifest", owner: "0.4.16 plugin-manifest", rules: PLUGIN_MANIFEST_RULES },
 ];
 
 export const RULES: ReadonlyMap<string, RuleMeta> = (() => {

@@ -1,6 +1,6 @@
 # asitis rules
 
-One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 122 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
+One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 130 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
 
 Severity is the default; `.asitisrc.json` can change it. Where it says "depends on location" or "varies", the rule reports some findings at a lower severity (a note in a README, a note for a CLAUDE.md just over 200 lines); the rule page says when. Security rules can be turned off in `.asitisrc.json` or in a baseline, never with a comment in the file.
 
@@ -160,6 +160,14 @@ Problems in asitis's own configuration and suppression comments.
 | [mcp-server-invalid](mcp-server-invalid.md) | warning | An MCP server entry the tool skips or can't start |
 | [mcp-variable-literal](mcp-variable-literal.md) | warning, varies | An MCP config uses a variable form this tool passes on as plain text |
 | [mcp-config-unread](mcp-config-unread.md) | warning, varies | An MCP config in .claude/, where Claude Code does not look |
+| [plugin-source-missing](plugin-source-missing.md) | error, varies | A marketplace entry points at a folder that isn't in the repo, or in a form that can't install |
+| [plugin-path-missing](plugin-path-missing.md) | warning, varies | A skills, commands, agents, hooks or mcpServers path in a plugin manifest doesn't load |
+| [plugin-component-misplaced](plugin-component-misplaced.md) | warning | Skills, commands, agents or hooks inside .claude-plugin/, where they are not loaded |
+| [plugin-loads-nothing](plugin-loads-nothing.md) | warning | A plugin with nothing in it that Claude Code loads |
+| [plugin-skill-too-deep](plugin-skill-too-deep.md) | warning | A plugin whose skills all sit more than one folder below skills/, so none load |
+| [plugin-script-path](plugin-script-path.md) | warning | A plugin hook or MCP server runs its script by a path that breaks once installed |
+| [plugin-script-missing](plugin-script-missing.md) | warning | A plugin's MCP server or hook uses a ${CLAUDE_PLUGIN_ROOT} file that isn't in the plugin |
+| [plugin-name-mismatch](plugin-name-mismatch.md) | note | A marketplace entry and the plugin's own plugin.json use different names |
 
 ---
 
