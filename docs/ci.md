@@ -59,6 +59,10 @@ Findings appear as annotations on the pull request. GitHub shows at most 10 anno
 
 Give `root` as a path relative to the repository top. The Action turns an absolute path inside the workspace into a relative one, because annotation and SARIF paths are read relative to the checkout.
 
+### Token change per pull request
+
+`budget-diff: true` adds a table to the job summary with each agent's always-loaded tokens before and after the pull request, and `comment: true` posts it as one pull request comment (needs `pull-requests: write`). The base commit has to be in the checkout, so set `fetch-depth: 0` on `actions/checkout`. On other CI systems run `npx -y asitis@0.4.14 budget --base "$BASE_SHA" --format md` after a full clone; it reads the commit from `.git` without running git. See [action/README.md](../action/README.md#token-change-on-pull-requests).
+
 ### Code scanning
 
 The SARIF upload needs code scanning on the repo: every public repo has it, a private one needs GitHub Code Security. Without it the upload gets a 403 ("Code scanning is not enabled"). The Action runs the upload with `continue-on-error`, so the job result always comes from the lint, never from the upload. On a private repo give the job `actions: read` as well as `security-events: write`; the full workflow is in [action/README.md](../action/README.md#with-code-scanning).

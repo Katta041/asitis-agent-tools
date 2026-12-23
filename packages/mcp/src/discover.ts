@@ -22,8 +22,8 @@ export const SKIP_DIRS = new Set([
  * Skipped names that are also ordinary source folder names (bun keeps scripts/build/CLAUDE.md). Such
  * a folder is searched when it holds an instruction file of its own; a real build output does not.
  */
-const AMBIGUOUS_SKIP = new Set(["build", "out", "dist", "target", "coverage", "vendor"]);
-const INSTRUCTION_FILES = new Set(["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md"]);
+export const AMBIGUOUS_SKIP = new Set(["build", "out", "dist", "target", "coverage", "vendor"]);
+export const INSTRUCTION_FILES = new Set(["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md"]);
 
 async function holdsInstructions(dir: string): Promise<boolean> {
   try {

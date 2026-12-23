@@ -149,6 +149,43 @@ jobs:
           test "$OUTCOME" = "failure"
           test "$CODE" = "2"
 
+  budget-diff:
+    # budget-diff on this repo's own pull request: the base comes from the event, the history from
+    # fetch-depth 0, and the table must reach the step output. No comment (no pull-requests: write).
+    name: action budget-diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Run the action with budget-diff
+        id: diff
+        uses: ./
+        with:
+          root: test-fixtures/ci/clean
+          sarif-file: ""
+          budget-diff: true
+
+      - name: budget-diff ran and the CLI gives the same answer
+        shell: bash
+        env:
+          CHANGED: ${{ steps.diff.outputs.budget-changed }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          echo "budget-changed=$CHANGED"
+          test "$CHANGED" = "true" || test "$CHANGED" = "false"
+          node action/asitis.mjs budget --base HEAD^1 --format md > diff.md
+          head -1 diff.md | grep -qx '### Steering file tokens'
+          node action/asitis.mjs budget --base "$BASE" --format json > diff.json
+          node -e 'const j=JSON.parse(require("fs").readFileSync("diff.json","utf8")); if (j.schemaVersion!==1||!/^[0-9a-f]{40}$/.test(j.base.commit)) process.exit(1); console.log(j.tools.map(t=>t.name+" "+t.base+" -> "+t.head).join("\n"))'
+
   old-node:
     # No setup-node here. A stand-in `node` that reports v20.11.0 goes first on PATH, so the
     # check is the same whatever Node the runner image ships this month.

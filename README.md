@@ -456,6 +456,7 @@ npx -y asitis@0.4.14 lint CLAUDE.md AGENTS.md  # only these files
 npx -y asitis@0.4.14 lint --format sarif > asitis.sarif
 npx -y asitis@0.4.14 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
 npx -y asitis@0.4.14 budget                    # tokens each agent loads every session
+npx -y asitis@0.4.14 budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis@0.4.14 loads packages/api        # what each agent loads when it starts in packages/api
 npx -y asitis@0.4.14 sends                     # every outside host the agent setup here can send data to
 ```
@@ -511,6 +512,8 @@ repos:
 ```
 
 It is a static badge: it says you check your steering files with AsItIs, not that the last run passed. Pair it with the Action so it stays true.
+
+**Token change per pull request.** Add `budget-diff: true` to the Action (with `fetch-depth: 0` on checkout) and the job summary shows how many tokens each agent loads at session start before and after the pull request, file by file. `comment: true` also posts it as one pull request comment that later pushes edit. Details in [action/README.md](action/README.md#token-change-on-pull-requests).
 
 [`docs/ci.md`](docs/ci.md) covers the Action's inputs and SARIF upload, lefthook, husky and GitLab CI. Every flag and exit code is in [`docs/cli-contract.md`](docs/cli-contract.md).
 
@@ -642,6 +645,7 @@ Every tool is annotated `readOnlyHint: true`, `destructiveHint: false`, `openWor
 
 - **Root confinement.** Every path is resolved with `realpath` and must stay inside a root given at start-up. `../` traversal, absolute paths outside the root and symlinks that resolve outside are refused. Symlinks that resolve inside a root are followed, so a CLAUDE.md that links to AGENTS.md or a linked `.claude/skills` folder is checked where the agent sees it. The filesystem root and your home folder are refused as roots unless you pass `--allow-broad-root`.
 - **Markdown only, unless you opt in.** By default only `.md`, `.mdc`, `.markdown`, `.mdx`, `.cursorrules`, `.windsurfrules` and `.clinerules` are read, plus `.asitisrc.json` (at most 64 KB). `include: ["skills"]` adds the scripts inside skill folders (up to 1 MB each; other files there are read for their first 4 bytes only, to spot binaries), and `include: ["config"]` adds the agent settings and MCP config files listed under Privacy, plus the `package.json` and Makefile files that `dead-command` uses. Files named `.gitignore` are read in every run, for `stale-path`. `.env*`, anything in `.git/` or `node_modules/`, `~/.claude.json` (except for `asitis sends --home`) and every other file are always refused, including through a symlink that points at them. A repo's `.asitisrc.json` cannot turn these scans on in the MCP server; only the call (or the CLI flag) can. The `sends` tool reads the files listed for it under Privacy, inside the project folder only. `@imports` of other files are counted from their size, never read. Nothing that is read is ever run.
+- **`asitis budget --base` reads git data.** That one CLI command (not the MCP server) reads the commit it compares with straight from the repository's `.git` folder, which may sit above the root: refs and objects only, each resolved with `realpath` inside that git folder, with sizes capped before anything is inflated. A symlinked `.git` is refused, a `.git` file is followed only to a linked worktree or a submodule of a folder above, and alternates that point at another repository are not read. Details in [SECURITY.md](SECURITY.md).
 - **Bounded work.** Files over 16 MB are refused (`--max-file-mb`), results are capped, every tool call has a 20 s budget, and every scanner is linear time. The tests run 10 MB adversarial inputs (unclosed comments, bracket and backtick storms, long import tokens, invalid UTF-8 and more) through every tool under a 3 s per-call budget.
 - **Untrusted content.** `read_markdown` labels file content as data, not instructions, and reports hidden instructions and invisible characters up front. This does not stop a model from obeying text it reads; it makes the text visible.
 - **Pinned server in the plugin.** `plugins/asitis/server/asitis-mcp.mjs` and the CLI next to it are the exact builds of `packages/mcp` for this version, and `server/VERSION` records their SHA-256. The Action's copy in `action/` is pinned the same way. A test fails if any of them differs from a fresh build.

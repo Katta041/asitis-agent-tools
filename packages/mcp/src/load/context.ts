@@ -23,8 +23,9 @@ export interface LoadContext {
   names: string[] | null;
 }
 
-export async function loadContext(sandbox: Sandbox, deadline?: Deadline): Promise<LoadContext> {
-  const found = await walk(sandbox, { collectNames: true, ...(deadline ? { deadline } : {}) });
+/** `walked`: a walk done elsewhere (git/tree-sandbox.ts walkTree, for a commit's tree). */
+export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?: WalkResult): Promise<LoadContext> {
+  const found = walked ?? (await walk(sandbox, { collectNames: true, ...(deadline ? { deadline } : {}) }));
   const docs: Doc[] = [];
   const skipped: string[] = [];
   for (const f of found.files) {
