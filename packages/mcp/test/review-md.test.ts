@@ -147,8 +147,9 @@ describe("review-md-include", () => {
 });
 
 describe("REVIEW.md scans stay linear", () => {
-  // Machine speed doesn't matter here: four times the input may take at most about four times as
-  // long (8x allowed for noise). A quadratic scan takes 16x.
+  // 16 times the input should take about 16 times as long; a quadratic scan takes 256 times. Anything
+  // under 1 ms counts as 1 ms, so noise can't fail this. The sizes are small so that a quadratic scan
+  // fails in seconds instead of hanging the run.
   const best = (f: () => void): number => {
     let t = Infinity;
     for (let i = 0; i < 3; i++) {
@@ -161,12 +162,12 @@ describe("REVIEW.md scans stay linear", () => {
   const doc = (text: string) => analyse({ buf: Buffer.from(text), rel: "REVIEW.md", real: "/x/REVIEW.md", root: { real: "/x" } } as unknown as OpenedFile, "REVIEW.md");
   test.each(["](", "[", "!](", "<pre", "<!--", "`<pre>` [a](b.md) "])("one long line of %j", (unit) => {
     const line = (bytes: number): string => unit.repeat(Math.ceil(bytes / unit.length));
-    const small = line(1 << 20);
-    const large = line(4 << 20);
-    expect(best(() => relativeLinks(large)) / best(() => relativeLinks(small))).toBeLessThan(8);
+    const small = line(8 << 10);
+    const large = line(128 << 10);
+    expect(best(() => relativeLinks(large)) / best(() => relativeLinks(small))).toBeLessThan(80);
     const ds = doc(small);
     const dl = doc(large);
-    expect(best(() => hiddenLines(dl)) / best(() => hiddenLines(ds))).toBeLessThan(8);
+    expect(best(() => hiddenLines(dl)) / best(() => hiddenLines(ds))).toBeLessThan(80);
   }, 60_000);
 });
 
