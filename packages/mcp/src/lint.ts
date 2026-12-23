@@ -9,6 +9,7 @@ import { policyRefusal, type Sandbox } from "./paths.js";
 import { esc, hasUnsafe, q } from "./escape.js";
 import { extractImports, extractLinks, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, isExternalTarget, type ImportRef, scanComments, scanHiddenStyles, scanInvisible, scanRefComments } from "./scan.js";
 import { importsOf } from "./load/files.js";
+import { memoryIndexLoad } from "./memory-index.js";
 import { patternList } from "./load/glob.js";
 import { kiroFileRefs, kiroWorkspace } from "./load/kiro-refs.js";
 import { findSecrets } from "./redact.js";
@@ -539,8 +540,14 @@ function checkLength(doc: Doc, c: Collector, tokens: number): void {
   // held to it; legacy .windsurf files and .windsurfrules still are, until the limit is confirmed gone.
   if (kind === "windsurf-rule" && !/(?:^|\/)\.devin\//.test(doc.file.rel) && doc.text.length > VENDOR.windsurfRuleChars) c.add("warning", "length", `${doc.text.length.toLocaleString("en-US")} characters; Windsurf limits rule files to ${VENDOR.windsurfRuleChars.toLocaleString("en-US")}`);
   if (kind === "memory-index") {
-    if (lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load. Claude Code 2.1.354 and later also warns about this at startup and in /status`, VENDOR.memoryIndexLines + 1);
-    if (bytes > VENDOR.memoryIndexBytes) c.add("warning", "length", `${bytes.toLocaleString("en-US")} bytes; Claude Code loads only the first 25 KB of MEMORY.md. Claude Code 2.1.354 and later also warns about this at startup and in /status`);
+    const m = memoryIndexLoad(doc);
+    const warns = "Claude Code 2.1.354 and later also warns about this at startup and in /status";
+    if (m.lines > VENDOR.memoryIndexLines) c.add("warning", "length", `${m.lines} lines; Claude Code loads only the first ${VENDOR.memoryIndexLines} lines of MEMORY.md, so later entries never load. ${warns}`, m.sourceLine(VENDOR.memoryIndexLines + 1));
+    if (m.cutBy === "chars") {
+      const at = m.sourceLine(m.keptLines + 1);
+      const what = m.keptLines ? `so nothing from line ${at} on loads` : `and line ${at} alone is longer than that, so it is cut partway and nothing after it loads`;
+      c.add("warning", "length", `${m.chars.toLocaleString("en-US")} characters; Claude Code loads only the first ${VENDOR.memoryIndexChars.toLocaleString("en-US")} characters of MEMORY.md (the 25KB in its docs), in whole lines, ${what}. Shorten the entries or move detail into topic files. ${warns}`, at);
+    }
   }
   if (doc.kind.load === "every-session" && tokens > 5000) {
     c.add("info", "context-cost", `About ${tokens.toLocaleString("en-US")} tokens load every session, and long steering files are followed less reliably; move topic-specific parts into files that load only when needed (path-scoped rules, skills or linked docs)`);

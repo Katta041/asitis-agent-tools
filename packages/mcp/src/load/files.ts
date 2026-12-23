@@ -149,12 +149,11 @@ export class FileIndex {
   }
 }
 
-/** Text without block-level HTML comments (Claude Code strips these from CLAUDE.md before loading). Linear. */
-export function stripBlockComments(doc: Doc): string {
+/** Where the block-level HTML comments are, as offsets into the text, in order. Linear. */
+export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }> {
   const s = doc.text;
-  let out = "";
+  const out: Array<{ from: number; to: number }> = [];
   let pos = 0;
-  let copied = 0;
   for (;;) {
     const open = s.indexOf("<!--", pos);
     if (open < 0) break;
@@ -165,12 +164,20 @@ export function stripBlockComments(doc: Doc): string {
     const end = close + 3;
     pos = end;
     const lineStart = doc.lines.start(li);
-    if (!doc.fence[li] && open - lineStart <= 3 && s.slice(lineStart, open).trim() === "") {
-      out += s.slice(copied, open);
-      copied = end;
-    }
+    if (!doc.fence[li] && open - lineStart <= 3 && s.slice(lineStart, open).trim() === "") out.push({ from: open, to: end });
   }
-  return out + s.slice(copied);
+  return out;
+}
+
+/** Text without block-level HTML comments (Claude Code strips these from CLAUDE.md before loading). Linear. */
+export function stripBlockComments(doc: Doc): string {
+  let out = "";
+  let copied = 0;
+  for (const c of blockCommentSpans(doc)) {
+    out += doc.text.slice(copied, c.from);
+    copied = c.to;
+  }
+  return out + doc.text.slice(copied);
 }
 
 export function bodyTokens(doc: Doc, stripComments: boolean): number {

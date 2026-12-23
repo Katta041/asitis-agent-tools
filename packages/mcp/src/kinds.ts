@@ -165,7 +165,7 @@ export function classify(rel: string, memory = false): Classified {
     return { kind: "skill", tools: ["claude-code", "codex", "cursor", "copilot", "gemini-cli", "cline"], load: "on-invocation", note: "name and description load every session in the skill listing; the body loads when the skill runs" };
   }
   if (base === "MEMORY.md") {
-    return { kind: "memory-index", tools: ["claude-code"], load: "memory", note: "First 200 lines or 25 KB load every session" };
+    return { kind: "memory-index", tools: ["claude-code"], load: "memory", note: "First 200 lines or 25,000 characters load every session" };
   }
   if (lower.endsWith(".md") && has([".claude", "agents"])) return { kind: "claude-agent", tools: ["claude-code"], load: "on-invocation" };
   if (lower.endsWith(".md") && has([".claude", "commands"])) return { kind: "claude-command", tools: ["claude-code"], load: "on-invocation" };

@@ -75,6 +75,7 @@ function missingMessage(repo: GitRepo, flag: string, rev: string): string {
 
 function resolveRev(repo: GitRepo, flag: string, rev: string): string {
   if (!rev.trim()) throw new UserError(`${flag} needs a branch, tag or commit`);
+  if (rev.includes("....")) throw new UserError(`${flag} ${rev}: too many dots; pass one commit, or two with exactly three dots between them (main...HEAD) for their merge base`);
   if (rev.replace("...", "").includes("..")) throw new UserError(`${flag} takes one commit, not a range; for a branch's changes pass ${flag} main...HEAD (their merge base)`);
   let sha: string | null;
   try {
@@ -84,8 +85,13 @@ function resolveRev(repo: GitRepo, flag: string, rev: string): string {
     throw damaged(e, flag, rev);
   }
   if (sha) return sha;
-  if (repo.shallow) throw new UserError(`${flag} ${rev}: not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run git fetch origin ${rev}`);
-  throw new UserError(`${flag} ${rev}: no branch, tag or commit by that name here; check the spelling, or run git fetch origin ${rev} first`);
+  // The name that is not here, without ~N steps: of A...B, only one side may be missing.
+  const side = rev.split("...").find((r) => !repo.resolve(r || "HEAD")) ?? rev;
+  const ref = side.replace(/[~^].*$/, "") || "HEAD";
+  if (ref === "HEAD" || ref === "@") throw new UserError(`${flag} ${rev}: HEAD does not point at a commit here; make a first commit, or check out a branch that has one`);
+  const which = ref === rev ? "" : `${ref} is `;
+  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run git fetch origin ${ref}`);
+  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run git fetch origin ${ref} first`);
 }
 
 /**

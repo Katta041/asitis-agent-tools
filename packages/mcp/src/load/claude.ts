@@ -35,6 +35,7 @@
 import path from "node:path";
 import type { Doc } from "../doc.js";
 import { inMemoryFolder } from "../kinds.js";
+import { memoryIndexLoad } from "../memory-index.js";
 import { VENDOR } from "../limits.js";
 import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
@@ -62,6 +63,7 @@ import type { Cut, LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
 
 const TOOL = "claude-code";
 const fmt = (x: number): string => x.toLocaleString("en-US");
+const MEMORY_LIMIT = `${VENDOR.memoryIndexLines} lines or ${fmt(VENDOR.memoryIndexChars)} characters`;
 const where = (dir: string): string => dir || "the project root";
 
 /** Where a skill, command or subagent file sits: the folder that holds its .claude, and what it is. */
@@ -255,13 +257,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     }
     // A MEMORY.md inside the project is linted, but Claude Code loads auto memory only from ~/.claude/projects/<project>/memory/.
     if (d.kind.kind === "memory-index" && inMemoryFolder(d.file.rel, !!d.file.root.extra)) {
-      const n = Math.min(d.lines.count, VENDOR.memoryIndexLines);
-      const end = n < d.lines.count ? d.lines.start(n) : d.text.length;
-      const slice = Buffer.from(d.text.slice(0, end)).subarray(0, VENDOR.memoryIndexBytes).toString("utf8");
-      const tokens = approxTokens(slice);
-      const whole = approxTokens(d.text);
-      const cut: Cut | undefined = tokens < whole ? { at: n < d.lines.count ? VENDOR.memoryIndexLines : VENDOR.memoryIndexBytes, unit: n < d.lines.count ? "lines" : "bytes", reason: "Claude Code loads the first 200 lines or 25 KB of MEMORY.md", tokensWhole: whole } : undefined;
-      steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens, ...(cut ? { cut } : {}), scope: "", counted: true, ...behaviour(TOOL, "memory-index", "documented", DOC.claudeMemory), note: "auto memory index, first 200 lines or 25 KB" });
+      const m = memoryIndexLoad(d);
+      const tokens = approxTokens(m.text ? `${m.text}\n` : "");
+      const cut: Cut | undefined = m.cutBy ? { at: m.cutBy === "lines" ? VENDOR.memoryIndexLines : VENDOR.memoryIndexChars, unit: m.cutBy, reason: `Claude Code loads the first ${MEMORY_LIMIT} of MEMORY.md`, tokensWhole: approxTokens(d.text) } : undefined;
+      steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens, ...(cut ? { cut } : {}), scope: "", counted: true, ...behaviour(TOOL, "memory-index", "documented", DOC.claudeMemory), note: `auto memory index, first ${MEMORY_LIMIT}` });
     }
   }
 
