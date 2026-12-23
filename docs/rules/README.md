@@ -1,6 +1,6 @@
 # asitis rules
 
-One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 121 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
+One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 122 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
 
 Severity is the default; `.asitisrc.json` can change it. Where it says "depends on location" or "varies", the rule reports some findings at a lower severity (a note in a README, a note for a CLAUDE.md just over 200 lines); the rule page says when. Security rules can be turned off in `.asitisrc.json` or in a baseline, never with a comment in the file.
 
@@ -63,6 +63,7 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [instructions-suffix-missing](instructions-suffix-missing.md) | warning | A file in .github/instructions without the .instructions.md suffix, which Copilot skips |
 | [prompt-suffix-missing](prompt-suffix-missing.md) | note | A file in .github/prompts without the .prompt.md suffix, which VS Code doesn't list as a prompt |
 | [steering-file-case](steering-file-case.md) | warning | A root instruction file with the wrong case (agents.md, claude.md), missed on Linux |
+| [skill-field-ignored](skill-field-ignored.md) | warning, varies | disable-model-invocation in a skill that Codex, Cline or Gemini CLI loads too and ignores it |
 | [review-md-links](review-md-links.md) | error | REVIEW.md and its includes have more than 64 Markdown links, so Code Review skips it |
 | [review-md-include](review-md-include.md) | warning | An @ include in REVIEW.md that Code Review leaves as plain text or skips |
 | [review-md-skipped-dir](review-md-skipped-dir.md) | warning | A REVIEW.md in a test, example, vendor or generated folder, which Code Review never reads |
