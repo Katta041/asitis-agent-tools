@@ -4,6 +4,25 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-23
+
+### Added
+- `src/checks/mcp-config.ts` and `src/rules/mcp-config.meta.ts`: `mcp-root-key`, `mcp-server-invalid`, `mcp-variable-literal` and `mcp-config-unread`, all with include `config`. What each tool does with a bad entry was tried on 23 Dec with Claude Code 2.1.357, Copilot CLI 1.0.129, Gemini CLI 0.74.1 and Cursor's CLI 2026.12.15. VS Code and Visual Studio come from their docs. `${input:id}` in a `.mcp.json` that declares `inputs`, or sits next to a Visual Studio solution, is a note. `.github/mcp.json` is read by the config audit.
+- `src/checks/plugin-manifest.ts` and `src/rules/plugin-manifest.meta.ts`: `plugin-source-missing`, `plugin-path-missing`, `plugin-component-misplaced`, `plugin-loads-nothing`, `plugin-skill-too-deep`, `plugin-script-path`, `plugin-script-missing` and `plugin-name-mismatch`, with include `config`. New read class `plugin-files`, so `agent-config` still refuses a nested `.mcp.json`. Scripts are never opened. The Codex and Cursor parts come from docs and source, not from running the apps.
+- `src/checks/skill-fields.ts`, `src/skill-fields.ts` and `src/rules/skill-fields.meta.ts`: `skill-field-ignored`, on by default. New read class `codex-skill`: only files named `agents/openai.yaml`, up to 64 KB, only to see whether `allow_implicit_invocation` is set.
+
+### Fixed
+- `src/memory-index.ts` works out how much of MEMORY.md loads: 200 lines, then whole lines up to 25,000 UTF-16 units. The `length` rule, `context_budget` and `load_plan` all use it. It cut 43 public MEMORY.md files at the same line as Claude Code 2.1.357.
+- `action/budget-diff.mjs` asks the bundled CLI which commit is checked out at `root`, and no longer reads `.git` itself.
+
+### Changed
+- codeql-action 4.39.6, hono 4.13.28 (lockfile only, not in the bundles) and @types/node 26.6.12.
+
+- Corpus (71 repos, 0.4.15 vs 0.4.16, `asitis lint --root` on each): 1,197 to 1,201 findings, 1,212 to 1,216 with `--include config`. The four new ones are `skill-field-ignored` in biome, react-router (2) and next.js.
+
+### Tests
+- The REVIEW.md timing test compares sizes 16 times apart instead of 4. It failed now and then on a busy machine, and a quadratic scan now fails it in seconds.
+
 ## [0.4.15] - 2026-12-23
 
 ### Added

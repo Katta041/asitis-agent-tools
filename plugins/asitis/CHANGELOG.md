@@ -4,6 +4,18 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-23
+
+### Added
+- `/asitis:md-lint` reports a skill marked `disable-model-invocation: true` that Codex, Cline or Gemini CLI also loads and ignores the field in.
+- `/asitis:md-lint config` checks MCP configs for servers that never start, and plugin and marketplace manifests for paths and sources that don't load.
+
+### Fixed
+- MEMORY.md is measured against 25,000 characters, the limit Claude Code applies, instead of 25,600 bytes.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.16. The MCP tools are the same as in 0.4.15.
+
 ## [0.4.15] - 2026-12-23
 
 ### Fixed
