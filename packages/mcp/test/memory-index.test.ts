@@ -53,9 +53,9 @@ describe("what loads, as measured", () => {
     ["ASCII", file(lines(150, 249)), "M0100", "chars"],
     ["2-byte characters", file(lines(150, 249, "é")), "M0100", "chars"],
     ["3-byte characters", file(lines(150, 249, "中")), "M0100", "chars"],
-    ["emoji", file(lines(150, 249, "😀")), "M0100", "chars"],
+    ["emoji", file(lines(150, 249, "\u{1F600}")), "M0100", "chars"],
     ["24,150 units of Chinese, about 70 KB", file(lines(150, 160, "中")), "M0150", null],
-    ["24,150 units of emoji, about 47 KB", file(lines(150, 160, "😀")), "M0150", null],
+    ["24,150 units of emoji, about 47 KB", file(lines(150, 160, "\u{1F600}")), "M0150", null],
     // The number: 25,000, with the final newline not counted.
     ["25,000 units, no final newline", file([...lines(99, 249), line(100, 250)], ""), "M0100", null],
     ["25,000 units and a final newline", file([...lines(99, 249), line(100, 250)]), "M0100", null],
