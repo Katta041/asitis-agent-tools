@@ -21,6 +21,7 @@ import type { Doc } from "./doc.js";
 import { q } from "./escape.js";
 import { FingerprintCounter, INCLUDE_VALUES, findingPath, type FindingSource, type Include, type LineText } from "./findings.js";
 import { VENDOR } from "./limits.js";
+import { memoryIndexLoad } from "./memory-index.js";
 import type { Issue, LintResult, Severity } from "./lint.js";
 import { UserError, type Sandbox } from "./paths.js";
 import { CONFIG_FILE, CONFIG_MAX_BYTES } from "./policy/asitisrc.js";
@@ -592,11 +593,12 @@ const fmt = (x: number): string => x.toLocaleString("en-US");
 /**
  * Re-checks the length rule against the thresholds in config. lint.ts used the vendor numbers from
  * limits.ts; this replaces the finding it made for the configured measure (or adds one when the
- * configured limit is lower). The MEMORY.md 25 KB finding has no option and is left alone.
+ * configured limit is lower). The MEMORY.md 25,000-character finding has no option and is left alone.
  */
 function applyThresholds(doc: Doc, issues: Issue[], o: LengthOptions): Issue[] {
   const kind = doc.kind.kind;
   const lines = doc.profile.lines;
+  const memory = kind === "memory-index" ? memoryIndexLoad(doc) : null;
   type Spec = { limit: number | undefined; value: number; mine: (i: Issue) => boolean; message: (limit: number) => string; line?: (limit: number) => number };
   const linesMsg = (what: string, vendor: string) => (limit: number) => `${fmt(lines)} lines; over the limit of ${fmt(limit)} lines this project sets for ${what} in .asitisrc.json (${vendor}). Shorten it or move detail into files it links to`;
   const spec: Spec | null =
@@ -613,10 +615,10 @@ function applyThresholds(doc: Doc, issues: Issue[], o: LengthOptions): Issue[] {
               : kind === "memory-index"
                 ? {
                     limit: o.memoryIndexLines,
-                    value: lines,
+                    value: memory!.lines,
                     mine: (i) => /^[\d,]+ lines;/.test(i.message),
-                    message: (limit) => `${fmt(lines)} lines; over the limit of ${fmt(limit)} lines this project sets for MEMORY.md in .asitisrc.json (Claude Code loads only the first ${VENDOR.memoryIndexLines}). Move detail into topic files`,
-                    line: (limit) => Math.min(limit + 1, Math.max(1, lines)),
+                    message: (limit) => `${fmt(memory!.lines)} lines; over the limit of ${fmt(limit)} lines this project sets for MEMORY.md in .asitisrc.json (Claude Code loads only the first ${VENDOR.memoryIndexLines}). Move detail into topic files`,
+                    line: (limit) => memory!.sourceLine(limit + 1),
                   }
                 : null;
   if (!spec || spec.limit === undefined) return issues;

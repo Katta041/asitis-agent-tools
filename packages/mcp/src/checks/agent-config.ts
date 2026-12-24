@@ -63,6 +63,7 @@ import type { CheckContext, ProjectCheck } from "../project.js";
 import { normName, ownProject, type OwnProject } from "./own.js";
 import { findSecrets, redact, redactValue } from "../redact.js";
 import { auditLeakFiles } from "./agent-leaks.js";
+import { auditMcpConfig, auditUnreadMcp, mcpFacts, type McpFacts } from "./mcp-config.js";
 import { maskSecrets, permissionSecrets } from "./permission-secrets.js";
 
 type Tool = "claude-settings" | "claude-local" | "claude-mcp" | "cursor" | "grok" | "vscode" | "gemini" | "copilot-cli";
@@ -76,6 +77,7 @@ const TOOL_OF: Record<string, Tool> = {
   ".vscode/mcp.json": "vscode",
   ".gemini/settings.json": "gemini",
   ".copilot/mcp-config.json": "copilot-cli",
+  ".github/mcp.json": "copilot-cli",
 };
 
 const TOOL_NAME: Record<Tool, string> = {
@@ -135,6 +137,7 @@ export const AGENT_CONFIG_CHECK: ProjectCheck = {
     }
     let envFiles: string[] | null = null;
     let workspace: Set<string> | null = null;
+    let facts: McpFacts | null = null;
     const read: string[] = [];
     for (const rel of wanted) {
       if (ctx.deadline.expired) {
@@ -160,11 +163,12 @@ export const AGENT_CONFIG_CHECK: ProjectCheck = {
         continue;
       }
       if (tool !== "claude-settings" && tool !== "claude-local" && workspace === null) workspace = await listWorkspaceDirs(ctx);
-      auditFile(ctx, rel, tool, text, envFiles ?? [], workspace ?? new Set(), await ownProject(ctx));
+      auditFile(ctx, rel, tool, text, envFiles ?? [], workspace ?? new Set(), await ownProject(ctx), (facts ??= await mcpFacts(ctx)));
     }
     // Say what was read, so a clean run is visibly a run (the skill scan does the same).
     if (read.length) ctx.note(`Config scan: ${read.length === 1 ? "1 file" : `${read.length} files`} read (${read.join(", ")}).`);
     else if (ctx.discovered) ctx.note(`Config scan: none of ${files.join(", ")} is in this folder, so there was nothing to check.`);
+    await auditUnreadMcp(ctx);
     // Local agent files and transcripts that no .gitignore covers (checks/agent-leaks.ts).
     if (!ctx.deadline.expired) await auditLeakFiles(ctx);
   },
@@ -532,7 +536,7 @@ function emit(fc: FileCtx, ptr: Array<string | number>, issue: Omit<Issue, "line
   fc.ctx.report(fc.rel, full, { kind: "agent-config", lineText: (l) => fc.lines[l - 1] ?? "" });
 }
 
-function auditFile(ctx: CheckContext, rel: string, tool: Tool, text: string, envFiles: readonly string[], workspace: ReadonlySet<string>, own: OwnProject): void {
+function auditFile(ctx: CheckContext, rel: string, tool: Tool, text: string, envFiles: readonly string[], workspace: ReadonlySet<string>, own: OwnProject, facts: McpFacts): void {
   const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
   const lineText = (l: number): string => lines[l - 1] ?? "";
   const parsed = parseJsonMap(text, { jsonc: JSONC.has(tool) });
@@ -560,7 +564,10 @@ function auditFile(ctx: CheckContext, rel: string, tool: Tool, text: string, env
   }
   const doc = parsed.value;
   if (tool === "claude-settings" || tool === "claude-local") auditClaudeSettings(fc, doc, envFiles);
-  else auditMcpServers(fc, doc);
+  else {
+    auditMcpServers(fc, doc);
+    if (tool !== "grok") auditMcpConfig({ tool, rel, doc, facts, name, emit: (ptr, issue) => emit(fc, ptr, issue) });
+  }
   if (tool === "gemini") auditRuleSecrets(fc, doc, [["tools", "allowed"], ["tools", "core"], ["tools", "exclude"], ["allowedTools"], ["coreTools"], ["excludeTools"]]);
 }
 

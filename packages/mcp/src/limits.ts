@@ -20,9 +20,13 @@ export const VENDOR = {
   skillDescriptionMax: 1024,
   /** Claude Code skills docs: compatibility "a string of up to 500 characters". */
   skillCompatibilityMax: 500,
-  /** Claude Code memory docs: auto memory loads "first 200 lines or 25KB" of MEMORY.md. */
+  /**
+   * Claude Code memory docs (read 23 December 2026): "the first 200 lines or 25KB of MEMORY.md,
+   * whichever comes first". Measured on 2.1.357, 25KB is 25,000 UTF-16 code units, not bytes; the
+   * details are in memory-index.ts.
+   */
   memoryIndexLines: 200,
-  memoryIndexBytes: 25 * 1024,
+  memoryIndexChars: 25_000,
   /**
    * Codex AGENTS.md guide and codex-rs/core/src/agents_md.rs: project_doc_max_bytes, 32 KiB by
    * default, is one budget shared by every AGENTS.md from the project root down to the working

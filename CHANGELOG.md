@@ -4,6 +4,24 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-23
+
+More things that look configured and aren't: MCP servers that never start, plugins that install empty, and a skill marked manual-only that another agent runs anyway. Plus a fix for a limit I had wrong.
+
+### Added
+- **MCP configs that never load.** `--include config` reports servers under a key the tool doesn't read (`mcp-root-key`), entries it skips or can't start (`mcp-server-invalid`), variables in a form it doesn't expand (`mcp-variable-literal`), and servers in `.claude/mcp.json`, which Claude Code doesn't open (`mcp-config-unread`). It covers `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `.copilot/mcp-config.json` and `.github/mcp.json`. The last one is new to the audit, so `sec-mcp-*` findings can show up there too.
+- **Plugin and marketplace manifests.** `--include config` checks them for Claude Code, Codex and Cursor. Eight new rules find a marketplace source that isn't in the repo, component paths that don't load, components inside `.claude-plugin/`, plugins that install and load nothing, skills nested too deep, hook and MCP scripts that break once installed, and entries whose name differs from the plugin's. `claude plugin validate --strict` passes most of these.
+- **`skill-field-ignored`**, on by default: a skill marked `disable-model-invocation: true` that Codex, Cline or Gemini CLI also loads. None of them reads the field, so the model can still start the skill. For Codex the fix is an `agents/openai.yaml` in the skill's folder, and the message gives the exact line. A skill in `.claude/skills` is only reported when another tool really loads it. To tell, asitis now opens that `agents/openai.yaml` when a skill sets the field; it is never quoted.
+
+### Fixed
+- MEMORY.md's size limit is 25,000 characters (UTF-16 units), as Claude Code applies it, not 25,600 bytes. A Chinese or emoji-heavy index that loads whole is no longer flagged, and one between 25,000 and 25,600 characters now is. Frontmatter and HTML comments don't count, and the finding points at the first line that doesn't load, so a baseline entry for the old size finding needs regenerating. Thanks to vellumkasane for measuring it in [#5](https://github.com/Katta041/asitis-agent-tools/issues/5).
+- The Action's `budget-diff` compares with the right base commit when `actions/checkout` uses `path:` (set `root` to the same folder).
+- Clearer `asitis budget --base` errors for `main....x`, for a HEAD without a commit, and for the missing side of `A...B`.
+
+On the 71-repo corpus the only difference from 0.4.15 is 4 `skill-field-ignored` findings in 3 repos, with and without `--include config`.
+
+Details: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md#0416---2026-12-23) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md#0416---2026-12-23).
+
 ## [0.4.15] - 2026-12-23
 
 `asitis budget` can now tell you what a pull request adds to every session, and one false alarm from 0.4.14 is gone.

@@ -230,6 +230,43 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
     expect(r.summary).toContain(`\`${mainNow.slice(0, 7)}\``);
   });
 
+  test("actions/checkout with path: sub, root: sub: still the merge commit's first parent, not the older event base", async () => {
+    // The workspace itself has no .git; the repository is one folder down.
+    const t = tempDir("asitis-action-sub-");
+    cleanups.push(t.cleanup);
+    const sub = path.join(t.dir, "sub");
+    mkdirSync(path.join(sub, "packages/api"), { recursive: true });
+    const write = (rel: string, text: string): void => writeFileSync(path.join(sub, rel), text);
+    git(sub, "init", "-q");
+    write("AGENTS.md", "one\n");
+    write("packages/api/AGENTS.md", "api\n");
+    git(sub, "add", "-A");
+    git(sub, "commit", "-qm", "base");
+    const eventBase = git(sub, "rev-parse", "HEAD");
+    // main moves before the branch is cut, so the event's base is older than what GitHub merged against.
+    write("CLAUDE.md", `${"main moved on ".repeat(50)}\n`);
+    git(sub, "add", "-A");
+    git(sub, "commit", "-qm", "main moved");
+    const mainNow = git(sub, "rev-parse", "HEAD");
+    git(sub, "checkout", "-qb", "feature");
+    write("AGENTS.md", "one two\n");
+    git(sub, "commit", "-qam", "pr");
+    const prHead = git(sub, "rev-parse", "HEAD");
+    git(sub, "checkout", "-q", "main");
+    git(sub, "merge", "-q", "--no-ff", "-m", "merge", "feature");
+    git(sub, "checkout", "-q", "--detach");
+    const env = { GITHUB_SHA: git(sub, "rev-parse", "HEAD") };
+    for (const root of ["sub", path.join(t.dir, "sub"), "sub/packages/api"]) {
+      const r = await step(t.dir, prEvent(eventBase, prHead), { ...env, INPUT_ROOT: root });
+      expect(r.code, r.out).toBe(0);
+      expect(r.summary, root).not.toContain(eventBase.slice(0, 7));
+      if (root !== "sub/packages/api") expect(r.summary, root).toContain(`\`${mainNow.slice(0, 7)}\``);
+    }
+    // A different repository at root, not at GITHUB_SHA: no shortcut.
+    const other = await step(t.dir, prEvent(eventBase, prHead), { GITHUB_SHA: "f".repeat(40), INPUT_ROOT: "sub" });
+    expect(other.summary).toContain(`\`${eventBase.slice(0, 7)}\``);
+  });
+
   test("budget-base overrides the event, and a push event without it is skipped with a notice", async () => {
     const { ws, base } = prRepo();
     const skipped = await step(ws, null);
@@ -375,7 +412,7 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
       cleanups.push(dir.cleanup);
       copyFileSync(SCRIPT, path.join(dir.dir, "budget-diff.mjs"));
       const log = path.join(dir.dir, "log.txt");
-      writeFileSync(path.join(dir.dir, "asitis.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), secret: JSON.stringify(process.env).includes("s3cret-token") }) + "\\n");\nprocess.stdout.write("{}");\n`);
+      writeFileSync(path.join(dir.dir, "asitis.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), secret: JSON.stringify(process.env).includes("s3cret-token") }) + "\\n");\nprocess.stdout.write(JSON.stringify({ base: { commit: ${JSON.stringify(main)} } }));\n`);
       const asked = (event: string): Array<{ args: string[]; secret: boolean }> => {
         writeFileSync(log, "");
         const eventPath = path.join(dir.dir, "event.json");
@@ -389,7 +426,7 @@ describe.skipIf(!hasGit)("action/budget-diff.mjs", () => {
       expect(target[0]!.args).toEqual(["budget", "--root", ".", "--base", `${main}...HEAD`, "--if-contains", head, "--format", "json"]);
       const plain = asked("pull_request");
       // HEAD is GITHUB_SHA here, as with the default checkout, so it's the merge commit's first parent.
-      expect(plain.map((c) => c.args)).toEqual([["budget", "--root", ".", "--base", "HEAD^1", "--format", "json"], ["budget", "--root", ".", "--base", "HEAD^1", "--format", "md"]]);
+      expect(plain.map((c) => c.args)).toEqual([["budget", "--root", ".", "--base", "HEAD", "--format", "json"], ["budget", "--root", ".", "--base", "HEAD^1", "--format", "json"], ["budget", "--root", ".", "--base", "HEAD^1", "--format", "md"]]);
       expect([...target, ...plain].some((c) => c.secret)).toBe(false);
     });
   });

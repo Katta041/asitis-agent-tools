@@ -215,8 +215,8 @@ export async function projectBudget(sandbox: Sandbox, deadline?: Deadline): Prom
       if (d.kind.kind === "memory-index" && inMemoryFolder(d.file.rel, !!d.file.root.extra)) {
         const n = Math.min(d.lines.count, VENDOR.memoryIndexLines);
         const end = n < d.lines.count ? d.lines.start(n) : d.text.length;
-        const slice = Buffer.from(d.text.slice(0, end)).subarray(0, VENDOR.memoryIndexBytes).toString("utf8");
-        entries.push({ path: d.path, tokens: approxTokens(slice), note: "auto memory index, first 200 lines or 25 KB" });
+        const slice = Buffer.from(d.text.slice(0, end)).subarray(0, 25 * 1024).toString("utf8");
+        entries.push({ path: d.path, tokens: approxTokens(slice), note: "auto memory index, first 200 lines or 25,000 characters" }); // 23 December 2026: the note only
       }
     }
     // Only skills, commands and subagents that Claude Code itself loads go into the

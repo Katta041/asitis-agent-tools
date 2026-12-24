@@ -1,4 +1,4 @@
-# asitis CLI contract (0.4.15)
+# asitis CLI contract (0.4.16)
 
 This is the fixed contract for the `asitis` command, its output formats and the code seams behind them. The CLI (WP1), the GitHub Action and pre-commit hook (WP3), config and baseline (WP2) and fixes (WP7) build against it. If something here is wrong or missing, ask the WP0 owner to change this file; do not work around it in a track.
 
@@ -9,11 +9,11 @@ Types named here live in `packages/mcp/src/findings.ts` and `packages/mcp/src/pr
 - A second bin, `asitis`, in `@asitis/mcp`: `"bin": { "asitis-mcp": "dist/asitis-mcp.mjs", "asitis": "dist/asitis.mjs" }`.
 - Entry: `packages/mcp/src/cli/asitis.ts`. Built by `scripts/build.mjs` as a second bundle, `dist/asitis.mjs`, with the same banner, target and minify settings as the server bundle.
 - Copies, each pinned by SHA-256 in a `VERSION` file next to it: `plugins/asitis/server/asitis.mjs` and `action/asitis.mjs`. `npm run sync-plugin` writes all three; CI checks all three pins.
-- Run without installing: `npx -y asitis@0.4.15 lint`.
+- Run without installing: `npx -y asitis@0.4.16 lint`.
 - `asitis-mcp` does not get a `lint` subcommand. It treats positionals as root folders and that stays.
 - The bundle follows the server's rules: no write, exec or network code, no `child_process`, `net`, `http`, `https`, `http2`, `dns`, `tls`, `dgram`, `worker_threads` or `cluster`. It may import the Node modules the server bundle already imports (`node:fs`, `node:path`, `node:crypto`, `node:os`, `node:util`, `node:process`) and nothing else. Output goes to stdout and stderr only; files come from shell redirects.
 
-### `@asitis/cli` (planned; not shipped as of 0.4.15)
+### `@asitis/cli` (planned; not shipped as of 0.4.16)
 
 A thin package so `npm search` finds the linter under its own name:
 
@@ -396,7 +396,7 @@ One workflow command per unsuppressed finding:
 
 ## Read classes
 
-`paths.ts` has seven read classes. Markdown is the only one the server uses for steering files by default; `asitisrc` reads AsItIs's own config, and `gitmodules` reads one file, the root `.gitmodules`, only when a relative link is missing (to tell a submodule that is not checked out from a broken link). `project-files` reads `package.json` and Makefiles for script and target names, only with include `config`, so `dead-command` runs only then. It also reads files named `.gitignore` in every run, for their patterns: `stale-path`, which is on by default, skips paths they cover.
+`paths.ts` has nine read classes. Markdown is the only one the server uses for steering files by default; `asitisrc` reads AsItIs's own config, and `gitmodules` reads one file, the root `.gitmodules`, only when a relative link is missing (to tell a submodule that is not checked out from a broken link). `project-files` reads `package.json` and Makefiles for script and target names, only with include `config`, so `dead-command` runs only then. It also reads files named `.gitignore` in every run, for their patterns: `stale-path`, which is on by default, skips paths they cover. `codex-skill` reads a skill's `agents/openai.yaml` when the skill sets `disable-model-invocation`, to see whether Codex has the same setting.
 
 | Class | Policy file | Owner | Opened by |
 |---|---|---|---|
@@ -406,6 +406,8 @@ One workflow command per unsuppressed finding:
 | `agent-config` | `policy/agent-config.ts` | WP6 | `checks/agent-config.ts` (include `config`): the fixed config files, `.grok/config.toml`, files named exactly `.gitignore`, and `<uuid>.jsonl` files with a 4 KB limit (`checks/agent-leaks.ts`); also the root `package.json` and `pyproject.toml`, for the project's own name and URLs only (`checks/own.ts`) |
 | `gitmodules` | `policy/gitmodules.ts` | release | `lint.ts` (broken-link): the root `.gitmodules`, 64 KB at most, only its `path =` lines |
 | `sends` | `policy/sends.ts` | sends | `sends/scan.ts` (the `sends` tool and `asitis sends`): markdown and steering files, scripts, and agent config files by name (MCP config, `settings*.json`, `config.toml`, `hooks.json`, `plugin.json`, `marketplace.json`, `gemini-extension.json`, `kimi.plugin.json`, Cursor's `environment.json`), 512 KB at most; `.claude.json` only at the top of the root with the `home` grant, which only `asitis sends --home` passes |
+| `codex-skill` | `policy/codex-skill.ts` | skill portability | `checks/skill-fields.ts` (skill-field-ignored): files named exactly `agents/openai.yaml`, 64 KB at most, only whether `allow_implicit_invocation` is set |
 | `project-files` | `policy/project-files.ts` | 0.4.4 | `refs.ts` (dead-command with include `config`; the .gitignore lookups of stale-path in every run): files named exactly `package.json`, `Makefile`, `makefile`, `GNUmakefile` or `.gitignore` (the last needs no include), 1 MB at most; only script, dependency, target and ignore-pattern names are kept |
+| `plugin-files` | `policy/plugin-files.ts` | 0.4.16 | `checks/plugin-manifest.ts` (include `config`): `plugin.json` and `marketplace.json` in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.agents/plugins/`, and the `.json` hook and MCP files a plugin loads, 1 MB at most; scripts are only checked for existence |
 
 `sandbox.openAs(readClass, path, { baseDir?, headBytes?, grants? })` applies the shared refusals (`commonRefusal`: Windows streams and devices, `.env*`, `.git`, `node_modules`), then the class policy, to the path as asked and to the real path. `headBytes` reads only the first bytes (magic-byte checks) and skips the size limit. `grants` passes the call's include values, so the agent-config policy can allow `.claude/settings.local.json` only for `config-local`. The policy stubs refuse everything until their track lands. `sandbox.listDir(path)` lists a folder without following symlinks or reading files.

@@ -29,17 +29,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.15
+      - uses: Katta041/asitis-agent-tools@v0.4.16
         with:
           sarif-file: ""
 ```
 
 `actions/setup-node` is required: the linter needs Node 22.13 or later and the runner's own Node is often older. Without it the step stops with one line that says so.
 
-To pin this action to a commit as well, look up the commit the tag points to and use that SHA in place of `v0.4.15`. The tag is annotated, so ask for the peeled ref (`^{}`); the plain ref gives the tag object's SHA, which `uses:` does not accept:
+To pin this action to a commit as well, look up the commit the tag points to and use that SHA in place of `v0.4.16`. The tag is annotated, so ask for the peeled ref (`^{}`); the plain ref gives the tag object's SHA, which `uses:` does not accept:
 
 ```
-git ls-remote https://github.com/Katta041/asitis-agent-tools 'refs/tags/v0.4.15^{}'
+git ls-remote https://github.com/Katta041/asitis-agent-tools 'refs/tags/v0.4.16^{}'
 ```
 
 GitHub shows at most 10 annotations of each type (error, warning, notice) per step on the pull request. The step log has every finding, and the SARIF file below has them all in one place.
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.15
+      - uses: Katta041/asitis-agent-tools@v0.4.16
         with:
           upload-sarif: ${{ github.event_name == 'push' }}
 ```
@@ -155,14 +155,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.15
+      - uses: Katta041/asitis-agent-tools@v0.4.16
         with:
           sarif-file: ""
           budget-diff: true
           comment: true
 ```
 
-Which commit is the base: with the default pull request checkout (the merge commit GitHub makes), its first parent, so the table shows exactly this pull request's change. If you check out the pull request's head instead, the merge base of the base branch and that head, so commits that landed on the base branch since the branch was cut do not show up reversed. `budget-base` overrides both.
+Which commit is the base: with the default pull request checkout (the merge commit GitHub makes), its first parent, so the table shows exactly this pull request's change. If you check out the pull request's head instead, the merge base of the base branch and that head, so commits that landed on the base branch since the branch was cut do not show up reversed. `budget-base` overrides both. If `actions/checkout` puts the repo in a subfolder (`path: sub`), set `root: sub` as well.
 
 Don't switch to `pull_request_target` to get comments on fork pull requests unless you have to. The Action never runs code from the checkout, but under that trigger the token can write to your repo. If you do use it: keep the job's `permissions` to `contents: read` and `pull-requests: write`, keep `persist-credentials: false`, and run nothing else from the pull request's files in that job.
 
@@ -175,11 +175,11 @@ The counts are estimates (about 4 characters per token), and only project files 
 Write a baseline once and commit it. Old findings then show as suppressed, and only new ones fail the check.
 
 ```
-npx -y asitis@0.4.15 lint --format json --write-baseline > .asitis-baseline.json
+npx -y asitis@0.4.16 lint --format json --write-baseline > .asitis-baseline.json
 ```
 
 ```yaml
-      - uses: Katta041/asitis-agent-tools@v0.4.15
+      - uses: Katta041/asitis-agent-tools@v0.4.16
         with:
           baseline: .asitis-baseline.json
 ```
