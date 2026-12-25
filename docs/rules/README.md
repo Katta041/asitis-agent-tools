@@ -30,7 +30,7 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [compatibility-too-long](compatibility-too-long.md) | warning, varies | compatibility is longer than 500 characters |
 | [unknown-key](unknown-key.md) | note | A frontmatter key the reading tool ignores |
 | [memory-type](memory-type.md) | warning | Memory file type is not user, feedback, project or reference |
-| [never-applied](never-applied.md) | warning | A Cursor rule or Kiro steering file has nothing that makes it load |
+| [never-applied](never-applied.md) | warning, varies | A Cursor rule or Kiro steering file has nothing that makes it load |
 | [missing-applyTo](missing-applyTo.md) | warning | Copilot instructions file has neither applyTo nor description |
 | [encoding](encoding.md) | warning | File is not UTF-8 |
 | [invalid-utf8](invalid-utf8.md) | warning | File contains invalid UTF-8 bytes |

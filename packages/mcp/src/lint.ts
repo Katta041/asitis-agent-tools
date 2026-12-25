@@ -273,6 +273,24 @@ const isStrOrList = (v: unknown): boolean => typeof v === "string" || (Array.isA
  */
 const SPEC_SKILL_DIR = /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|gemini|copilot)\/skills\/|^skills\/|(?:^|\/)plugins\/[^/]+\/skills\//;
 
+/** Frontmatter keys that hold a skill's identifier in formats other than the Agent Skills spec. */
+const ID_KEYS = ["skill_id", "skillId", "skill-id", "id", "slug"] as const;
+/**
+ * True for a skill that may be written for an app's own loader: not directly in a skills/ folder or under a dot folder, with a
+ * valid identifier in a field of its own, so name is only the title people see. agentic-in/elephant-agent
+ * ships 90 of these ("name: Manim Video", "skill_id: manim-video"), and its loader takes them;
+ * name-format called each one an error (December 2026 fresh-repo test). project.ts also checks that
+ * no folder above is a plugin or marketplace.
+ */
+export function maybeAppSkill(doc: Doc): boolean {
+  const { rel } = doc.file;
+  const data = doc.frontmatter.data;
+  if (doc.kind.kind !== "skill" || !data || SPEC_SKILL_DIR.test(rel) || topLevelSkill(rel) || /(?:^|\/)\./.test(rel)) return false;
+  return ID_KEYS.some((k) => typeof data[k] === "string" && SKILL_NAME.test(data[k]));
+}
+/** What an app skill's note says. project.ts folds repeats of it into one, so it must not vary by file. */
+export const APP_SKILL_NAME = "name is a display title, not lowercase letters, digits and hyphens. This skill has its own id field and sits outside the folders Agent Skills readers load, so it looks written for this app's own loader and the title is fine there; Codex, the Claude API and claude.ai would reject it if you install it for them";
+
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
   // No tool reads frontmatter in .cursorrules: Cursor puts the whole file in the prompt as text.

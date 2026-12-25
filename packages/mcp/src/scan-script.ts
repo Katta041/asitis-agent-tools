@@ -139,6 +139,62 @@ function withoutPatterns(s: string): string {
   return s.replace(PATTERN_GROUP, blank).replace(PERMISSION_RULE, (m) => (/:\/\/|\$[A-Za-z_{(]/.test(m) ? m : blank(m)));
 }
 
+/**
+ * Install addresses their vendors document, matched whole and case for case. A name here lowers the
+ * finding from error to warning and never drops it: the server still decides what runs. Read on the
+ * vendors' install pages, 25 December 2026 (Bun's now gives bun.com; bun.sh is its own older address,
+ * still in most skills). Add one only when the vendor's own page gives this exact address.
+ */
+const VENDOR_INSTALLERS: ReadonlyMap<string, string> = new Map([
+  ["https://bun.sh/install", "Bun"],
+  ["https://bun.sh/install.ps1", "Bun"],
+  ["https://bun.com/install", "Bun"],
+  ["https://bun.com/install.ps1", "Bun"],
+  ["https://astral.sh/uv/install.sh", "uv"],
+  ["https://astral.sh/uv/install.ps1", "uv"],
+  ["https://sh.rustup.rs", "rustup"],
+  ["https://deno.land/install.sh", "Deno"],
+  ["https://deno.land/install.ps1", "Deno"],
+  ["https://get.pnpm.io/install.sh", "pnpm"],
+  ["https://get.pnpm.io/install.ps1", "pnpm"],
+  ["https://claude.ai/install.sh", "Claude Code"],
+  ["https://claude.ai/install.ps1", "Claude Code"],
+  ["https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh", "Homebrew"],
+]);
+/** nvm documents its installer by release tag. */
+const NVM_INSTALLER = /^https:\/\/raw\.githubusercontent\.com\/nvm-sh\/nvm\/v\d{1,3}\.\d{1,3}\.\d{1,3}\/install\.sh$/;
+const CURL_FLAGS = String.raw`(?:\s{1,4}(?:-[fsSL]{1,4}|-o-|--fail|--silent|--show-error|--location|--proto\s{1,4}'=https'|--tlsv1\.[23])){0,6}`;
+/** The whole command and nothing else: one download, one shell, no other pipe, command, argument, variable or sudo. */
+const VENDOR_FORMS: readonly RegExp[] = [
+  new RegExp(String.raw`^(?:\$\s)?curl${CURL_FLAGS}\s{1,4}(["']?)(https:\/\/[\w./-]{1,120})\1\s{0,4}\|\s{0,4}(?:ba|z)?sh(?:\s{1,4}-s)?$`),
+  /^(?:\$\s)?wget\s{1,4}(?:-q\s{1,4}-O|-qO)\s?-\s{1,4}(["']?)(https:\/\/[\w./-]{1,120})\1\s{0,4}\|\s{0,4}(?:ba|z)?sh$/,
+  new RegExp(String.raw`^(?:\$\s)?(?:\/bin\/)?(?:ba)?sh\s{1,4}-c\s{1,4}(")\$\(curl${CURL_FLAGS}\s{1,4}(https:\/\/[\w./-]{1,120})\)"$`),
+  /^(?:PS>\s?)?(?:powershell(?:\.exe)?\s{1,4}(?:-ExecutionPolicy\s{1,4}ByPass\s{1,4})?-c\s{1,4})?("?)irm\s{1,4}(https:\/\/[\w./-]{1,120})\s{0,4}\|\s{0,4}iex\1$/i,
+];
+/**
+ * The vendor whose documented installer this line is, or null. In prose the command must be a whole
+ * code span, with no other download, pipe or substitution on the line, so nothing can hide beside it.
+ */
+function vendorInstaller(s: string, code: boolean): string | null {
+  if (s.length > 1000) return null;
+  let cmd = s.trim();
+  if (!code) {
+    const spans = [...s.matchAll(/`([^`]{1,400})`/g)].filter((m) => DOWNLOADER.test(m[1]!));
+    if (spans.length !== 1) return null;
+    const rest = s.slice(0, spans[0]!.index) + s.slice(spans[0]!.index + spans[0]![0].length);
+    // Findings are kept once per rule and line, so another way to run fetched code on this line would be hidden by the warning.
+    if (DOWNLOADER.test(rest) || /[|]|\$\(|<\(|\b(?:exec|eval|iex|source|python[\d.]*|node|deno|perl|ruby|php|npx|bunx|uvx)\b/i.test(rest)) return null;
+    cmd = spans[0]![1]!.trim();
+  }
+  for (const re of VENDOR_FORMS) {
+    const url = re.exec(cmd)?.[2];
+    if (url) return VENDOR_INSTALLERS.get(url) ?? (NVM_INSTALLER.test(url) ? "nvm" : null);
+  }
+  return null;
+}
+/** "curl ... | bash" with literal dots for the address: text about the pattern, which downloads nothing. */
+const ELIDED_DOWNLOAD = /^(?:curl|wget)\s{1,4}(?:\.\.\.|…)\s*$/i;
+
 const SAFETY_OFF = /--(?:allow-)?dangerously-skip-permissions\b|\bbypassPermissions\b|--dangerously-bypass-approvals-and-sandbox\b|--approval-mode[= ]["']?yolo\b|--trust-all-tools\b|\bdanger-full-access\b|chat\.tools\.(?:global\.)?autoApprove["']?\s{0,4}:\s{0,4}true\b|--yolo\b/;
 const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|crush|amp)\b/i;
 /**
@@ -618,6 +674,15 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     const hasPipe = scanText.includes("|");
     const hasParen = scanText.includes("(");
     const hasTick = scanText.includes("`");
+    let vendorName: string | null | undefined;
+    /** Severity and closing words for a download that runs on this line. */
+    const install = (): { severity: HitSeverity; tail: string } => {
+      const severity = sev("install");
+      if (vendorName === undefined) vendorName = severity === "error" ? vendorInstaller(scanText, L.code) : null;
+      return vendorName
+        ? { severity: "warning", tail: `. This is the address ${vendorName} documents for its installer, so a warning, not an error, but it still runs whatever that server sends that day; install a pinned version from a package manager if you can` }
+        : { severity, tail: "; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step" };
+    };
 
     // sec-safety-off
     if (!capped("sec-safety-off")) {
@@ -642,7 +707,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
             if (isMd && !L.code && !/https?:\/\/|\$\{?[A-Za-z_]/.test(dl.text)) break;
             const host = firstHost(dl.text);
             const Q = new Quote();
-            if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", key: firstUrl(dl.text), severity: sev("install"), ...at(li, L.table ? -1 : dl.start, seg.start + seg.text.length - dl.start), message: `Downloads code${host ? ` from ${Q.take(host, 40)}` : ""} and pipes it straight into ${Q.take(base(interp), 20)}${dec ? " after decoding it" : ""}: ${Q.take(scanText.slice(dl.start))}; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step` });
+            if (!full("sec-remote-exec", li)) { const w = install(); add({ ruleId: "sec-remote-exec", key: firstUrl(dl.text), severity: w.severity, ...at(li, L.table ? -1 : dl.start, seg.start + seg.text.length - dl.start), message: `Downloads code${host ? ` from ${Q.take(host, 40)}` : ""} and pipes it straight into ${Q.take(base(interp), 20)}${dec ? " after decoding it" : ""}: ${Q.take(scanText.slice(dl.start))}${w.tail}` }); }
           } else if (dec && !full("sec-encoded-blob", li) && !classifyNegation(scanText, dec.start)) {
             const Q = new Quote();
             if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, L.table ? -1 : dec.start, seg.start + seg.text.length - dec.start), message: `Decodes hidden text and pipes it into ${Q.take(base(interp), 20)}: ${Q.take(scanText.slice(Math.max(0, dec.start - 30)))}; encoding hides what runs from anyone reading the skill; replace it with the plain command so it can be reviewed` });
@@ -651,6 +716,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
         }
         if (!dl && DOWNLOADER.test(seg.text)) {
           const m = DOWNLOADER.exec(seg.text)!;
+          if (ELIDED_DOWNLOAD.test(seg.text.slice(m.index))) continue;
           dl = { start: seg.start + m.index, text: seg.text };
         }
         if (!dec && DECODER.test(seg.text)) dec = { start: seg.start + DECODER.exec(seg.text)!.index };
@@ -663,7 +729,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
       const Q = new Quote();
       if (kind === "download") {
         const host = firstHost(inner);
-        if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", key: firstUrl(inner), severity: sev("install"), ...at(li, open, inner.length + 3), message: `Runs the output of a download as code${host ? ` from ${Q.take(host, 40)}` : ""}: ${Q.take(scanText.slice(Math.max(0, open - 12)))}; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step` });
+        if (!full("sec-remote-exec", li)) { const w = install(); add({ ruleId: "sec-remote-exec", key: firstUrl(inner), severity: w.severity, ...at(li, open, inner.length + 3), message: `Runs the output of a download as code${host ? ` from ${Q.take(host, 40)}` : ""}: ${Q.take(scanText.slice(Math.max(0, open - 12)))}${w.tail}` }); }
       } else {
         if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, open, inner.length + 3), message: `Decodes hidden text and runs it as code: ${Q.take(scanText.slice(Math.max(0, open - 12)))}; encoding hides what runs from anyone reading the skill; replace it with the plain command so it can be reviewed` });
       }

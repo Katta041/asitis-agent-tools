@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | warning | one file | no | yes |
+| format | warning, varies (see below) | one file | no | yes |
+
+Severity: warning; a note for a Cursor rule that another loaded file tells the agent to read, or that says it is for when you ask for it.
 
 ## What it catches
 
@@ -11,6 +13,8 @@ A Cursor rule or Kiro steering file has nothing that makes it load.
 A Cursor `.mdc` rule with frontmatter that sets none of `alwaysApply: true`, `globs` or `description`. Cursor is now Grok Build: its Agents Window includes such a rule only when someone @-mentions it in chat, and its Terminal UI doesn't load it at all ([Grok Build rules docs](https://docs.grok.com/build/agents-window/rules)).
 
 Also a Kiro steering file (`.kiro/steering/*.md`) with `inclusion: fileMatch` and no `fileMatchPattern`. Kiro loads a fileMatch file only for files matching the pattern ([Kiro steering docs](https://kiro.dev/docs/steering/)), so without one it never loads by itself.
+
+A Cursor rule is a note when it is loaded another way on purpose: a rule or an AGENTS.md that does load tells the agent to load rules and names this one, or its opening lines say it is for when the user asks for it. It stays a warning when the file that names it never loads itself, only lists it, or says it loads automatically.
 
 ## Why it matters
 

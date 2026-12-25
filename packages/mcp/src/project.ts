@@ -12,7 +12,7 @@ import { dp } from "./escape.js";
 import { findingPath, toFindings, type Finding, type FindingSource, type LineText } from "./findings.js";
 import { TOOL_NAME, type Kind } from "./kinds.js";
 import { CAPS } from "./limits.js";
-import { lintDoc, readsAsRule, type Issue, type LintResult } from "./lint.js";
+import { APP_SKILL_NAME, lintDoc, maybeAppSkill, readsAsRule, type Issue, type LintResult } from "./lint.js";
 import { UserError, type Sandbox } from "./paths.js";
 import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
@@ -288,6 +288,8 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   // Only on a walk: a file named on the command line is checked at full severity wherever it is.
   if (discovered) demoteExamples(results, docs);
   await demoteOtherPluginKeys(results, sandbox);
+  demotePointedRules(results, docs);
+  await demoteAppSkillNames(results, docs, sandbox);
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
   groupRepeatedKeys(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
@@ -524,6 +526,164 @@ function dropSymlinkCopies(docs: Doc[], results: LintResult[]): void {
 /** Most other files named in a grouped unknown-key message. */
 const GROUP_NAMES = 3;
 
+/** Files an agent has in context without being pointed to them. */
+const ENTRY_KINDS: ReadonlySet<Kind> = new Set<Kind>(["claude-md", "agents-md", "gemini-md", "copilot-instructions", "cursor-legacy"]);
+/** An instruction to load rule files. "Rules are loaded from ..." is a claim about the tool, not an instruction. */
+const LOADS_RULES = /\bfetch_rules\b|\bload\b:?[^\n]{0,60}(?:\brules?\b|\.mdc\b)/i;
+/** The file says the tool attaches rules by itself, which is what the finding says does not happen. */
+const CLAIMS_AUTO = /\b(?:auto(?:matically)?[- ]?(?:load|appl|attach|includ)\w*|(?:load|appl|attach|includ)\w*[^\n.]{0,60}\bautomatically)\b/i;
+const CLAIMS_ALWAYS = /\balways[- ](?:loaded|applied|included|on|active)\b/i;
+/** A rule that says it is for when the user asks for it. The sentence has to be about the rule itself. */
+const BY_REQUEST = /^[\s*>_-]*(?:\*\*activation:?\*\*:?\s*)?(?:this\s(?:rule|role|mode|persona)\s(?:is|should\sbe|must\sbe)\s)?(?:only\s)?(?:invoked|activated)\s(?:only\s)?(?:when|if|after)\s(?:the\s)?user\b[^\n]{0,40}\b(?:asks|states|wants|requests|says|invokes)\b|\b(?:this\srule|this\srole)\sis\s(?:manual[- ]only|only\sfor\s@-?mention\w*|(?:invoked|attached|activated|loaded)\s(?:manually|by\shand))\b|^\W*@-?mention\sthis\s(?:rule|role)\b/i;
+
+/**
+ * Cursor rules that are loaded on purpose without matching a file: a rule another loaded file tells
+ * the agent to read by path, and a role the user calls by name. never-applied and
+ * path-rule-matches-nothing are right that nothing attaches them, but there is nothing to repair, so
+ * they become notes that say how the rule does get read. The warning stays when:
+ * - the file that points here never loads itself, so nobody follows the pointer;
+ * - it only lists the rules (an index) and never says to load any;
+ * - it says rules load automatically, or are always on, which this one is not.
+ */
+function demotePointedRules(results: LintResult[], docs: Doc[]): void {
+  const wanted = (i: Issue): boolean => i.severity === "warning" && (i.rule === "never-applied" || i.rule === "path-rule-matches-nothing");
+  if (!results.some((r) => r.issues.some(wanted))) return;
+  const at = new Map(docs.map((d) => [d.path, d]));
+  const sources = docs.filter((d) => {
+    if (d.file.root.extra || CLAIMS_AUTO.test(d.text)) return false;
+    if (!ENTRY_KINDS.has(d.kind.kind)) {
+      const f = d.kind.kind === "cursor-rule" ? d.frontmatter.data : null;
+      if (!f || !(f["alwaysApply"] === true || f["globs"] || f["description"])) return false;
+    }
+    return d.text.split("\n").some(saysLoad);
+  }).map((doc) => ({ doc, to: pointersOf(doc) }));
+  for (const r of results) {
+    const d = at.get(r.path);
+    if (!d || d.kind.kind !== "cursor-rule") continue;
+    for (const i of r.issues) {
+      if (!wanted(i)) continue;
+      // A pattern that names a place other than the rule's own file is still wrong once the rule is read by path.
+      if (i.rule === "path-rule-matches-nothing" && !globsNameSelf(d)) continue;
+      const from = sources.find((s) => s.doc !== d && pointsTo(s.to, d.file.rel))?.doc;
+      if (from) {
+        i.severity = "info";
+        i.message = `Read by path, so a note: ${dp(from.path)} tells the agent to load rules and names this one. It loads only when the agent follows that. ${i.message}`;
+      } else if (i.rule === "never-applied" && byRequest(d)) {
+        i.severity = "info";
+        i.message = `Says it is for when you ask for it, so a note. The agent can't see that until the rule is loaded, so @-mention it, or add a description if the agent should pick it. ${i.message}`;
+      }
+    }
+  }
+}
+
+function saysLoad(l: string): boolean {
+  const m = l.length <= 2000 ? LOADS_RULES.exec(l) : null;
+  return !!m && !/\b(?:not|never|don['\u2019]t|no need to)\b[^.]{0,30}$/i.test(l.slice(0, m.index));
+}
+
+/** globs holding only the rule's own path ("van-qa-checks/build-test.mdc"), a label no source file could match. */
+function globsNameSelf(d: Doc): boolean {
+  const g = d.frontmatter.data?.["globs"];
+  const list = (Array.isArray(g) ? g : typeof g === "string" ? g.split(",") : []).map((x) => String(x).trim()).filter(Boolean);
+  return list.length > 0 && list.every((x) => /\.mdc$/i.test(x) && `/${d.file.rel}`.endsWith(`/${x.replace(/^\.?\//, "")}`));
+}
+
+function byRequest(d: Doc): boolean {
+  let seen = 0;
+  for (let i = d.frontmatter.endLine + 1; i < d.lines.count && seen < 12; i++) {
+    const l = d.lines.line(i);
+    if (!l.trim()) continue;
+    seen++;
+    if (!d.fence[i] && l.length <= 1000 && BY_REQUEST.test(l)) return true;
+  }
+  return false;
+}
+
+/** The rule files one loaded file sends the agent to: by file name, and by folder and name without the ending. */
+interface Pointers {
+  named: Set<string>;
+  /** Names and folders the file calls always loaded: meant to be on, so a rule there that is not is a real finding. */
+  always: Set<string>;
+}
+
+/**
+ * Read once per file, so a project of rules that all name each other stays linear. In AGENTS.md and
+ * the like, which talk about many things, the line or the heading or label over it has to say to load
+ * the rule; in a rule file that says to load rules anywhere, naming one is enough.
+ */
+function pointersOf(s: Doc): Pointers {
+  const out: Pointers = { named: new Set(), always: new Set() };
+  const anywhere = !ENTRY_KINDS.has(s.kind.kind);
+  let labelLoads = false;
+  let labelAlways = false;
+  for (const l of s.text.split("\n")) {
+    if (l.length > 2000) continue;
+    const always = CLAIMS_ALWAYS.test(l);
+    const loads = saysLoad(l);
+    if (/^\s*#{1,6}\s/.test(l) || /:\W{0,8}$/.test(l)) {
+      labelLoads = loads;
+      labelAlways = always;
+    }
+    // "Core Rules<br>(Always Loaded)" about core/security.mdc.
+    if (always) for (const w of l.toLowerCase().split(/[^a-z0-9_-]+/)) if (w) out.always.add(`${w}/`);
+    for (const m of l.matchAll(/[^\s`"'()[\]<>{}|,;:*]+/g)) {
+      const parts = m[0].replace(/^@/, "").replace(/[.!?]+$/, "").split("/");
+      const base = parts.at(-1)!;
+      const isFile = /\.mdc$/i.test(base);
+      if (!isFile && parts.length < 2) continue;
+      const key = isFile ? base : `${parts.at(-2)!}/${base}`;
+      if (always || labelAlways) out.always.add(key);
+      else if (anywhere || loads || labelLoads) out.named.add(key);
+    }
+  }
+  return out;
+}
+
+function pointsTo(p: Pointers, rel: string): boolean {
+  const base = path.posix.basename(rel);
+  const folder = path.posix.basename(path.posix.dirname(rel));
+  const keys = [base, `${folder}/${base.replace(/\.mdc$/i, "")}`];
+  if (p.always.has(`${folder.toLowerCase()}/`) || keys.some((k) => p.always.has(k))) return false;
+  return keys.some((k) => p.named.has(k));
+}
+
+/**
+ * name-format errors on skills an app loads itself (maybeAppSkill) become one note. A plugin or
+ * marketplace manifest in any folder above means Claude Code, Codex or Cursor may load the skill,
+ * so there the error stays.
+ */
+async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: Sandbox): Promise<void> {
+  const at = new Map(docs.map((d) => [d.path, d]));
+  const seen = new Map<string, Promise<boolean>>();
+  const manifest = (dir: string): Promise<boolean> => {
+    let p = seen.get(dir);
+    if (!p) {
+      p = (async () => {
+        for (const m of [".claude-plugin", ".codex-plugin", ".cursor-plugin", ".agents/plugins"]) {
+          if ((await sandbox.probe(path.posix.join(dir, m), sandbox.primary.real).catch(() => null))?.state !== "missing") return true;
+        }
+        return false;
+      })();
+      seen.set(dir, p);
+    }
+    return p;
+  };
+  for (const r of results) {
+    const d = at.get(r.path);
+    if (!d || d.file.root.extra || !r.issues.some((i) => i.rule === "name-format" && i.severity === "error") || !maybeAppSkill(d)) continue;
+    let plugin = false;
+    for (let dir = path.posix.dirname(d.file.rel); !plugin; dir = path.posix.dirname(dir)) {
+      plugin = await manifest(dir);
+      if (dir === ".") break;
+    }
+    if (plugin) continue;
+    for (const i of r.issues) if (i.rule === "name-format" && i.severity === "error") {
+      i.severity = "info";
+      i.message = APP_SKILL_NAME;
+    }
+  }
+}
+
 /**
  * unknown-key notes with the same message in several files ("version" in 18 SKILL.md files) become
  * one finding on the first file that names how many others have it. Warnings (a likely typo) stay
@@ -535,7 +695,8 @@ function groupRepeatedKeys(results: LintResult[]): void {
   for (const r of results) {
     const kept: Issue[] = [];
     for (const i of r.issues) {
-      if (i.rule !== "unknown-key" || i.severity !== "info" || i.suppressed) {
+      const same = i.rule === "unknown-key" || (i.rule === "name-format" && i.message === APP_SKILL_NAME);
+      if (!same || i.severity !== "info" || i.suppressed) {
         kept.push(i);
         continue;
       }
@@ -552,7 +713,7 @@ function groupRepeatedKeys(results: LintResult[]): void {
     if (!more.length) continue;
     const named = more.slice(0, GROUP_NAMES).map((p) => dp(p)).join(", ");
     const rest = more.length > GROUP_NAMES ? ` and ${more.length - GROUP_NAMES} more` : "";
-    issue.message += `. The same key is in ${more.length} other ${more.length === 1 ? "file" : "files"} (${named}${rest}), listed here once`;
+    issue.message += `. The same ${issue.rule === "name-format" ? "is true of" : "key is in"} ${more.length} other ${more.length === 1 ? "file" : "files"} (${named}${rest}), listed here once`;
   }
 }
 

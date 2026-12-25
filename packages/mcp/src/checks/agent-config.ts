@@ -759,7 +759,11 @@ function auditPermissions(fc: FileCtx, doc: Obj): void {
         // message said any endpoint). Same severity, the message says what it allows.
         const ghPath = two === "gh api" ? /^gh\s+api\s+\/?(repos\/[^\s]*)/i.exec(spec)?.[1] : undefined;
         const anyRepo = !!ghPath && /^repos\/\*/.test(ghPath);
-        const what = ghPath
+        // "git push origin *" can't name another remote. "git push origin*" and "git push * origin" can.
+        const toOrigin = two === "git push" && /^git\s+push\s+(?:(?:-u|--set-upstream)\s+)?origin(?:\s|:\*$)/i.test(spec);
+        const what = toOrigin
+          ? "push any branch to origin without asking, force pushes and branch deletes included, so injected text can overwrite or remove shared branches"
+          : ghPath
           ? `call gh api on ${quote(ghPath)}${anyRepo ? " for any repository" : ""} without asking, writes included (gh api posts once it gets a -f field), so injected text can post data ${anyRepo ? "to a repository it picks" : "there"}`
           : netTwo;
         emit(fc, ptr, { ...fp, severity: "warning", rule: "sec-permission-allow", message: `${quote(r)} lets Claude ${what}; allow the exact commands you need instead` }, false);

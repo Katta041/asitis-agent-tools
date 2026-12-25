@@ -20,6 +20,11 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - `duplicate-rule` and `duplicate-across-files`: a bold spec field (`**Parameters**: ...`) shared by two specs, a credit line in italics and a lone component tag are not repeated rules.
 - `sec-remote-exec`: a `(?:curl|wget)` pattern and a `Bash(curl * | bash)` permission rule are not commands. `sec-script-instruction`: "never override system prompts" is not an instruction to do it. `sec-safety-off`: help text that lists every permission mode does not turn checks off.
 - `stale-path`: `useXxx.ts` is a placeholder. A template's `name: { setup-skill-name }` is no longer reported as "[object Object]"; elsewhere a name that is not a string is `field-type`.
+- `name-format`: `maybeAppSkill` picks skills with a valid `skill_id`, `skillId`, `skill-id`, `id` or `slug`, not directly in a `skills/` folder or under a dot folder, and with no `.claude-plugin`, `.codex-plugin`, `.cursor-plugin` or `.agents/plugins` above them. Their display titles are one grouped note.
+- `dead-command`: skips `npm test -- specific-*` and `your-*`, `{{TOKEN}}` rows, "in the consumer repo:" and "format also accepted:" spans, and `npm test` on the line under an "if ... exist" comment. Any other command on the same line is still checked.
+- `never-applied` and `path-rule-matches-nothing`: a note when a loaded rule (or AGENTS.md, CLAUDE.md) says to load rules and names this one. For `path-rule-matches-nothing` the globs must name only the rule file itself. A source that never loads, only lists, or claims automatic or always-on loading doesn't count. `never-applied` is also a note when the rule opens by saying it's invoked when the user asks. Patterns that all point into ignored folders are a note; one that doesn't keeps the warning.
+- `sec-remote-exec`: a warning for a whole command that matches a documented vendor installer exactly (`VENDOR_INSTALLERS` in `scan-script.ts`). In prose nothing else on the line may run fetched code, because findings are kept once per line. A literal `curl ... | bash` is skipped, and the rest of the line is still read.
+- `sec-permission-allow`: `git push origin *` has its own message.
 - `local-agent-file-not-ignored`: the message for `.claude.json` says to check the file, since AsItIs never opens it. It claimed the file gives sign-in access.
 
 ### Tests

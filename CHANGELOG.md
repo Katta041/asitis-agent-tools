@@ -6,7 +6,9 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [0.4.17] - 2026-12-25
 
-I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm. On a second set of new repos it scored: ACCURACY_PENDING.
+I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm.
+
+Then I ran a build of it on 100 more repos it had never seen, again labelled with AI help. About 83% of errors and warnings were right, estimated from a labelled sample. It varied a lot by repo (95% range 41 to 96), and one repo alone had 90 wrong errors. The fixes below for app skills' names, sample commands, rules read by path, vendor installers and `git push origin` came out of that run, so the 83% is from before them, and I don't have a number for after.
 
 ### Changed
 - `asitis lint` in a folder with no steering files says so, and names the folder, instead of `Linted 0 files: no issues found`, which read as a pass. The exit code is still 0. It no longer offers a README badge there.
@@ -20,6 +22,11 @@ I ran 0.4.16 on 100 public repos it had never seen and labelled every error and 
 - `dead-command` no longer checks a skill's commands against the skill collection's own `package.json`.
 - Fewer false alarms in script scans (a scanner's own patterns, `Bash(curl * | bash)` deny rules), duplicate rules (shared `**Parameters**` lines, credit footers) and invisible characters (a zero-width space that shows a fence inside a fence).
 - The `.claude.json` message says to check the file instead of claiming it gives sign-in access.
+- `name-format`: skills written for an app's own loader, with a display title in `name` and the identifier in a field of its own, get one note for the project. It was an error per skill, 90 in one repo.
+- `dead-command` skips sample commands: `npm test -- specific-test.js`, rows that explain a `{{TOKEN}}`, commands for a consumer's repo, `npm test` under "if tests exist".
+- `never-applied` and `path-rule-matches-nothing` are notes for a Cursor rule that another loaded rule tells the agent to read, or that says it's for when you ask. Patterns that only point into folders git ignores are a note too.
+- `sec-remote-exec` is a warning, not an error, for the exact installer command Bun, uv, rustup, Deno, pnpm, nvm, Homebrew or Claude Code documents. It still says the command runs whatever the server sends. `curl ... | bash` with literal dots isn't reported.
+- `sec-permission-allow` on `git push origin *` says it can push to any branch on origin, force pushes and deletes included, not to "any remote".
 - README: Claude Code does load `@guide.md:`, so the example uses `(@guide.md)`, which it doesn't. CONTRIBUTING and the npm README said every release has npm provenance; 0.4.11 and later don't.
 
 ## [0.4.16] - 2026-12-23

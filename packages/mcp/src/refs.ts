@@ -600,6 +600,17 @@ const SKILL_COLLECTION = /(?:^|\/)\.[\w-]+\/skills$/;
 /** A comment in a shell block saying to pick the command that fits ("# Examples - use project-appropriate command"). */
 const SAMPLE_COMMENT = /^\s*#+\s.*\b(?:project-appropriate|(?:appropriate|right|equivalent|matching) (?:command )?for (?:your|the) (?:project|stack|language)|depending on (?:your|the) (?:project|stack|language))\b/i;
 
+/** A comment that makes the one command under it conditional: "# Test suite passes (if tests exist for this phase's code)". */
+const IF_EXISTS_COMMENT = /^\s*#+\s.*\bif\b.{0,60}\b(?:exists?|defined)\b/i;
+/** "npm test -- specific-test.js": a sample run in a general guide. Only for plain npm test; a named script is still checked. */
+const SAMPLE_ARGUMENT = /^\s*npm\s+(?:test|t)\s+--\s+["']?(?:specific|your)[-_][\w./-]*["']?\s*(?:\|\|\s*(?:echo|break|exit|true)\b[^&;|]*)?$/;
+/** "In the production consumer: `pnpm x`": the command belongs to another project. Tested on the text before the span. */
+const OTHER_PROJECT_BEFORE = /\b(?:in|from|inside) (?:the|a|an|each|every|your) (?:[\w-]+ ){0,2}(?:consumer|consuming|downstream)(?:'s)?(?: (?:repo|repository|project|app|application|package|codebase))?`?\s*(?:[:,]|run\b)[^.`]{0,40}$/i;
+/** "Simple format also accepted: `npm test` passes": shows how to write something down. */
+const FORMAT_BEFORE = /\bformats?\b[^.`]{0,40}\baccept(?:ed|s)\b[^.`]{0,20}$/i;
+/** A row that explains a template token: "| `{{CI_VALIDATE_COMMAND}}` | CI validation command | `npm run build` |". */
+const TOKEN_ROW = /^\s*\|\s*`?\{\{\s*[\w.-]{1,60}\s*\}\}`?\s*\|/;
+
 interface CommandRef {
   tool: "npm" | "pnpm" | "yarn" | "bun" | "make";
   name: string;
@@ -845,6 +856,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
   let shellFence = false;
   let fenceCd = false;
   let samples = false;
+  let conditional = false;
   for (let i = start; i < doc.lines.count; i++) {
     const line = doc.lines.line(i);
     if (doc.fence[i]) {
@@ -854,10 +866,14 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
         shellFence = SHELL_LANG.test(info);
         fenceCd = false;
         samples = false;
+        conditional = false;
       } else if (shellFence && !exampleSection && line.length <= 2000) {
         if (/(?:^|[\s;&|($])(?:cd|pushd)\s/.test(line)) fenceCd = true;
         if (SAMPLE_COMMENT.test(line)) samples = true;
-        if (!fenceCd && !samples && !/^\s*#/.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1);
+        // The condition covers the one line right under the comment, and only when npm test is all it runs.
+        const maybe = conditional && /^\s*npm\s+(?:test|t)\b/.test(line) && !/\b(?:npm|npx|pnpm|yarn|bun|make)\b/.test(line.replace(/^\s*npm/, ""));
+        conditional = /^\s*#/.test(line) && IF_EXISTS_COMMENT.test(line);
+        if (!fenceCd && !samples && !maybe && !/^\s*#/.test(line) && !SAMPLE_ARGUMENT.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1);
       }
       if (i + 1 >= doc.lines.count || !doc.fence[i + 1]) inFence = false;
       continue;
@@ -869,8 +885,11 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
       continue;
     }
     if (exampleSection || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line)) continue;
+    if (TOKEN_ROW.test(line)) continue;
     for (const [a, b] of codeSpans(line)) {
       const span = line.slice(a, b);
+      const before = line.slice(Math.max(0, a - 160), a).replace(/`$/, "");
+      if (OTHER_PROJECT_BEFORE.test(before) || FORMAT_BEFORE.test(before)) continue;
       // "`cd .. && pnpm install` and then `bun run x`": what follows runs in that other folder.
       if (CD.test(span)) break;
       await check(span, i + 1);
