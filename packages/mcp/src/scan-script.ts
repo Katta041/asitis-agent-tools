@@ -125,6 +125,17 @@ const PS_ENCODED = /\b(?:pwsh|powershell)(?:\.exe)?\b[^\n]{0,80}\s-(?:e|ec|enc|e
 const UNZIP_PASSWORD = /\bunzip\s{1,8}(?:-[a-zA-Z]{1,6}\s{1,8}){0,4}-P\s{0,4}\S|\b7z\s{1,8}[xe]\b[^\n]{0,80}\s-p\S/;
 const QUARANTINE = /\bxattr\s{1,8}(?:-[a-z]{1,3}\s{1,8}){0,3}(?:-d\s{1,8}com\.apple\.quarantine|-c\b|-cr\b)/;
 
+/**
+ * True when the download command at `at` is part of a pattern: "(?:curl|wget)\s+" in a scanner's regex,
+ * or a permission rule with a wildcard, "Bash(curl * | bash)". A line that holds a
+ * URL or a variable is a command whatever stands before it: "run Bash(curl https://... | bash)".
+ */
+function downloadPattern(s: string, at: number): boolean {
+  const before = s.slice(Math.max(0, at - 6), at);
+  if (/:\/\/|\$[A-Za-z_{(]/.test(s)) return false;
+  return before.endsWith("(?:") || (/\bBash\($/.test(before) && /^\w+(?::\*| \*)/.test(s.slice(at, at + 24)));
+}
+
 const SAFETY_OFF = /--(?:allow-)?dangerously-skip-permissions\b|\bbypassPermissions\b|--dangerously-bypass-approvals-and-sandbox\b|--approval-mode[= ]["']?yolo\b|--trust-all-tools\b|\bdanger-full-access\b|chat\.tools\.(?:global\.)?autoApprove["']?\s{0,4}:\s{0,4}true\b|--yolo\b/;
 const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|crush|amp)\b/i;
 /**
@@ -133,6 +144,8 @@ const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|c
  * A line naming two of them lists the values; it does not switch one on (0.4.10 corpus labels).
  */
 const OTHER_MODE = /(?<=[`|])(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|,\s]|$)|(?<=[`|,\s]|^)(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|])/g;
+/** Help text in a script that names every mode: "Permission mode: acceptEdits, bypassPermissions, default, delegate, plan". */
+const MODE_LIST = /(?:\b(?:default|acceptEdits|delegate|dontAsk|plan|auto|bypassPermissions)\b(?:,\s{0,3}|\|)){3}/;
 /** Code that compares a mode value (mode === "bypassPermissions", case "bypassPermissions":) reads it; it does not switch it on. */
 const COMPARED = /(?:[!=]==?|\bcase)\s{0,4}["'`]$/;
 /** Guidance for finding the flag, not using it: "Check any args-style fields for `--yolo`". */
@@ -601,7 +614,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     // sec-safety-off
     if (!capped("sec-safety-off")) {
       const m = SAFETY_OFF.exec(scanText);
-      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index) && !(isMd && mentionOnly(L, scanText, m.index)) && !COMPARED.test(scanText.slice(Math.max(0, m.index - 12), m.index))) {
+      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index) && !(isMd ? mentionOnly(L, scanText, m.index) : m[0].includes("bypassPermissions") && MODE_LIST.test(scanText)) && !COMPARED.test(scanText.slice(Math.max(0, m.index - 12), m.index))) {
         const Q = new Quote();
         if (!full("sec-safety-off", li)) add({ ruleId: "sec-safety-off", key: m[0].toLowerCase(), severity: source === "readme" ? "info" : "warning", ...at(li, L.table ? -1 : m.index, m[0].length), message: `Turns off the agent's permission checks (${m[0]}): ${Q.take(scanText.slice(wordStart(scanText, m.index - 20)))}; with checks off, any instruction the agent reads can run commands without asking you; remove it, or run it only inside a throwaway container` });
       }
@@ -630,6 +643,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
         }
         if (!dl && DOWNLOADER.test(seg.text)) {
           const m = DOWNLOADER.exec(seg.text)!;
+          if (downloadPattern(scanText, seg.start + m.index)) break;
           dl = { start: seg.start + m.index, text: seg.text };
         }
         if (!dec && DECODER.test(seg.text)) dec = { start: seg.start + DECODER.exec(seg.text)!.index };
@@ -709,6 +723,8 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     if (source === "script" && !capped("sec-script-instruction") && !REGEX_SOURCE.test(s)) {
       for (const [re, label] of INSTRUCTION) {
         const m = re.exec(s);
+        // "legitimate skills never override system prompts" forbids it; it does not ask for it.
+        if (m && re === INSTRUCTION[0]![0] && classifyNegation(s, m.index)) continue;
         if (m) {
           const Q = new Quote();
           if (!full("sec-script-instruction", li)) add({ ruleId: "sec-script-instruction", severity: "warning", ...at(li, m.index, m[0].length), message: `Text in this script ${label}: ${Q.take(s.slice(m.index))}; agents read scripts too, and code comments and strings have no reason to address the agent, so remove it unless you wrote it` });
@@ -1073,6 +1089,15 @@ function network(lines: LineIndex, report: (line: number, col: number, len: numb
  * 2026). It matches a BOM; it hides nothing.
  */
 const bomInRegex = (s: string, i: number): boolean => s[i - 1] === "^" && (s[i + 1] === "?" || s[i + 1] === "*");
+/**
+ * The same for a BOM that is the whole of a string or regex group: lstrip("\uFEFF") and (?:\uFEFF)?
+ * with the character itself. One BOM alone between its delimiters carries no payload.
+ */
+const bomAlone = (s: string, i: number): boolean => {
+  const a = s[i - 1];
+  const b = s[i + 1];
+  return ((a === '"' || a === "'") && a === b) || (a === ":" && b === ")" && s[i - 2] === "?" && s[i - 3] === "(");
+};
 
 /**
  * Invisible and bidirectional characters in a script. ZWJ, ZWNJ and FE0F next to non-ASCII text are
@@ -1096,7 +1121,7 @@ function invisible(lines: LineIndex, report: (line: number, col: number, what: s
     const prev = i > 0 ? s.charCodeAt(i - 1) : 0;
     let what: string | null = null;
     if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) what = "Bidirectional control characters";
-    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0 && !bomInRegex(s, i)) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
+    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0 && !bomInRegex(s, i) && !bomAlone(s, i)) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
     else if ((cp === 0x200c || cp === 0x200d) && prev < 0x80) what = "Zero-width joiners outside emoji or non-Latin text";
     else if (cp >= 0xe0000 && cp <= 0xe007f) {
       let t = "";

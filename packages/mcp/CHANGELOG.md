@@ -4,6 +4,20 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+- `frontmatter-yaml`: Claude Code 2.1.357 retries a file that fails to parse with its unquoted values quoted, in subagents, commands and rules as well as skills, and for values with `[`, `*`, `@` or a backtick as well as `: `. Those files load, so the finding is a note there (still a warning in a skill). `.cursorrules` is no longer checked for frontmatter, which nothing reads.
+- `fenceMask` finds a code fence four or more spaces in under a nested list item. Its example links were checked and its lines compared as rules.
+- `broken-link`: `[If match]: You're ...` and `[scope]: [body]` are text, not link definitions; `[x]: <a b.md>` is read whole; a missing `*.local.md` or personal file is a note, as it already was for an import.
+- `invisible-char`: one zero-width space before a fence shown inside another fence is a note. In scripts, a BOM alone in a string (`lstrip` of one) is not reported.
+- `dead-command`: a skill collection's own `package.json` (`.agents/skills/package.json`) is not taken for the reader's project, and a block that says to use the command for your project is skipped.
+- `duplicate-rule` and `duplicate-across-files`: a bold spec field (`**Parameters**: ...`) shared by two specs, a credit line in italics and a lone component tag are not repeated rules.
+- `sec-remote-exec`: a `(?:curl|wget)` pattern and a `Bash(curl * | bash)` permission rule are not commands. `sec-script-instruction`: "never override system prompts" is not an instruction to do it. `sec-safety-off`: help text that lists every permission mode does not turn checks off.
+- `stale-path`: `useXxx.ts` is a placeholder. A template's `name: { setup-skill-name }` is no longer reported as "[object Object]"; elsewhere a name that is not a string is `field-type`.
+- `local-agent-file-not-ignored`: the message for `.claude.json` says to check the file, since AsItIs never opens it. It claimed the file gives sign-in access.
+
+### Tests
+- The `yaml-broken` fixture and two older tests used `description: [unclosed`, which Claude Code reads. They use an unclosed quote now.
+
 ## [0.4.16] - 2026-12-23
 
 ### Added

@@ -4,6 +4,16 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+I ran 0.4.16 on 100 public repos it had never seen and fixed the false alarms I could confirm.
+
+### Fixed
+- Subagents, commands and rules with an unquoted `: `, `[` or `*` in their frontmatter get a note, not an error: Claude Code 2.1.357 quotes the value itself and loads them. `.cursorrules` isn't checked for frontmatter anymore.
+- Code blocks under a nested list item are read as code, so their example links and lines aren't reported.
+- `[If match]: You're ...` isn't a link, and a missing `AGENTS.local.md` is a note.
+- `dead-command` no longer checks a skill's commands against the skill collection's own `package.json`.
+- Fewer false alarms in script scans (a scanner's own patterns, `Bash(curl * | bash)` deny rules), duplicate rules (shared `**Parameters**` lines, credit footers) and invisible characters (a zero-width space that shows a fence inside a fence).
+- The `.claude.json` message says to check the file instead of claiming it gives sign-in access.
+
 ## [0.4.16] - 2026-12-23
 
 More things that look configured and aren't: MCP servers that never start, plugins that install empty, and a skill marked manual-only that another agent runs anyway. Plus a fix for a limit I had wrong.

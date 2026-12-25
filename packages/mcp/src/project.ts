@@ -561,6 +561,11 @@ const BOLD_ONLY = /^(?:\*\*[^*]{1,200}\*\*|__[^_]{1,200}__)\s*:?$/;
 /** A line that is only a link, optionally after "Reference:", "Source:", "See" or "More:". */
 const LINK_ONLY = /^(?:(?:\*\*|__)?(?:references?|sources?|see(?: also)?|more|docs?|link|read more|learn more|details)(?:\*\*|__)?\s*:?(?:\*\*|__)?\s*)?\[[^\]]{0,300}\]\([^)\s]{0,500}\)\s*\.?$/;
 
+/** A line that is one opening component tag with attributes (<Callout type="info" title="Key Concept">): markup in a writing guide's sample. */
+const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
+/** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
+const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
+
 /** Cross-file heuristics when several files are linted together. */
 function crossFileChecks(docs: Doc[], results: LintResult[]): void {
   // Same rule line in two files that the same tool loads in the same session. Files of different
@@ -597,7 +602,7 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       // CRITICAL**") unless it reads as an instruction, and a line that is only a link or a
       // "Reference: [blog](...)" pointer (0.3.0 real-repo review: 23 of 29 hits in one repo).
       if (BOLD_ONLY.test(norm) && !readsAsRule(norm)) continue;
-      if (LINK_ONLY.test(norm)) continue;
+      if (LINK_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
       const prev = seen.get(norm);
       if (prev && prev.path !== d.path) {
         results[idx]!.issues.push({ severity: "warning", rule: "duplicate-across-files", message: `Same rule also in ${dp(prev.path)} line ${prev.line}; ${TOOL_NAME[tool] ?? tool} loads both files every session, so it is paid for twice. Keep it in one file`, line: i + 1 });

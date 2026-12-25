@@ -1,5 +1,5 @@
 ---
 name: yaml-broken
-description: [unclosed list
+description: "unclosed quote
 ---
 # YAML that does not parse

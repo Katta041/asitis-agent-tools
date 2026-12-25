@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | security | error, varies (see below) | one file | safe | no (security rule) |
 
-Severity: error; a note for one zero-width character next to Khmer, Thai, Malayalam or similar text in a file written mostly in such a script, and for characters shown in a code example in a security skill.
+Severity: error; a note for one zero-width character next to Khmer, Thai, Malayalam or similar text in a file written mostly in such a script, for characters shown in a code example in a security skill, and for one zero-width space before a code fence shown inside another fence.
 
 ## What it catches
 

@@ -195,6 +195,8 @@ const PASCAL_NAME = /^[A-Z][a-z]+(?:[A-Z][a-z]+)*Name$/;
  * real word (progress-bar.tsx), so it only counts next to foo.
  */
 const META_WORD = /(?:^|[-_.])(?:foo|baz|qux)(?=[-_.A-Z]|$)|(?:^|[a-z0-9])Foo(?=[A-Z]|[-_.]|$)|(?:^|[a-z0-9])Baz(?=[A-Z]|[-_.]|$)/;
+/** Xxx as one part of a camelCase name (useXxx.ts, XxxService.java) stands for the name you pick. */
+const XXX_WORD = /(?:^|[a-z0-9])Xxx+(?=[A-Z]|[-_.]|$)/;
 /** An all-caps word (NAME, FEATURE_ID) that is not one of the usual all-caps files. */
 const CAPS_SEGMENT = /^[A-Z][A-Z0-9_]{1,}$/;
 const CAPS_FILES = /^(?:README|LICENSE|LICENCE|CHANGELOG|CONTRIBUTING|SECURITY|NOTICE|AUTHORS|CODEOWNERS|AGENTS|CLAUDE|GEMINI|MEMORY|SKILL|TODO|VERSION|API|CLI|UI|SDK|DB)$/;
@@ -223,7 +225,7 @@ export function pathCandidate(raw: string): string | null {
   const firstReal = segs.findIndex((s) => s !== "..");
   if (firstReal < 0 || segs.length - firstReal < 2 || segs.slice(firstReal).includes("..")) return null;
   for (const s of segs.slice(firstReal)) {
-    if (PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || META_WORD.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
+    if (PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || META_WORD.test(s) || XXX_WORD.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
     const stem = s.replace(FILE_EXT, "");
     if (CAPS_SEGMENT.test(stem) && !CAPS_FILES.test(stem)) return null;
     if (SKIP_DIRS.has(s)) return null;
@@ -593,6 +595,11 @@ const SCRIPT_LIKE = /^(?:dev|build|test|lint|format|fmt|typecheck|type-check|typ
 /** Flags that move a command to another package or folder. */
 const ELSEWHERE = /(?:^|\s)(?:-w|--workspace|--workspaces|-ws|--prefix|-C|--dir|--cwd|--filter|-F|-r|--recursive|--if-present|-f|--file|--makefile|--directory)(?:[\s=]|$)/;
 
+/** The skills folder of an agent tool itself: .claude/skills, .agents/skills. */
+const SKILL_COLLECTION = /(?:^|\/)\.[\w-]+\/skills$/;
+/** A comment in a shell block saying to pick the command that fits ("# Examples - use project-appropriate command"). */
+const SAMPLE_COMMENT = /^\s*#+\s.*\b(?:project-appropriate|(?:appropriate|right|equivalent|matching) (?:command )?for (?:your|the) (?:project|stack|language)|depending on (?:your|the) (?:project|stack|language))\b/i;
+
 interface CommandRef {
   tool: "npm" | "pnpm" | "yarn" | "bun" | "make";
   name: string;
@@ -783,6 +790,9 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
     nearest = null;
     for (const d of chain) {
       const m = await readManifest(sandbox, idx!, d ? `${d}/package.json` : "package.json", grants);
+      // A package.json at the top of an installed skill collection (.agents/skills/package.json) builds
+      // the collection. A skill in it that says "npm run dev" means the reader's project.
+      if (m && SKILL_COLLECTION.test(d)) break;
       if (m) { nearest = m; break; }
     }
     return nearest;
@@ -834,6 +844,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
   let inFence = false;
   let shellFence = false;
   let fenceCd = false;
+  let samples = false;
   for (let i = start; i < doc.lines.count; i++) {
     const line = doc.lines.line(i);
     if (doc.fence[i]) {
@@ -842,9 +853,11 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
         const info = /^\s*(?:`{3,}|~{3,})\s*([^\s{]*)/.exec(line)?.[1] ?? "";
         shellFence = SHELL_LANG.test(info);
         fenceCd = false;
+        samples = false;
       } else if (shellFence && !exampleSection && line.length <= 2000) {
         if (/(?:^|[\s;&|($])(?:cd|pushd)\s/.test(line)) fenceCd = true;
-        if (!fenceCd && !/^\s*#/.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1);
+        if (SAMPLE_COMMENT.test(line)) samples = true;
+        if (!fenceCd && !samples && !/^\s*#/.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1);
       }
       if (i + 1 >= doc.lines.count || !doc.fence[i + 1]) inFence = false;
       continue;
