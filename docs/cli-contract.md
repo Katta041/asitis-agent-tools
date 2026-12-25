@@ -1,4 +1,4 @@
-# asitis CLI contract (0.4.16)
+# asitis CLI contract (0.4.17)
 
 This is the fixed contract for the `asitis` command, its output formats and the code seams behind them. The CLI (WP1), the GitHub Action and pre-commit hook (WP3), config and baseline (WP2) and fixes (WP7) build against it. If something here is wrong or missing, ask the WP0 owner to change this file; do not work around it in a track.
 
@@ -9,11 +9,11 @@ Types named here live in `packages/mcp/src/findings.ts` and `packages/mcp/src/pr
 - A second bin, `asitis`, in `@asitis/mcp`: `"bin": { "asitis-mcp": "dist/asitis-mcp.mjs", "asitis": "dist/asitis.mjs" }`.
 - Entry: `packages/mcp/src/cli/asitis.ts`. Built by `scripts/build.mjs` as a second bundle, `dist/asitis.mjs`, with the same banner, target and minify settings as the server bundle.
 - Copies, each pinned by SHA-256 in a `VERSION` file next to it: `plugins/asitis/server/asitis.mjs` and `action/asitis.mjs`. `npm run sync-plugin` writes all three; CI checks all three pins.
-- Run without installing: `npx -y asitis@0.4.16 lint`.
+- Run without installing: `npx -y asitis@0.4.17 lint`.
 - `asitis-mcp` does not get a `lint` subcommand. It treats positionals as root folders and that stays.
 - The bundle follows the server's rules: no write, exec or network code, no `child_process`, `net`, `http`, `https`, `http2`, `dns`, `tls`, `dgram`, `worker_threads` or `cluster`. It may import the Node modules the server bundle already imports (`node:fs`, `node:path`, `node:crypto`, `node:os`, `node:util`, `node:process`) and nothing else. Output goes to stdout and stderr only; files come from shell redirects.
 
-### `@asitis/cli` (planned; not shipped as of 0.4.16)
+### `@asitis/cli` (planned; not shipped as of 0.4.17)
 
 A thin package so `npm search` finds the linter under its own name:
 
@@ -176,6 +176,7 @@ Linted 12 files: 1 error, 3 warnings, 2 notes, 4 suppressed.
 
 - One line per unsuppressed finding: `path:line:col severity rule-id message`. Control and bidi characters in path and message are escaped with `esc()` from `escape.js`, so one finding is always one line.
 - A blank line, then the summary. The summary uses the wording of the MCP tool (`Linted N files: ...`) and adds `, N suppressed` only when N is above 0. With no findings: `Linted N files: no issues found.`, or `Linted N files: no issues found, N suppressed.`
+- When a walk of the root lints nothing (0.4.17), one line replaces the summary: `No steering files found in the current folder, so nothing was linted. Run asitis at the root of your repository, or pass the folder with --root.` A folder given with `--root` is named, an absolute one by its last part only. If the config ignores every file found, or none could be read, it says that instead. The exit code stays 0. `json`, `sarif` and `--fix-preview` print the line on stderr, and `summary.files` is 0 in the JSON. `--quiet` prints nothing.
 - Suppressed findings are not listed.
 - When `.asitisrc.json` or the baseline hid or lowered a security finding, one more line says so, even with `--quiet`: `3 security findings hidden by .asitisrc.json (rules off: hidden-instruction, invisible-char, sec-hook-config) and 1 by the baseline. Hidden ones stay in the report, marked suppressed.` JSON and SARIF print it on stderr; SARIF also carries it in `invocations[0].toolExecutionNotifications`; `--format github` prints it as a `::warning`.
 

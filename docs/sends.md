@@ -46,7 +46,7 @@ The vendor rows come from the vendors' own pages, read on 22 December 2026, and 
 
 ## How well it works
 
-Before folding it into asitis I ran it on 50 skill and plugin repos it had never seen and labelled them by hand first (22 December 2026). At medium and high it reported 477 findings, and I couldn't find a wrong one among them (233 of those are high). It found 351 of the 356 in-scope labels with a named outside host (99%), 343 of them at medium or above. Five hook scripts in the set post data, and all five show up at medium or above, with the variable the host comes from (a sixth one I'd labelled turned out to be a HEAD request). The whole set takes under 8 seconds on a laptop, process start included.
+Before folding it into asitis I ran it on 50 skill and plugin repos it had never seen and labelled them first, with AI help (22 December 2026). At medium and high it reported 477 findings, and I couldn't find a wrong one among them (233 of those are high). It found 351 of the 356 in-scope labels with a named outside host (99%), 343 of them at medium or above. Five hook scripts in the set post data, and all five show up at medium or above, with the variable the host comes from (a sixth one I'd labelled turned out to be a HEAD request). The whole set takes under 8 seconds on a laptop, process start included.
 
 0.4.12 reports 476 there: the one gone is a page in a skill's `tests/` folder repeating a send the skill's script already shows. Still none wrong, same labels found.
 

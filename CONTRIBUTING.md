@@ -62,4 +62,4 @@ Security rules (category `security` and every `sec-*` id) are never suppressible
 
 ## Releasing
 
-Releases are cut by a maintainer with the manual `release` workflow, which publishes `@asitis/mcp` to npm with trusted publishing and provenance. It runs in two jobs: one installs, tests and packs with read-only permissions, and the other, in the protected `npm` environment, checks the tarball's SHA-256 and publishes that file without installing anything.
+Releases are cut by a maintainer. Since 0.4.11 they have been published from a maintainer's machine with `npm publish`, so those versions have no provenance attestation on npm. Versions 0.4.0 to 0.4.10 went out through the manual `release` workflow, which publishes `@asitis/mcp` with trusted publishing and provenance. The workflow runs in two jobs: one installs, tests and packs with read-only permissions, and the other, in the protected `npm` environment, checks the tarball's SHA-256 and publishes that file without installing anything.

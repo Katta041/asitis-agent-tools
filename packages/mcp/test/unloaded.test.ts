@@ -56,6 +56,7 @@ describe("skill-not-in-folder", () => {
     expect(claude.severity).toBe("warning");
     expect(claude.message).toContain("Claude Code only loads skills from .claude/skills/<name>/SKILL.md");
     expect(claude.message).toContain("Move it to .claude/skills/review/SKILL.md");
+    expect(of(fs, "skill-not-in-folder").find((f) => f.path === ".agents/skills/commit.md")!.message).toContain("Codex and VS Code only load skills from .agents/skills/<name>/SKILL.md, so they never load this file");
     expect(claude.message).toContain(".claude/commands/review.md");
     expect(claude.message).toContain("2.1.355");
     expect(of(fs, "skill-not-in-folder").find((f) => f.path === ".agents/skills/commit.md")!.message).toContain("Codex and VS Code");

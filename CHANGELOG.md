@@ -4,7 +4,14 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-I ran 0.4.16 on 100 public repos it had never seen and fixed the false alarms I could confirm.
+## [0.4.17] - 2026-12-25
+
+I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm. On a second set of new repos it scored: ACCURACY_PENDING.
+
+### Changed
+- `asitis lint` in a folder with no steering files says so, and names the folder, instead of `Linted 0 files: no issues found`, which read as a pass. The exit code is still 0. It no longer offers a README badge there.
+- The README's accuracy numbers come from repos the tool wasn't tuned on. The 71-repo figure is gone from it, and so is "labelled by hand": the labelling is done with AI help.
+- Bundled MCP SDK 1.32.3. The Action uses codeql-action 4.39.7, which fixes a token leak in its `init` step. The Action here only uses `upload-sarif`.
 
 ### Fixed
 - Subagents, commands and rules with an unquoted `: `, `[` or `*` in their frontmatter get a note, not an error: Claude Code 2.1.357 quotes the value itself and loads them. `.cursorrules` isn't checked for frontmatter anymore.
@@ -13,6 +20,7 @@ I ran 0.4.16 on 100 public repos it had never seen and fixed the false alarms I 
 - `dead-command` no longer checks a skill's commands against the skill collection's own `package.json`.
 - Fewer false alarms in script scans (a scanner's own patterns, `Bash(curl * | bash)` deny rules), duplicate rules (shared `**Parameters**` lines, credit footers) and invisible characters (a zero-width space that shows a fence inside a fence).
 - The `.claude.json` message says to check the file instead of claiming it gives sign-in access.
+- README: Claude Code does load `@guide.md:`, so the example uses `(@guide.md)`, which it doesn't. CONTRIBUTING and the npm README said every release has npm provenance; 0.4.11 and later don't.
 
 ## [0.4.16] - 2026-12-23
 

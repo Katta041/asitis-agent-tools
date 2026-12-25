@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { AGENTIC, connect, FIXTURE_REPO, FIXTURES, FOOTER, type Connected } from "./helpers.js";
+import { AGENTIC, connect, FIXTURE_REPO, FIXTURES, FOOTER, tempDir, type Connected } from "./helpers.js";
 
 interface Issue { severity: string; rule: string; line: number; message: string }
 interface FileLint { path: string; kind: string; load: string; issues: Issue[] }
@@ -103,6 +103,17 @@ describe("outline", () => {
 });
 
 describe("lint_steering", () => {
+  test("a folder with no steering files says so first, and does not read as a pass", async () => {
+    const t = tempDir("asitis-none-");
+    const e = await connect([t.dir]);
+    const r = await e.call("lint_steering", {});
+    await e.close();
+    t.cleanup();
+    expect(r.text).toMatch(/^No steering files found under the allowed folder, so nothing was linted\./);
+    expect(r.text).not.toContain("no issues found");
+    expect(r.text).not.toContain("0 errors");
+  });
+
   test("valid SKILL.md has no errors or warnings", async () => {
     const f = await lintOne(".claude/skills/pdf-export/SKILL.md");
     expect(f.kind).toBe("skill");

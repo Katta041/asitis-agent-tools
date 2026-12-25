@@ -4,7 +4,14 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-25
+
+### Changed
+- `format/text.ts`: `nothingLinted` gives the line for a walk that lints nothing (no steering files, all ignored by the config, or none readable). `json`, `sarif` and `--fix-preview` print it on stderr. `lint_steering` puts it first. `--badge` gives no badge for such a run.
+- Bundled MCP SDK 1.32.3. Built with TypeScript 7.1.2.
+
 ### Fixed
+- `skill-not-in-folder`: "Codex and VS Code only load", not "loads".
 - `frontmatter-yaml`: Claude Code 2.1.357 retries a file that fails to parse with its unquoted values quoted, in subagents, commands and rules as well as skills, and for values with `[`, `*`, `@` or a backtick as well as `: `. Those files load, so the finding is a note there (still a warning in a skill). `.cursorrules` is no longer checked for frontmatter, which nothing reads.
 - `fenceMask` finds a code fence four or more spaces in under a nested list item. Its example links were checked and its lines compared as rules.
 - `broken-link`: `[If match]: You're ...` and `[scope]: [body]` are text, not link definitions; `[x]: <a b.md>` is read whole; a missing `*.local.md` or personal file is a note, as it already was for an import.
