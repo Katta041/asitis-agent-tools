@@ -64,6 +64,7 @@ describe("what loads, as the last line in a terminal", () => {
   test("the command keeps the --root the user gave", async () => {
     const root = repo({ "my pkg/CLAUDE.md": TEXT });
     expect((await lint(root, ["--root", "my pkg"])).out).toContain('npx -y asitis loads --root "my pkg"\n');
+    expect((await lint(root, ["--root", "my pkg", "--allow-broad-root"])).out).toContain('npx -y asitis loads --root "my pkg" --allow-broad-root\n');
   });
   test("nothing when nothing loads at the start, or there are no files", async () => {
     expect((await lint(repo({ "pkg/CLAUDE.md": TEXT }))).out).not.toMatch(HINT);

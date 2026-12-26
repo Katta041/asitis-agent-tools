@@ -314,6 +314,11 @@ function optInHint(p: string, include: readonly string[]): string {
   return "";
 }
 
+/** The root options of this run, for a command the user can paste: " --root pkg --allow-broad-root". */
+function pasteArgs(a: { root: string | undefined; allowBroadRoot: boolean }): string {
+  return `${a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`}${a.allowBroadRoot ? " --allow-broad-root" : ""}`;
+}
+
 function failsOn(f: Finding, failOn: FailOn): boolean {
   if (failOn === "never" || f.suppressed) return false;
   return SEVERITY_RANK[f.severity] <= SEVERITY_RANK[failOn];
@@ -403,7 +408,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
   }
 
   const nothing = nothingLinted(project, rootShown);
-  const rootArg = a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`;
+  const rootArg = pasteArgs(a);
   if (nothing && !project.foundCount && !project.failures.length && !project.include.has("config")) {
     const hint = await configHint(sandbox, project, rootArg);
     if (hint) notes.unshift(hint);
@@ -498,7 +503,7 @@ async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   for (const t of (a.tools.length ? a.tools : defaultPlanTools(ctx)) as ToolId[]) plans.push(await plan(ctx, start, t));
   const walkNotes = [...(ctx.walk.truncated ? [walkCutNote(ctx.walk)] : []), ...(ctx.walk.aliasCut ? [ALIAS_CUT_NOTE] : [])];
   if (a.format === "text" && !a.all && !a.tools.length) {
-    const args = [...(a.dir === undefined ? [] : [a.dir]), ...(a.root === undefined ? [] : ["--root", a.root])].map((x) => ` ${esc(shown(x), 400)}`).join("");
+    const args = `${a.dir === undefined ? "" : ` ${esc(shown(a.dir), 400)}`}${pasteArgs(a)}`;
     io.out(`${viewSummary(plans, { notes: walkNotes, args })}\n`);
   } else {
     const v = viewPlans(plans, { forModel: false, walkNote: walkNotes.join(" ") });
