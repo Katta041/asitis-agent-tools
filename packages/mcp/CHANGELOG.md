@@ -4,7 +4,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
-## [0.4.17] - 2026-12-25
+## [0.4.17] - 2026-12-26
 
 ### Changed
 - `format/text.ts`: `nothingLinted` gives the line for a walk that lints nothing (no steering files, all ignored by the config, or none readable). `json`, `sarif` and `--fix-preview` print it on stderr. `lint_steering` puts it first. `--badge` gives no badge for such a run.

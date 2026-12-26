@@ -4,7 +4,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-## [0.4.17] - 2026-12-25
+## [0.4.17] - 2026-12-26
 
 I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm.
 

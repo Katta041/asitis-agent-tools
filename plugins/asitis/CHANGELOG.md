@@ -4,7 +4,7 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
-## [0.4.17] - 2026-12-25
+## [0.4.17] - 2026-12-26
 
 ### Fixed
 - `/asitis:md-lint` has far fewer false alarms on repos it hasn't seen, mostly frontmatter that Claude Code reads fine and code blocks in nested lists.
