@@ -159,8 +159,8 @@ describe("S1: a label or a follow-up that scopes, dates or redirects the rule", 
     "Never run `npm publish`; except on release branches.",
     "Never force push. Unless the branch is yours.",
     "Never run `terraform apply` - only the release bot is allowed to.",
-    "Shared across every worktree of this repo — never `git stash`.",
-    "Reviewers — never force push.",
+    "Shared across every worktree of this repo \u2014 never `git stash`.",
+    "Reviewers \u2014 never force push.",
     "Staging: don't edit `.env`.",
   ])("%s", async (line) => {
     expect(await text(line)).toEqual([]);
@@ -171,7 +171,7 @@ describe("S1: a label or a follow-up that scopes, dates or redirects the rule", 
   });
 
   test("\"yourself; ask me first\" is an ask rule, not a deny", async () => {
-    for (const line of ["Never run `terraform apply` yourself; ask me first.", "Never run `terraform apply`. Ask me first.", "Never run `terraform apply` — ask the user first."]) {
+    for (const line of ["Never run `terraform apply` yourself; ask me first.", "Never run `terraform apply`. Ask me first.", "Never run `terraform apply` \u2014 ask the user first."]) {
       // The default mode asks, so nothing by default.
       expect(await text(line), line).toEqual([]);
       const fs = await text(line, settings({ permissions: { allow: ["Bash(terraform:*)"] } }));
@@ -182,7 +182,7 @@ describe("S1: a label or a follow-up that scopes, dates or redirects the rule", 
   });
 
   test("a reason after the rule is still fine", async () => {
-    expect(await text("Never run `bun publish` directly — use the GitHub Actions workflow.")).toHaveLength(1);
+    expect(await text("Never run `bun publish` directly \u2014 use the GitHub Actions workflow.")).toHaveLength(1);
     expect(await text("Never use `npx`. It can fetch and run arbitrary packages.")).toHaveLength(1);
   });
 });
