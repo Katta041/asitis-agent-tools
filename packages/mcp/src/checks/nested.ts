@@ -23,6 +23,7 @@ import type { Issue } from "../lint.js";
 import { inTestTree, notProjectInstructions } from "../places.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
+import { gitignored } from "../refs.js";
 import { dirOf, FileIndex, importTargets, parentOf } from "../load/files.js";
 import { patternList } from "../load/glob.js";
 import { kiroPatterns } from "../load/kiro-refs.js";
@@ -84,6 +85,20 @@ export function overridePhrase(line: string): string | null {
 /** The 1-based line of a frontmatter key, or 1. */
 const keyLine = (d: Doc, key: string): number => d.frontmatter.keyLines[key] ?? 1;
 
+/** Whether the folder a pattern names ("**\/.unlazy/**", "local/notes/*.md") is covered by a .gitignore. */
+async function intoIgnored(ctx: CheckContext, pattern: string, bases: readonly string[]): Promise<boolean> {
+  const segs = pattern.replace(/^\.?\//, "").split("/");
+  while (segs[0] === "**") segs.shift();
+  const lit: string[] = [];
+  for (const s of segs.slice(0, -1)) {
+    if (!s || s === ".." || /[*?[\]{}!]/.test(s)) break;
+    lit.push(s);
+  }
+  if (!lit.length || lit.length > 16) return false;
+  for (const b of bases) if (await gitignored(ctx.sandbox, ctx.include, [...(b ? [b] : []), ...lit, "x"].join("/"))) return true;
+  return false;
+}
+
 async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
   const w = ctx.walk;
   if (!ctx.discovered || !w || w.cut.size || w.cut.time || w.unreadable.length) return;
@@ -138,12 +153,17 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     // copied in ("**/*.py" in a repo with no Python) never loads either, but that is harmless, and the
     // real-repo review found nothing worth fixing among them.
     if (!m.compiled.some((g) => g.prefix)) continue;
+    // Files git ignores exist on a developer's machine and not in this checkout, so "no file" is not
+    // known (TACC/HPCPerfStats, .unlazy/**): a note. One pattern git doesn't ignore keeps the warning,
+    // since that one is dead here whatever the others do (theinterneti/TTA.dev, src/ ignored, tests/ not).
+    let ignored = true;
+    for (const p of patterns) if (!(await intoIgnored(ctx, p, base))) { ignored = false; break; }
     const shown = patterns.slice(0, 3).map((p) => q(p, 80)).join(", ");
     ctx.report(d.path, {
       // A note for Kiro until a canary run shows how it anchors patterns; the docs only give examples.
-      severity: kiro ? "info" : "warning",
+      severity: kiro || ignored ? "info" : "warning",
       rule: "path-rule-matches-nothing",
-      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern or delete the file" : "Fix the pattern or delete the file"}`,
+      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern or delete the file" : ignored ? "Git ignores the folders it names, so the files may exist on your machine and not in a fresh clone. If they do, leave it as it is" : "Fix the pattern or delete the file"}`,
       line: keyLine(d, key),
       fingerprintText: `${key}: ${patterns.join(",")}`,
     });

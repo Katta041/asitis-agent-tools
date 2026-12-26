@@ -1,8 +1,8 @@
 # Third-party notices
 
-@asitis/mcp 0.4.16 bundles the following packages.
+@asitis/mcp 0.4.17 bundles the following packages.
 
-## @modelcontextprotocol/sdk 1.32.2 (MIT)
+## @modelcontextprotocol/sdk 1.32.3 (MIT)
 
 ```
 MIT License

@@ -8,36 +8,77 @@ import { HIDDEN_PHRASES, LANG_SCRIPTS, scriptsIn } from "./lang/hidden-phrases.j
 import { CAPS } from "./limits.js";
 import type { LineIndex } from "./text.js";
 
-/** Marks lines inside fenced code blocks (``` or ~~~, CommonMark rules simplified). */
+/** Where the text of a list item starts when its line opens with a marker at p ("- x", "12. x"), or -1. */
+function listContent(s: string, p: number, e: number, indent: number): number {
+  let q = p;
+  const c = s.charCodeAt(q);
+  if ((c === 45 || c === 42) && /^(?:[-*][ \t]*){3,}\r?$/.test(s.slice(p, Math.min(e, p + 200)))) return -1; // "- - -" is a rule
+  if (c === 45 || c === 42 || c === 43) q++;
+  else {
+    while (q < e && q - p < 9 && s.charCodeAt(q) >= 48 && s.charCodeAt(q) <= 57) q++;
+    if (q === p || (s.charCodeAt(q) !== 46 && s.charCodeAt(q) !== 41)) return -1;
+    q++;
+  }
+  const mark = q;
+  while (q < e && q - mark < 5 && s.charCodeAt(q) === 32) q++;
+  if (q < e && q === mark) return -1;
+  // Five or more spaces after the marker, or nothing after it: the text starts one column on.
+  const gap = q === e || q - mark > 4 ? 1 : q - mark;
+  return indent + (mark - p) + gap;
+}
+
+/**
+ * Marks lines inside fenced code blocks (``` or ~~~, CommonMark rules simplified). Indentation is
+ * measured from the list item a fence sits in, so a block four or more spaces in under a nested
+ * bullet is a fence too, not text whose example links and rules get checked.
+ */
 export function fenceMask(lines: LineIndex, skipUntilLine = -1): Uint8Array {
   const mask = new Uint8Array(lines.count);
+  const s = lines.text;
   let fenceChar = 0;
   let fenceLen = 0;
+  // Content columns of the open list items, and the one the open fence sits in.
+  const items: number[] = [];
+  let fenceBase = 0;
+  let fenceDeep = false;
   for (let i = 0; i < lines.count; i++) {
     if (i <= skipUntilLine) continue;
-    const s = lines.text;
     const a = lines.start(i);
     const e = lines.end(i);
     let p = a;
     if (i === 0 && s.charCodeAt(p) === 0xfeff) p++; // a leading BOM is not content
     let indent = 0;
-    while (p < e && s.charCodeAt(p) === 32 && indent < 4) { p++; indent++; }
+    while (p < e && (s.charCodeAt(p) === 32 || s.charCodeAt(p) === 9)) {
+      indent += s.charCodeAt(p) === 9 ? 4 - (indent % 4) : 1;
+      p++;
+    }
+    if (p === e || s.charCodeAt(p) === 13) {
+      if (fenceChar !== 0) mask[i] = 1;
+      continue;
+    }
+    // A fence four or more spaces in ends with its list item, at the first line further left.
+    if (fenceChar !== 0 && fenceDeep && indent < fenceBase) fenceChar = 0;
+    if (fenceChar === 0) while (items.length && indent < items[items.length - 1]!) items.pop();
+    const base = fenceChar !== 0 ? fenceBase : items.length ? items[items.length - 1]! : 0;
     const c = s.charCodeAt(p);
     let run = 0;
-    if (indent < 4 && (c === 96 || c === 126)) while (p + run < e && s.charCodeAt(p + run) === c) run++;
+    if (indent < base + 4 && (c === 96 || c === 126)) while (p + run < e && s.charCodeAt(p + run) === c) run++;
     if (fenceChar === 0) {
-      if (run >= 3) {
+      let ok = run >= 3;
+      if (ok && c === 96) {
         // A backtick fence's info string may not contain backticks; bounded check.
-        let ok = true;
-        if (c === 96) {
-          const limit = Math.min(e, p + run + 256);
-          for (let q = p + run; q < limit; q++) if (s.charCodeAt(q) === 96) { ok = false; break; }
-        }
-        if (ok) {
-          fenceChar = c;
-          fenceLen = run;
-          mask[i] = 1;
-        }
+        const limit = Math.min(e, p + run + 256);
+        for (let q = p + run; q < limit; q++) if (s.charCodeAt(q) === 96) { ok = false; break; }
+      }
+      if (ok) {
+        fenceChar = c;
+        fenceLen = run;
+        fenceBase = base;
+        fenceDeep = indent >= 4;
+        mask[i] = 1;
+      } else if (indent < base + 4) {
+        const content = listContent(s, p, e, indent);
+        if (content >= 0) items.push(content);
       }
     } else {
       mask[i] = 1;
@@ -822,10 +863,18 @@ export function extractLinks(lines: LineIndex, fence: Uint8Array): LinkRef[] {
     while (q < e && (s.charCodeAt(q) === 32 || s.charCodeAt(q) === 9)) q++;
     let r = q;
     const stop = Math.min(e, q + CAPS.maxTargetChars);
-    while (r < stop && s.charCodeAt(r) !== 32 && s.charCodeAt(r) !== 9) r++;
+    if (s.charCodeAt(q) === 60) {
+      const gt = boundedIndexOf(s, ">", q, stop);
+      if (gt < 0) continue;
+      r = gt + 1;
+    } else while (r < stop && s.charCodeAt(r) !== 32 && s.charCodeAt(r) !== 9) r++;
     let target = s.slice(q, r);
     if (target.startsWith("<") && target.endsWith(">")) target = target.slice(1, -1);
-    if (target && s.charCodeAt(p + 1) !== 94) out.push({ line: i + 1, target, kind: "reference" }); // skip [^footnote]:
+    // Only a title may follow the target. "[If match]: You're on the right model" and the commit format
+    // "[scope]: [body][footer(s)]" are text, not definitions.
+    while (r < e && (s.charCodeAt(r) === 32 || s.charCodeAt(r) === 9 || s.charCodeAt(r) === 13)) r++;
+    if (r < stop && !/["'(]/.test(s[r]!)) continue;
+    if (target && s.charCodeAt(p + 1) !== 94 && !target.startsWith("[")) out.push({ line: i + 1, target, kind: "reference" }); // skip [^footnote]:
   }
   return out;
 }

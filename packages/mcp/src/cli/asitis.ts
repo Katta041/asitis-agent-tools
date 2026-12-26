@@ -20,7 +20,7 @@ import { attachFixes, fixPreview } from "../fix.js";
 import { formatGithub } from "../format/github.js";
 import { formatJson } from "../format/json.js";
 import { formatSarif } from "../format/sarif.js";
-import { formatText } from "../format/text.js";
+import { formatText, nothingLinted } from "../format/text.js";
 import { logicalCwd, Sandbox, UserError } from "../paths.js";
 import { lintProject } from "../project.js";
 import { VERSION } from "../version.js";
@@ -391,34 +391,36 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
     return partial && !a.allowPartial ? EXIT.partial : EXIT.ok;
   }
 
+  const nothing = nothingLinted(project, rootShown);
   switch (a.format) {
     case "text":
       if (safety) {
+        if (nothing && !a.quiet) io.err(`asitis: ${nothing}\n`);
         const diff = fixPreview(project, safety);
         if (diff) io.out(diff.endsWith("\n") ? diff : `${diff}\n`);
         else if (!a.quiet) io.err("asitis: no fixes to suggest for these findings.\n");
         if (partial) io.err(`asitis: ${esc(partial, 800)}\n`);
         return code;
       }
-      io.out(formatText(report, { quiet: a.quiet, notes, alerts: shownAlerts }));
+      io.out(formatText(report, { quiet: a.quiet, notes, alerts: shownAlerts, ...(nothing ? { nothing } : {}) }));
       if (a.badge) {
         // Clean means nothing a reader would call a problem: no error or warning left, nothing
         // hidden from security, and an exit code of 0. Notes are fine.
         const open = findings.filter((f) => !f.suppressed && (f.severity === "error" || f.severity === "warning")).length;
-        if (!open && !hiddenSec && code === EXIT.ok) io.out(`\nAdd this to your README:\n\n${BADGE_MARKDOWN}\n`);
-        else io.err(`asitis: no badge yet: ${open ? `fix the ${open.toLocaleString("en-US")} ${open === 1 ? "error or warning" : "errors and warnings"} above` : hiddenSec ? "the config or baseline hides security findings" : "this run exits non-zero"}, then run --badge again\n`);
+        if (!nothing && !open && !hiddenSec && code === EXIT.ok) io.out(`\nAdd this to your README:\n\n${BADGE_MARKDOWN}\n`);
+        else io.err(`asitis: no badge yet: ${nothing ? "nothing was linted" : open ? `fix the ${open.toLocaleString("en-US")} ${open === 1 ? "error or warning" : "errors and warnings"} above` : hiddenSec ? "the config or baseline hides security findings" : "this run exits non-zero"}, then run --badge again\n`);
       }
       break;
     case "json":
       io.out(formatJson(report));
-      for (const n of [...shownAlerts, ...notes]) io.err(`asitis: ${esc(n, 800)}\n`);
+      for (const n of [...shownAlerts, ...(nothing && !a.quiet ? [nothing] : []), ...notes]) io.err(`asitis: ${esc(n, 800)}\n`);
       break;
     case "sarif":
       io.out(formatSarif(report, { alerts: shownAlerts }));
-      for (const n of [...shownAlerts, ...notes]) io.err(`asitis: ${esc(n, 800)}\n`);
+      for (const n of [...shownAlerts, ...(nothing && !a.quiet ? [nothing] : []), ...notes]) io.err(`asitis: ${esc(n, 800)}\n`);
       break;
     case "github":
-      io.out(formatGithub(report, { quiet: a.quiet, notes, alerts, annotateNotes: a.annotateNotes, ...(partial ? { partial } : {}) }));
+      io.out(formatGithub(report, { quiet: a.quiet, notes, alerts, annotateNotes: a.annotateNotes, ...(nothing ? { nothing } : {}), ...(partial ? { partial } : {}) }));
       break;
   }
   return code;

@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | format | error, varies (see below) | one file | no | yes |
 
-Severity: error; a warning for a SKILL.md that parses once its values with ": " are quoted, which Claude Code does itself.
+Severity: error; when the file parses once such values are quoted, which Claude Code does itself, a warning for a SKILL.md and a note for a Claude Code subagent, command or rule.
 
 ## What it catches
 
@@ -14,7 +14,7 @@ Frontmatter that the YAML parser rejects. The message quotes the parser's reason
 
 ## Why it matters
 
-The tool that reads the file drops the frontmatter or the whole file, so its fields have no effect. Claude Code retries a skill whose only problem is an unquoted value with ": " in it, with that value quoted, and reads it; a stricter reader may not, so that case is a warning.
+The tool that reads the file drops the frontmatter or the whole file, so its fields have no effect. When a skill, subagent, command or rule fails to parse, Claude Code tries again with each unquoted value that holds ": " or a YAML character such as [ or * put in quotes, and usually reads it. A stricter reader may not, so for a skill that case is a warning.
 
 ## Bad example
 

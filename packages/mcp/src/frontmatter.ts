@@ -33,24 +33,50 @@ const isFence = (s: string): boolean => {
 
 import type { Kind } from "./kinds.js";
 
-/** A top-level "key: value" line whose plain value holds ": " (description: Use when: ...). */
-const COLON_VALUE = /^([A-Za-z_][\w-]{0,60}):[ \t]+([^\s"'[{|>&*!#%@`][^\n]*?:[ \t][^\n]*)$/;
+/** A top-level "key: value" line, split into the key and what follows it. */
+const TOP_LEVEL_VALUE = /^([A-Za-z_][\w-]{0,60}):[ \t]+(\S[^\n]*)$/;
+/** What makes Claude Code quote a value on its second try: YAML syntax characters, or ": ". */
+const NEEDS_QUOTES = /[{}[\]*&#!|>%@`]|: /;
+const FULLY_QUOTED = /^(?:"[^\n]*"|'[^\n]*')$/;
+
+/** The files whose frontmatter Claude Code parses itself, with the retry below. */
+const CLAUDE_FRONTMATTER: ReadonlySet<Kind> = new Set<Kind>(["skill", "claude-command", "claude-agent", "claude-rule"]);
 
 /**
- * Whether the YAML parses once every plain top-level value with ": " in it is quoted. Claude Code
- * does this itself: on a parse error it retries with such values quoted, and loads the skill with its
- * description (checked with Claude Code 2.1.334 on 2 December 2026: a skill whose description was
- * "Checks zebra stripes. Use when: the user ..." unquoted was listed with that full description).
+ * Whether the YAML parses the way Claude Code tries it a second time: on a parse error it quotes every
+ * top-level value that is not already in quotes and holds ": " or a YAML syntax character, then parses
+ * again. Checked with Claude Code 2.1.357 on 25 December 2026, reading back the descriptions it lists
+ * and its debug log: "Use when: asked", "[Docs app] Audits x", "`x` helper", "*x* helper",
+ * "@x helper" and "argument-hint: [a] [b]" all load, in skills, subagents and commands alike, and
+ * "paths: **\/*.ts" loads in a rule. These still fail: a value that wraps onto the next line, a block
+ * scalar (">" or "|") next to a value that needs quotes, a nested or listed value, a value that ends
+ * in ":" or starts with "- ", and text after a closing quote.
  */
-function parsesWithColonValuesQuoted(lines: string[]): boolean {
+function parsesOnRetry(lines: string[]): boolean {
   let changed = false;
   const fixed = lines.map((l) => {
-    const m = COLON_VALUE.exec(l);
-    if (!m) return l;
+    const m = TOP_LEVEL_VALUE.exec(l);
+    const value = m?.[2]!.trimEnd();
+    if (!m || !value || FULLY_QUOTED.test(value) || !NEEDS_QUOTES.test(value)) return l;
     changed = true;
-    return `${m[1]}: ${JSON.stringify(m[2]!.trimEnd())}`;
+    return `${m[1]}: ${JSON.stringify(value)}`;
   });
   return changed && parseDocument(fixed.join("\n"), { uniqueKeys: true, strict: true }).errors.length === 0;
+}
+
+/** The finding for YAML that fails to parse but that Claude Code reads on its second try, or null. */
+function readOnRetry(kind: Kind | undefined, yamlText: string[], msg: string, line: number): FrontmatterProblem | null {
+  if (!kind || !CLAUDE_FRONTMATTER.has(kind) || yamlText.length > 200 || !parsesOnRetry(yamlText)) return null;
+  const strictReader =
+    kind === "skill"
+      ? "a reader with a strict YAML parser (another Agent Skills reader, a skill upload) may drop the name and description"
+      : "another tool that reads this file with a strict YAML parser may drop these fields";
+  return {
+    rule: "frontmatter-yaml",
+    line,
+    recovered: true,
+    message: `Frontmatter YAML does not parse (${msg}): a value has ": " or a YAML character such as [ or * in it without quotes. Claude Code still reads it (it retries with the value quoted), but ${strictReader}, so put the value in double quotes`,
+  };
 }
 
 /** What goes wrong when a file's frontmatter does not parse, in the words of the tool that reads it. */
@@ -161,13 +187,9 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     const e = doc.errors[0]!;
     const lineInFm = Math.min(Math.max(e.linePos?.[0]?.line ?? 1, 1), Math.max(close - open - 1, 1));
     const msg = (e.message.split("\n")[0] ?? "parse error").replace(/\s+at line \d+, column \d+:?$/, "");
-    if (kind === "skill" && yamlText.length <= 200 && parsesWithColonValuesQuoted(yamlText)) {
-      out.problems.push({
-        rule: "frontmatter-yaml",
-        line: open + 1 + lineInFm,
-        recovered: true,
-        message: `Frontmatter YAML does not parse (${msg}): a value has ": " in it without quotes. Claude Code still reads it (it retries with the value quoted), but a reader with a strict YAML parser (another Agent Skills reader, a skill upload) may drop the name and description, so put the value in double quotes`,
-      });
+    const retried = readOnRetry(kind, yamlText, msg, open + 1 + lineInFm);
+    if (retried) {
+      out.problems.push(retried);
       return out;
     }
     out.problems.push({
@@ -181,7 +203,9 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
   try {
     data = doc.toJS({ maxAliasCount: 50 });
   } catch (err) {
-    out.problems.push({ rule: "frontmatter-yaml", line: open + 1, message: `Frontmatter YAML could not be evaluated (${(err as Error).message.split("\n")[0]})` });
+    // "paths: **/*.ts" parses as an alias that points nowhere, which fails only here.
+    const retried = readOnRetry(kind, yamlText, (err as Error).message.split("\n")[0]!, open + 1);
+    out.problems.push(retried ?? { rule: "frontmatter-yaml", line: open + 1, message: `Frontmatter YAML could not be evaluated (${(err as Error).message.split("\n")[0]})` });
     return out;
   }
   if (data === null || data === undefined) {

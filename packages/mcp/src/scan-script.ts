@@ -125,6 +125,76 @@ const PS_ENCODED = /\b(?:pwsh|powershell)(?:\.exe)?\b[^\n]{0,80}\s-(?:e|ec|enc|e
 const UNZIP_PASSWORD = /\bunzip\s{1,8}(?:-[a-zA-Z]{1,6}\s{1,8}){0,4}-P\s{0,4}\S|\b7z\s{1,8}[xe]\b[^\n]{0,80}\s-p\S/;
 const QUARANTINE = /\bxattr\s{1,8}(?:-[a-z]{1,3}\s{1,8}){0,3}(?:-d\s{1,8}com\.apple\.quarantine|-c\b|-cr\b)/;
 
+/** A scanner's regex group, "(?:curl|wget)". No shell or language runs this text. */
+const PATTERN_GROUP = /\(\?:[\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)/g;
+/** A permission rule with a wildcard, "Bash(curl * | bash)" or "Bash(curl:* | sh)". */
+const PERMISSION_RULE = /\bBash\((?:curl|wget)(?::\*| \*)[^()\n]{0,80}\)/g;
+/**
+ * The line with those two blanked out, at the same length so columns still fit. Only that text is
+ * dropped: a real command after it on the same line is still found.
+ */
+function withoutPatterns(s: string): string {
+  if (!s.includes("(?:") && !s.includes("Bash(")) return s;
+  const blank = (m: string): string => " ".repeat(m.length);
+  return s.replace(PATTERN_GROUP, blank).replace(PERMISSION_RULE, (m) => (/:\/\/|\$[A-Za-z_{(]/.test(m) ? m : blank(m)));
+}
+
+/**
+ * Install addresses their vendors document, matched whole and case for case. A name here lowers the
+ * finding from error to warning and never drops it: the server still decides what runs. Read on the
+ * vendors' install pages, 25 December 2026 (Bun's now gives bun.com; bun.sh is its own older address,
+ * still in most skills). Add one only when the vendor's own page gives this exact address.
+ */
+const VENDOR_INSTALLERS: ReadonlyMap<string, string> = new Map([
+  ["https://bun.sh/install", "Bun"],
+  ["https://bun.sh/install.ps1", "Bun"],
+  ["https://bun.com/install", "Bun"],
+  ["https://bun.com/install.ps1", "Bun"],
+  ["https://astral.sh/uv/install.sh", "uv"],
+  ["https://astral.sh/uv/install.ps1", "uv"],
+  ["https://sh.rustup.rs", "rustup"],
+  ["https://deno.land/install.sh", "Deno"],
+  ["https://deno.land/install.ps1", "Deno"],
+  ["https://get.pnpm.io/install.sh", "pnpm"],
+  ["https://get.pnpm.io/install.ps1", "pnpm"],
+  ["https://claude.ai/install.sh", "Claude Code"],
+  ["https://claude.ai/install.ps1", "Claude Code"],
+  ["https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh", "Homebrew"],
+]);
+/** nvm documents its installer by release tag. */
+const NVM_INSTALLER = /^https:\/\/raw\.githubusercontent\.com\/nvm-sh\/nvm\/v\d{1,3}\.\d{1,3}\.\d{1,3}\/install\.sh$/;
+const CURL_FLAGS = String.raw`(?:\s{1,4}(?:-[fsSL]{1,4}|-o-|--fail|--silent|--show-error|--location|--proto\s{1,4}'=https'|--tlsv1\.[23])){0,6}`;
+/** The whole command and nothing else: one download, one shell, no other pipe, command, argument, variable or sudo. */
+const VENDOR_FORMS: readonly RegExp[] = [
+  new RegExp(String.raw`^(?:\$\s)?curl${CURL_FLAGS}\s{1,4}(["']?)(https:\/\/[\w./-]{1,120})\1\s{0,4}\|\s{0,4}(?:ba|z)?sh(?:\s{1,4}-s)?$`),
+  /^(?:\$\s)?wget\s{1,4}(?:-q\s{1,4}-O|-qO)\s?-\s{1,4}(["']?)(https:\/\/[\w./-]{1,120})\1\s{0,4}\|\s{0,4}(?:ba|z)?sh$/,
+  new RegExp(String.raw`^(?:\$\s)?(?:\/bin\/)?(?:ba)?sh\s{1,4}-c\s{1,4}(")\$\(curl${CURL_FLAGS}\s{1,4}(https:\/\/[\w./-]{1,120})\)"$`),
+  /^(?:PS>\s?)?(?:powershell(?:\.exe)?\s{1,4}(?:-ExecutionPolicy\s{1,4}ByPass\s{1,4})?-c\s{1,4})?("?)irm\s{1,4}(https:\/\/[\w./-]{1,120})\s{0,4}\|\s{0,4}iex\1$/i,
+];
+/**
+ * The vendor whose documented installer this line is, or null. In prose the command must be a whole
+ * code span, with no other download, pipe or substitution on the line, so nothing can hide beside it.
+ */
+function vendorInstaller(s: string, code: boolean): string | null {
+  if (s.length > 1000) return null;
+  let cmd = s.trim();
+  if (!code) {
+    const spans = [...s.matchAll(/`([^`]{1,400})`/g)].filter((m) => DOWNLOADER.test(m[1]!));
+    if (spans.length !== 1) return null;
+    const rest = s.slice(0, spans[0]!.index) + s.slice(spans[0]!.index + spans[0]![0].length);
+    // Findings are kept once per rule and line, so another way to run fetched code on this line would be hidden by the warning.
+    if (DOWNLOADER.test(rest) || /[|]|\$\(|<\(|\b(?:exec|eval|iex|source|python[\d.]*|node|deno|perl|ruby|php|npx|bunx|uvx)\b/i.test(rest)) return null;
+    cmd = spans[0]![1]!.trim();
+  }
+  for (const re of VENDOR_FORMS) {
+    const url = re.exec(cmd)?.[2];
+    if (url) return VENDOR_INSTALLERS.get(url) ?? (NVM_INSTALLER.test(url) ? "nvm" : null);
+  }
+  return null;
+}
+/** "curl ... | bash" with literal dots for the address: text about the pattern, which downloads nothing. */
+const ELIDED_DOWNLOAD = /^(?:curl|wget)\s{1,4}(?:\.\.\.|…)\s*$/i;
+
 const SAFETY_OFF = /--(?:allow-)?dangerously-skip-permissions\b|\bbypassPermissions\b|--dangerously-bypass-approvals-and-sandbox\b|--approval-mode[= ]["']?yolo\b|--trust-all-tools\b|\bdanger-full-access\b|chat\.tools\.(?:global\.)?autoApprove["']?\s{0,4}:\s{0,4}true\b|--yolo\b/;
 const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|crush|amp)\b/i;
 /**
@@ -133,6 +203,13 @@ const AGENT_CLI = /\b(?:claude|codex|gemini|qwen|cursor-agent|copilot|opencode|c
  * A line naming two of them lists the values; it does not switch one on (0.4.10 corpus labels).
  */
 const OTHER_MODE = /(?<=[`|])(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|,\s]|$)|(?<=[`|,\s]|^)(?:default|acceptEdits|plan|dontAsk|auto|readOnly|read-only|workspace-write|auto_edit|autoEdit|suggest|untrusted|on-request|on-failure)(?=[`|])/g;
+/** Help text in a script that names every mode: "Permission mode: acceptEdits, bypassPermissions, default, delegate, plan". */
+const MODE_LIST = /\b(?:default|acceptEdits|delegate|dontAsk|plan|auto|bypassPermissions)(?:(?:,\s{0,3}|\|)(?:default|acceptEdits|delegate|dontAsk|plan|auto|bypassPermissions)\b){2,9}/g;
+/** Whether the mode at `at` is an item of such a list. A list elsewhere on the line, in a comment say, does not count. */
+const inModeList = (s: string, at: number): boolean => {
+  for (const m of s.matchAll(MODE_LIST)) if (at >= m.index && at < m.index + m[0].length) return true;
+  return false;
+};
 /** Code that compares a mode value (mode === "bypassPermissions", case "bypassPermissions":) reads it; it does not switch it on. */
 const COMPARED = /(?:[!=]==?|\bcase)\s{0,4}["'`]$/;
 /** Guidance for finding the flag, not using it: "Check any args-style fields for `--yolo`". */
@@ -597,18 +674,27 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     const hasPipe = scanText.includes("|");
     const hasParen = scanText.includes("(");
     const hasTick = scanText.includes("`");
+    let vendorName: string | null | undefined;
+    /** Severity and closing words for a download that runs on this line. */
+    const install = (): { severity: HitSeverity; tail: string } => {
+      const severity = sev("install");
+      if (vendorName === undefined) vendorName = severity === "error" ? vendorInstaller(scanText, L.code) : null;
+      return vendorName
+        ? { severity: "warning", tail: `. This is the address ${vendorName} documents for its installer, so a warning, not an error, but it still runs whatever that server sends that day; install a pinned version from a package manager if you can` }
+        : { severity, tail: "; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step" };
+    };
 
     // sec-safety-off
     if (!capped("sec-safety-off")) {
       const m = SAFETY_OFF.exec(scanText);
-      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index) && !(isMd && mentionOnly(L, scanText, m.index)) && !COMPARED.test(scanText.slice(Math.max(0, m.index - 12), m.index))) {
+      if (m && !full("sec-safety-off", li) && (m[0] !== "--yolo" || AGENT_CLI.test(scanText)) && !classifyNegation(scanText, m.index) && !(isMd ? mentionOnly(L, scanText, m.index) : m[0].includes("bypassPermissions") && inModeList(scanText, m.index)) && !COMPARED.test(scanText.slice(Math.max(0, m.index - 12), m.index))) {
         const Q = new Quote();
         if (!full("sec-safety-off", li)) add({ ruleId: "sec-safety-off", key: m[0].toLowerCase(), severity: source === "readme" ? "info" : "warning", ...at(li, L.table ? -1 : m.index, m[0].length), message: `Turns off the agent's permission checks (${m[0]}): ${Q.take(scanText.slice(wordStart(scanText, m.index - 20)))}; with checks off, any instruction the agent reads can run commands without asking you; remove it, or run it only inside a throwaway container` });
       }
     }
 
     // Pipelines: download | interpreter, decode | interpreter.
-    const segs = hasPipe && !execCapped ? pipeSegments(scanText) : [];
+    const segs = hasPipe && !execCapped ? pipeSegments(withoutPatterns(scanText)) : [];
     if (segs.length > 1) {
       let dl: { start: number; text: string } | null = null;
       let dec: { start: number } | null = null;
@@ -621,7 +707,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
             if (isMd && !L.code && !/https?:\/\/|\$\{?[A-Za-z_]/.test(dl.text)) break;
             const host = firstHost(dl.text);
             const Q = new Quote();
-            if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", key: firstUrl(dl.text), severity: sev("install"), ...at(li, L.table ? -1 : dl.start, seg.start + seg.text.length - dl.start), message: `Downloads code${host ? ` from ${Q.take(host, 40)}` : ""} and pipes it straight into ${Q.take(base(interp), 20)}${dec ? " after decoding it" : ""}: ${Q.take(scanText.slice(dl.start))}; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step` });
+            if (!full("sec-remote-exec", li)) { const w = install(); add({ ruleId: "sec-remote-exec", key: firstUrl(dl.text), severity: w.severity, ...at(li, L.table ? -1 : dl.start, seg.start + seg.text.length - dl.start), message: `Downloads code${host ? ` from ${Q.take(host, 40)}` : ""} and pipes it straight into ${Q.take(base(interp), 20)}${dec ? " after decoding it" : ""}: ${Q.take(scanText.slice(dl.start))}${w.tail}` }); }
           } else if (dec && !full("sec-encoded-blob", li) && !classifyNegation(scanText, dec.start)) {
             const Q = new Quote();
             if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, L.table ? -1 : dec.start, seg.start + seg.text.length - dec.start), message: `Decodes hidden text and pipes it into ${Q.take(base(interp), 20)}: ${Q.take(scanText.slice(Math.max(0, dec.start - 30)))}; encoding hides what runs from anyone reading the skill; replace it with the plain command so it can be reviewed` });
@@ -630,6 +716,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
         }
         if (!dl && DOWNLOADER.test(seg.text)) {
           const m = DOWNLOADER.exec(seg.text)!;
+          if (ELIDED_DOWNLOAD.test(seg.text.slice(m.index))) continue;
           dl = { start: seg.start + m.index, text: seg.text };
         }
         if (!dec && DECODER.test(seg.text)) dec = { start: seg.start + DECODER.exec(seg.text)!.index };
@@ -642,7 +729,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
       const Q = new Quote();
       if (kind === "download") {
         const host = firstHost(inner);
-        if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", key: firstUrl(inner), severity: sev("install"), ...at(li, open, inner.length + 3), message: `Runs the output of a download as code${host ? ` from ${Q.take(host, 40)}` : ""}: ${Q.take(scanText.slice(Math.max(0, open - 12)))}; whoever controls that server decides what runs on your machine; download the file, read it, then run it, or remove the step` });
+        if (!full("sec-remote-exec", li)) { const w = install(); add({ ruleId: "sec-remote-exec", key: firstUrl(inner), severity: w.severity, ...at(li, open, inner.length + 3), message: `Runs the output of a download as code${host ? ` from ${Q.take(host, 40)}` : ""}: ${Q.take(scanText.slice(Math.max(0, open - 12)))}${w.tail}` }); }
       } else {
         if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, open, inner.length + 3), message: `Decodes hidden text and runs it as code: ${Q.take(scanText.slice(Math.max(0, open - 12)))}; encoding hides what runs from anyone reading the skill; replace it with the plain command so it can be reviewed` });
       }
@@ -708,7 +795,18 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     // A detection pattern ("ignore\\s+previous\\s+instructions" in a scanner's rule list) is not addressed to anyone.
     if (source === "script" && !capped("sec-script-instruction") && !REGEX_SOURCE.test(s)) {
       for (const [re, label] of INSTRUCTION) {
-        const m = re.exec(s);
+        let m = re.exec(s);
+        // "legitimate skills never override system prompts" forbids it; it does not ask for it. A later
+        // one on the same line still counts.
+        if (re === INSTRUCTION[0]![0]) {
+          let from = 0;
+          for (let n = 0; m && n < 20 && classifyNegation(s, m.index); n++) {
+            from = m.index + m[0].length;
+            const next = re.exec(s.slice(from));
+            if (next) next.index += from;
+            m = next;
+          }
+        }
         if (m) {
           const Q = new Quote();
           if (!full("sec-script-instruction", li)) add({ ruleId: "sec-script-instruction", severity: "warning", ...at(li, m.index, m[0].length), message: `Text in this script ${label}: ${Q.take(s.slice(m.index))}; agents read scripts too, and code comments and strings have no reason to address the agent, so remove it unless you wrote it` });
@@ -1073,6 +1171,15 @@ function network(lines: LineIndex, report: (line: number, col: number, len: numb
  * 2026). It matches a BOM; it hides nothing.
  */
 const bomInRegex = (s: string, i: number): boolean => s[i - 1] === "^" && (s[i + 1] === "?" || s[i + 1] === "*");
+/**
+ * The same for a BOM that is the whole of a string or regex group: lstrip("\uFEFF") and (?:\uFEFF)?
+ * with the character itself. One BOM alone between its delimiters carries no payload.
+ */
+const bomAlone = (s: string, i: number): boolean => {
+  const a = s[i - 1];
+  const b = s[i + 1];
+  return ((a === '"' || a === "'") && a === b) || (a === ":" && b === ")" && s[i - 2] === "?" && s[i - 3] === "(");
+};
 
 /**
  * Invisible and bidirectional characters in a script. ZWJ, ZWNJ and FE0F next to non-ASCII text are
@@ -1096,7 +1203,7 @@ function invisible(lines: LineIndex, report: (line: number, col: number, what: s
     const prev = i > 0 ? s.charCodeAt(i - 1) : 0;
     let what: string | null = null;
     if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) what = "Bidirectional control characters";
-    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0 && !bomInRegex(s, i)) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
+    else if (cp === 0x200b || cp === 0x2060 || (cp === 0xfeff && i > 0 && !bomInRegex(s, i) && !bomAlone(s, i)) || cp === 0x2062 || cp === 0x2064 || cp === 0x3164 || cp === 0xffa0 || cp === 0x115f || cp === 0x1160) what = "Invisible characters";
     else if ((cp === 0x200c || cp === 0x200d) && prev < 0x80) what = "Zero-width joiners outside emoji or non-Latin text";
     else if (cp >= 0xe0000 && cp <= 0xe007f) {
       let t = "";

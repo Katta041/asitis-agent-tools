@@ -13,12 +13,28 @@ const plural = (count: number, word: string): string => `${n(count)} ${count ===
 /**
  * "Linted 12 files: 1 error, 3 warnings, 2 notes, 4 suppressed." Same wording as lint_steering.
  * docs/cli-contract.md: ", N suppressed" is added only when N is above 0, also after "no issues found".
+ * `nothing` replaces it when a walk linted no file: "Linted 0 files: no issues found" read as a pass.
  */
-export function summaryLine(s: LintSummary): string {
+export function summaryLine(s: LintSummary, nothing?: string): string {
+  if (nothing) return nothing;
   const head = `Linted ${plural(s.files, "file")}`;
   const sup = s.suppressed > 0 ? `, ${n(s.suppressed)} suppressed` : "";
   if (s.errors + s.warnings + s.notes === 0) return `${head}: no issues found${sup}.`;
   return `${head}: ${plural(s.errors, "error")}, ${plural(s.warnings, "warning")}, ${plural(s.notes, "note")}${sup}.`;
+}
+
+/**
+ * What to say when a walk of the root linted nothing, or undefined when it linted something. `root` is
+ * the folder as the user gave it; an absolute one is shown by its last part only.
+ */
+export function nothingLinted(p: { discovered: boolean; results: readonly unknown[]; failures: readonly unknown[]; foundCount: number }, root: string): string | undefined {
+  if (!p.discovered || p.results.length) return undefined;
+  if (p.failures.length) return `No files linted: ${plural(p.failures.length, "steering file")} could not be read.`;
+  if (p.foundCount) return `No files linted: the config ignores ${p.foundCount === 1 ? "the only steering file" : `the ${n(p.foundCount)} steering files`} found.`;
+  const parts = root.split(/[\\/]/).filter(Boolean);
+  const absolute = /^(?:[\\/]|[A-Za-z]:)/.test(root);
+  const where = root === "." || root === "./" || !parts.length ? "the current folder" : q(absolute ? parts[parts.length - 1]! : root, 200);
+  return `No steering files found in ${where}, so nothing was linted. Run asitis at the root of your repository, or pass the folder with --root.`;
 }
 
 /**
@@ -32,6 +48,8 @@ export function textPath(p: string): string {
 }
 
 export interface TextOptions {
+  /** Printed in place of the summary line when nothing was linted (nothingLinted). */
+  nothing?: string;
   /** No summary line and no notes. */
   quiet?: boolean;
   /** One-line notices printed after the summary. */
@@ -51,7 +69,7 @@ export function formatText(report: LintReport, opts: TextOptions = {}): string {
   }
   if (!opts.quiet) {
     if (lines.length) lines.push("");
-    lines.push(summaryLine(report.summary));
+    lines.push(summaryLine(report.summary, opts.nothing));
   }
   for (const a of opts.alerts ?? []) lines.push(esc(a, 800));
   if (!opts.quiet) for (const note of opts.notes ?? []) lines.push(esc(note, 400));

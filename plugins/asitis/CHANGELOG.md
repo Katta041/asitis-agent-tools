@@ -4,6 +4,15 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-26
+
+### Fixed
+- `/asitis:md-lint` has far fewer false alarms on repos it hasn't seen, mostly frontmatter that Claude Code reads fine and code blocks in nested lists.
+
+### Changed
+- In a folder with no steering files it says that, instead of `Linted 0 files`.
+- The bundled server and CLI are `@asitis/mcp` 0.4.17. The MCP tools are the same as in 0.4.16.
+
 ## [0.4.16] - 2026-12-23
 
 ### Added

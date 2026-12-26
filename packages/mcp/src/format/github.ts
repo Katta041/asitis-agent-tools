@@ -37,6 +37,8 @@ export interface GithubOptions {
    * attention there. They still count in the summary line.
    */
   annotateNotes?: boolean;
+  /** Printed in place of the summary line when nothing was linted (nothingLinted in text.ts). */
+  nothing?: string;
   /** Shown as ::warning even with quiet: security findings the config or baseline hid. */
   alerts?: readonly string[];
   /** Shown as ::warning even with quiet: the walk stopped at a limit, so some files were not linted. */
@@ -67,7 +69,7 @@ export function formatGithub(report: LintReport, opts: GithubOptions = {}): stri
   if (opts.partial) lines.push(`::warning title=${escapeProperty("asitis: partial run")}::${escapeData(esc(opts.partial, 800))}`);
   if (!opts.quiet) {
     for (const note of opts.notes ?? []) lines.push(`::notice::${escapeData(esc(note, 400))}`);
-    lines.push(`asitis: ${summaryLine(report.summary)}`);
+    lines.push(`asitis: ${summaryLine(report.summary, opts.nothing)}`);
     if (hiddenNotes) lines.push(`asitis: ${hiddenNotes.toLocaleString("en-US")} ${hiddenNotes === 1 ? "note is" : "notes are"} not shown as annotations; add --annotate-notes to show ${hiddenNotes === 1 ? "it" : "them"}`);
   }
   return lines.length ? `${lines.join("\n")}\n` : "";

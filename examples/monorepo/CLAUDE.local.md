@@ -1,3 +1,3 @@
 # My notes
 
-See @guide.md: for the review checklist.
+See (@guide.md) for the review checklist.

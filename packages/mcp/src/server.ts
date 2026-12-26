@@ -196,8 +196,11 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     if (timedOut) cutParts.push(`Stopped at the time limit after ${plural(results.length, "file")}; pass paths to lint the rest.`);
     if (walkNote) cutParts.push(walkNote);
     const cut = cutParts.length ? ` ${cutParts.join(" ")}` : "";
+    const none = discovered && !results.length && !failures.length;
     const lines: string[] = [
-      allClean && results.length === 1
+      none
+        ? `${foundCount ? `Nothing was linted: ${foundCount === 1 ? "the config ignores the only steering file found." : `the config ignores the ${n(foundCount)} steering files found.`}` : "No steering files found under the allowed folder, so nothing was linted."}${cut}`
+        : allClean && results.length === 1
         ? `Linted ${dp(results[0]!.path)}: no issues found.${cut}`
         : allClean && results.length
           ? `Linted ${plural(results.length, "file")}: no issues found.${cut}`
@@ -206,7 +209,6 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     if (allClean && results.length === 1) {
       return { content: [{ type: "text", text: [lines[0]!, ...tail].join("\n") }], structuredContent: { summary: summaryOf({ files: 1, errors: 0, warnings: 0, info: 0, truncated }), files: results, failures } };
     }
-    if (discovered && !results.length) lines.push("No steering files found under the allowed folder.");
     // Most important first: files with errors, then warnings, then notes only; clean files go on one line at the end.
     const rank = (r: LintResult): number => (live(r).some((i) => i.severity === "error") ? 0 : live(r).some((i) => i.severity === "warning") ? 1 : 2);
     const withIssues = results.filter((r) => live(r).length).sort((a, b) => rank(a) - rank(b));

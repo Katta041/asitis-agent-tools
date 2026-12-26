@@ -67,6 +67,8 @@ export interface LocalFile {
   pattern: string;
   /** Sign-in credentials: an error, not a warning. */
   credential: boolean;
+  /** The file can hold credentials but may not, and AsItIs never opens it, so the message says to look. */
+  unread?: boolean;
   /** Report once per folder (agent-memory-local): the folder path. */
   group?: string;
 }
@@ -90,7 +92,7 @@ export function localAgentFile(rel: string): LocalFile | null {
     if (base === ".credentials.json") return { what: "Claude Code sign-in credentials", pattern: "**/.claude/.credentials.json", credential: true };
   }
   if (base === "CLAUDE.local.md") return { what: "personal Claude Code instructions, which the Claude Code docs say to keep out of git", pattern: "CLAUDE.local.md", credential: false };
-  if (base === ".claude.json") return { what: "Claude Code's own state file (account details, MCP servers and per-project history)", pattern: ".claude.json", credential: true };
+  if (base === ".claude.json") return { what: "Claude Code's own state file (account details, MCP servers and per-project history)", pattern: ".claude.json", credential: true, unread: true };
   if (parent === ".codex" && base === "auth.json") return { what: "Codex sign-in credentials", pattern: "**/.codex/auth.json", credential: true };
   if (parent === ".gemini" && base === "oauth_creds.json") return { what: "Gemini CLI sign-in credentials", pattern: "**/.gemini/oauth_creds.json", credential: true };
   const mem = parts.indexOf("agent-memory-local");
@@ -350,7 +352,9 @@ function reportLocal(ctx: CheckContext, found: Array<{ file: LocalFile; rel: str
   for (const { file, rel } of found.slice(0, MAX_FINDINGS)) {
     const at = file.group ?? rel;
     const where = file.group ? `${shown(at)}/ (${shown(rel)} and anything else in it)` : shown(rel);
-    const message = file.credential
+    const message = file.unread
+      ? `${where} has the name of ${file.what}, and no .gitignore in the repo covers it. AsItIs never opens this file, so check it: the real one can hold an API key. If it does, revoke the key and delete the file from the repo; either way add "${file.pattern}" to .gitignore. Project settings belong in .claude/settings.json`
+      : file.credential
       ? `${where} is ${file.what}, and no .gitignore in the repo covers it; anyone who can read the repo can sign in as its owner. Sign out or revoke it, delete it from the repo, and add "${file.pattern}" to .gitignore`
       : `${where} holds ${file.what}, and no .gitignore in the repo covers it, so a clone, a sandbox or a second machine commits it; add "${file.pattern}" to .gitignore, and if git already tracks it, run git rm --cached on it and rotate any password or token it held`;
     ctx.report(rel, fileIssue(rel, { severity: file.credential ? "error" : "warning", rule: "local-agent-file-not-ignored", message }), { kind: "agent-config", lineText: () => "" });

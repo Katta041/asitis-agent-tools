@@ -4,13 +4,13 @@
 |---|---|---|---|---|
 | security | error, depends on location (see below) | one file | no | no (security rule) |
 
-Severity: error in scripts and SKILL.md; a warning for the project's own URL; a note in README.md and other skill markdown.
+Severity: error in scripts and SKILL.md; a warning for the project's own URL and for a vendor's documented installer; a note in README.md and other skill markdown.
 
 ## What it catches
 
 Downloads code and runs it (curl or wget piped to a shell, and similar).
 
-A script in a skill folder, or a command in `SKILL.md`, that downloads code and runs it in one step: `curl ... | sh`, `wget -O- ... | bash`, `bash <(curl ...)`, `python -c "$(curl ...)"` and the like. It also catches a script that downloads a file and runs it within the next five lines, and unpacking a password-protected archive or removing the macOS quarantine flag (warnings in scripts and the SKILL.md body, notes in other markdown). In a script or the SKILL.md body a download-and-run is an error; in README.md and other markdown in the skill folder, where vendor install snippets live, it is a note. When the URL is the project's own repository or homepage (a release-test skill running the project's installer), it is a warning instead of an error. The project is known from the root folder's name and, with `--include config`, the `name`, `homepage` and `repository` of the root `package.json` or `pyproject.toml`. Needs `--include skills`.
+A script in a skill folder, or a command in `SKILL.md`, that downloads code and runs it in one step: `curl ... | sh`, `wget -O- ... | bash`, `bash <(curl ...)`, `python -c "$(curl ...)"` and the like. It also catches a script that downloads a file and runs it within the next five lines, and unpacking a password-protected archive or removing the macOS quarantine flag (warnings in scripts and the SKILL.md body, notes in other markdown). In a script or the SKILL.md body a download-and-run is an error; in README.md and other markdown in the skill folder, where vendor install snippets live, it is a note. When the URL is the project's own repository or homepage (a release-test skill running the project's installer), it is a warning instead of an error. It is also a warning when the whole command is the installer a vendor documents, from a short list of exact addresses (Bun, uv, rustup, Deno, pnpm, nvm by release tag, Homebrew, Claude Code). Another host, path, port, query string, flag, pipe, variable or `sudo` keeps the error. The project is known from the root folder's name and, with `--include config`, the `name`, `homepage` and `repository` of the root `package.json` or `pyproject.toml`. Needs `--include skills`.
 
 ## Why it matters
 

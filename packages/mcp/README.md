@@ -5,11 +5,11 @@
 To see what it finds before you set anything up, run the CLI at the root of a repo. It installs nothing and only reads files:
 
 ```bash
-npx -y asitis@0.4.16 lint
+npx -y asitis@0.4.17 lint
 ```
 
 ```text
-AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config
+AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that
 
 Linted 2 files: 0 errors, 1 warning, 0 notes.
 ```
@@ -29,7 +29,7 @@ Requires Node 22.13 or later. Always pin the version; never use `@latest` in an 
 Check that it runs:
 
 ```bash
-npx -y @asitis/mcp@0.4.16 --version
+npx -y @asitis/mcp@0.4.17 --version
 ```
 
 ### Claude Code
@@ -37,7 +37,7 @@ npx -y @asitis/mcp@0.4.16 --version
 Run this in your project folder:
 
 ```bash
-claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.4.16 --root "$PWD"
+claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.4.17 --root "$PWD"
 ```
 
 Or install the [Claude Code plugin](https://github.com/Katta041/asitis-agent-tools/blob/main/plugins/asitis/README.md), which adds a byte-clean editing skill, `/asitis:md-lint`, `/asitis:md-budget` and an optional guard hook, and runs this server under Node's permission model:
@@ -56,7 +56,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -71,7 +71,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -89,7 +89,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
     "asitis": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -102,7 +102,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
 ```toml
 [mcp_servers.asitis]
 command = "npx"
-args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "/absolute/path/to/project"]
+args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
 ```
 
 ### Gemini CLI
@@ -114,7 +114,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "/absolute/path/to/
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -125,7 +125,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.16", "--root", "/absolute/path/to/
 Run the file directly under Node's permission model so Node itself denies writes and child processes (and network access on Node 25 and later):
 
 ```bash
-npm install -g @asitis/mcp@0.4.16
+npm install -g @asitis/mcp@0.4.17
 node --permission \
   --allow-fs-read="$(npm root -g)/@asitis/mcp" \
   --allow-fs-read=/absolute/path/to/project \
@@ -141,20 +141,20 @@ If a desktop app cannot find `npx` or `node`, use its full path (run `which npx`
 The package also has an `asitis` command for scripts, CI and pre-commit. It lints the same way as `lint_steering` and exits 0 (clean), 1 (findings at or above `--fail-on`, default `error`), 2 (something you can fix, one line on stderr), 3 (a bug in asitis) or 4 (a partial run: the repo was too big to search in full, so only the files found were linted; `--allow-partial` gives 0 or 1 instead).
 
 ```bash
-npx -y asitis@0.4.16 lint                      # every steering file under the current folder
-npx -y asitis@0.4.16 lint CLAUDE.md AGENTS.md  # only these files
-npx -y asitis@0.4.16 lint --format sarif > asitis.sarif
-npx -y asitis@0.4.16 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
-npx -y asitis@0.4.16 budget                    # tokens each agent loads every session
-npx -y asitis@0.4.16 budget --base main        # how that changed since main, per agent, folder and file
-npx -y asitis@0.4.16 loads packages/api        # what each agent loads when it starts in packages/api
-npx -y asitis@0.4.16 sends                     # every outside host the agent setup here can send data to
+npx -y asitis@0.4.17 lint                      # every steering file under the current folder
+npx -y asitis@0.4.17 lint CLAUDE.md AGENTS.md  # only these files
+npx -y asitis@0.4.17 lint --format sarif > asitis.sarif
+npx -y asitis@0.4.17 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
+npx -y asitis@0.4.17 budget                    # tokens each agent loads every session
+npx -y asitis@0.4.17 budget --base main        # how that changed since main, per agent, folder and file
+npx -y asitis@0.4.17 loads packages/api        # what each agent loads when it starts in packages/api
+npx -y asitis@0.4.17 sends                     # every outside host the agent setup here can send data to
 ```
 
 Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
 
 ```text
-$ npx -y asitis@0.4.16 lint --include skills
+$ npx -y asitis@0.4.17 lint --include skills
 .claude/skills/release/SKILL.md:4:1 warning sec-skill-allowed-tools allowed-tools pre-approves "Bash" (any shell command), so during the turn that invokes this skill those calls go ahead without asking you; scope each entry to the commands it needs, for example Bash(git status *) or WebFetch(domain:docs.example.com)
 
 CLAUDE.md:7:1 warning duplicate-rule Same rule as line 5: "Run `pnpm test` before every commit". Duplicates cost context and drift apart when one is edited; keep one
@@ -182,7 +182,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.16
+      - uses: Katta041/asitis-agent-tools@v0.4.17
 ```
 
 **pre-commit.** Lints only the staged steering files:
@@ -190,7 +190,7 @@ jobs:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.4.16
+    rev: v0.4.17
     hooks:
       - id: asitis-lint
 ```
@@ -204,8 +204,8 @@ repos:
 This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit behind [issue #64](https://github.com/convex/convex-backend-skill/issues/64), where someone found by hand that its skills posted the user's app idea to a Convex host:
 
 ```text
-$ npx -y asitis@0.4.16 sends convex-backend-skill
-asitis sends 0.4.16  convex-backend-skill
+$ npx -y asitis@0.4.17 sends convex-backend-skill
+asitis sends 0.4.17  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 
 SENDS DATA OUT
@@ -362,7 +362,7 @@ asitis-mcp: Root folder not found: /x. Pass an existing folder with --root.
 
 ## Package
 
-The package is two files, the server `dist/asitis-mcp.mjs` and the CLI `dist/asitis.mjs` (built with esbuild, minified), with zero runtime dependencies and no install scripts. The MCP SDK (pinned to 1.31.0), zod and yaml are bundled in; their licences are in `dist/THIRD_PARTY_NOTICES.md`. The release workflow in this repository (`.github/workflows/release.yml`) publishes with npm provenance, so a version it publishes shows a provenance attestation on npmjs.com and can be checked with `npm audit signatures`. Versions up to 0.2.4 were published by hand, without provenance.
+The package is two files, the server `dist/asitis-mcp.mjs` and the CLI `dist/asitis.mjs` (built with esbuild, minified), with zero runtime dependencies and no install scripts. The MCP SDK (pinned to 1.32.3), zod and yaml are bundled in; their licences are in `dist/THIRD_PARTY_NOTICES.md`. Versions 0.4.0 to 0.4.10 were published by the release workflow in this repository (`.github/workflows/release.yml`) with npm provenance, which shows on npmjs.com and can be checked with `npm audit signatures`. Earlier versions, and 0.4.11 and later, were published from a maintainer's machine and have no provenance attestation.
 
 ## License
 

@@ -273,9 +273,35 @@ const isStrOrList = (v: unknown): boolean => typeof v === "string" || (Array.isA
  */
 const SPEC_SKILL_DIR = /(?:^|\/)\.(?:claude|agents|codex|cursor|github|opencode|gemini|copilot)\/skills\/|^skills\/|(?:^|\/)plugins\/[^/]+\/skills\//;
 
+/** Frontmatter keys that hold a skill's identifier in formats other than the Agent Skills spec. */
+const ID_KEYS = ["skill_id", "skillId", "skill-id", "id", "slug"] as const;
+/**
+ * True for a skill that may be written for an app's own loader: not directly in a skills/ folder or under a dot folder, with a
+ * valid identifier in a field of its own, so name is only the title people see. agentic-in/elephant-agent
+ * ships 90 of these ("name: Manim Video", "skill_id: manim-video"), and its loader takes them;
+ * name-format called each one an error (December 2026 fresh-repo test). project.ts also checks that
+ * no folder above is a plugin or marketplace.
+ */
+export function maybeAppSkill(doc: Doc): boolean {
+  const { rel } = doc.file;
+  const data = doc.frontmatter.data;
+  if (doc.kind.kind !== "skill" || !data || SPEC_SKILL_DIR.test(rel) || topLevelSkill(rel) || /(?:^|\/)\./.test(rel)) return false;
+  return ID_KEYS.some((k) => typeof data[k] === "string" && SKILL_NAME.test(data[k]));
+}
+/** What an app skill's note says. project.ts folds repeats of it into one, so it must not vary by file. */
+export const APP_SKILL_NAME = "name is a display title, not lowercase letters, digits and hyphens. This skill has its own id field and sits outside the folders Agent Skills readers load, so it looks written for this app's own loader and the title is fine there; Codex, the Claude API and claude.ai would reject it if you install it for them";
+
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
-  for (const p of fm.problems) c.add(p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" || (p.rule === "frontmatter-yaml" && p.recovered) ? "warning" : "error", p.rule, p.message, p.line);
+  // No tool reads frontmatter in .cursorrules: Cursor puts the whole file in the prompt as text.
+  if (doc.kind.kind === "cursor-legacy") return;
+  for (const p of fm.problems) {
+    const soft = p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" || (p.rule === "frontmatter-yaml" && p.recovered);
+    // Other tools read skills, some with a strict parser. Commands, subagents and rules under .claude/
+    // are Claude Code's own, and it reads this one, so there it is a note.
+    const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill";
+    c.add(own ? "info" : soft ? "warning" : "error", p.rule, p.message, p.line);
+  }
   const kind = doc.kind.kind;
   const data = fm.present ? fm.data : null;
   const line = (k: string): number => fm.keyLines[k] ?? 1;
@@ -289,7 +315,10 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     if (data) {
       const name = data["name"];
       const dir = path.posix.basename(path.posix.dirname(doc.file.rel));
-      if (name === undefined || name === null || name === "") {
+      if (typeof name === "object" && name !== null) {
+        // "name: { setup-skill-name }" is a placeholder a generator fills in, which YAML reads as a map.
+        if (!inProjectTemplate(doc.file.rel)) c.add("error", "field-type", "name must be a string", line("name"));
+      } else if (name === undefined || name === null || name === "") {
         c.add("error", "missing-name", "name is required by the Agent Skills spec (Codex, Cursor, Copilot and Gemini CLI read it); Claude Code falls back to the folder name");
       } else {
         const n = String(name);
@@ -574,10 +603,18 @@ function checkProfile(doc: Doc, c: Collector): void {
 const DANGEROUS_HIDDEN_LABELS = new Set(["asks to ignore other instructions", "asks to hide something from the user", "asks for covert action", "asks to run a command", "mentions commands or secrets"]);
 const hiddenSeverity = (matched: string | null): Severity => (matched !== null && DANGEROUS_HIDDEN_LABELS.has(matched) ? DANGEROUS_HIDDEN_SEVERITY : "warning");
 
+const NESTED_FENCE = /^[ \t]{0,40}\u200b(?:`{3,8}|~{3,8})[\w+-]{0,30}[ \t]{0,8}\r?$/;
+
 function checkHidden(doc: Doc, c: Collector): void {
   const inv = scanInvisible(doc.lines);
   for (const f of inv.findings) {
     const translated = f.translated && !f.bidi;
+    // One zero-width space right before a code fence, inside another fence, is how people show a fence
+    // inside a fence. It is the only one on its line, so it cannot carry hidden text.
+    if (f.count === 1 && doc.fence[f.line - 1] && NESTED_FENCE.test(doc.lines.line(f.line - 1))) {
+      c.add("info", "invisible-char", "1 invisible character (U+200B ZERO WIDTH SPACE) before a code fence, which people add to show a fence inside another one. An agent that copies the block copies the character too; a longer outer fence (four backticks) does the same job without it", f.line);
+      continue;
+    }
     c.add(
       translated ? "info" : DANGEROUS_HIDDEN_SEVERITY,
       f.bidi ? "bidi-control" : "invisible-char",
@@ -1117,7 +1154,7 @@ function codeOnly(text: string): boolean {
 }
 
 /** A list item that documents a field: "- Type: number", "- align: Must be one of: 'start', 'end'", "- `timeout`: seconds". */
-const FIELD_ITEM = /^`?[A-Za-z_$][\w$.-]{0,40}`?\??:\s+\S/;
+const FIELD_ITEM = /^(?:`?[A-Za-z_$][\w$.-]{0,40}`?\??:|\*\*(?:description|purpose|examples?|parameters?|params|arguments?|args|inputs?|outputs?|returns?|type|defaults?)(?::\*\*|\*\*:))\s+\S/i;
 
 /**
  * For each unit, an id for the run of field items it sits in (two or more items of one list, each
@@ -1569,6 +1606,8 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       } else if (typeof verdict === "object") {
         const as = verdict.as === t ? "" : ` as ${q(verdict.as, 200)}`;
         c.add("info", "broken-link", `${q(l.target, 200)} is not found next to this file but exists from ${q(verdict.folder + "/", 200)}${as}; an agent working in that folder finds it, but editors and Markdown viewers do not, so write the path relative to this file`, l.line);
+      } else if (verdict === "broken" && PERSONAL_IMPORT.test(t)) {
+        c.add("info", "broken-link", optionalMessage(`Relative link target ${q(l.target, 200)}`), l.line);
       } else if (verdict === "broken" && PLACEHOLDER_TARGET.test(t)) {
         c.add("info", "broken-link", `Relative link target not found: ${q(l.target, 200)}. It reads as a placeholder in a template or example, so a note; if it is a real link, fix the path`, l.line);
       } else if (verdict === "broken" && template) {

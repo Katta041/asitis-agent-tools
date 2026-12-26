@@ -236,13 +236,13 @@ describe("frontmatter-yaml", () => {
     expect(f[0]!.message).toMatch(/Claude Code still reads it/);
     expect(fm("---\nname: a\ndescription: Use when: asked.\n---\n").problems[0]).toMatchObject({ rule: "frontmatter-yaml", recovered: true });
   });
-  test("YAML that stays broken after quoting, and other file kinds, are still errors", async () => {
+  test("YAML that stays broken after quoting is still an error; a subagent Claude Code reads is a note", async () => {
     const root = project({
-      ".claude/skills/a/SKILL.md": "---\nname: a\ndescription: [unclosed\n---\n\nBody.\n",
+      ".claude/skills/a/SKILL.md": "---\nname: a\ndescription: \"unclosed\n---\n\nBody.\n",
       ".claude/agents/b.md": "---\nname: b\ndescription: Reviews. Use when: asked.\n---\n\nBody.\n",
     });
     expect(of(await lint(root), "frontmatter-yaml").map((x) => [x.path, x.severity])).toEqual([
-      [".claude/agents/b.md", "error"],
+      [".claude/agents/b.md", "note"],
       [".claude/skills/a/SKILL.md", "error"],
     ]);
   });

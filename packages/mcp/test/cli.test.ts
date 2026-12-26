@@ -390,3 +390,50 @@ describe("budget", () => {
   });
   test("a missing file is exit 2", () => expectUserError(cli(["budget", "--root", FIXTURE_REPO, "NOPE.md"], FIXTURE_REPO), /^asitis: NOPE\.md: file not found\n$/));
 });
+
+describe("a run that lints nothing says so", () => {
+  const NONE = "No steering files found in the current folder, so nothing was linted. Run asitis at the root of your repository, or pass the folder with --root.";
+  const outside = { "README.md": "# Hi\n" };
+
+  test("text, github, json and sarif, all exit 0", () => {
+    const dir = tmp(outside);
+    expect(cli(["lint"], dir)).toEqual({ code: 0, out: `${NONE}\n`, err: "" });
+    expect(cli(["lint", "--format", "github"], dir)).toEqual({ code: 0, out: `asitis: ${NONE}\n`, err: "" });
+    const j = cli(["lint", "--format", "json"], dir);
+    expect([j.code, JSON.parse(j.out).summary.files, j.err]).toEqual([0, 0, `asitis: ${NONE}\n`]);
+    const s = cli(["lint", "--format", "sarif"], dir);
+    expect([s.code, JSON.parse(s.out).runs[0].results.length, s.err]).toEqual([0, 0, `asitis: ${NONE}\n`]);
+  });
+
+  test("--quiet stays silent, --fail-on does not change the exit code, --fix-preview says it too", () => {
+    const dir = tmp(outside);
+    expect(cli(["lint", "--quiet"], dir)).toEqual({ code: 0, out: "", err: "" });
+    expect(cli(["lint", "--fail-on", "note"], dir).code).toBe(0);
+    expect(cli(["lint", "--fix-preview"], dir).err).toContain(NONE);
+  });
+
+  test("a folder given with --root is named, an absolute one by its last part only", () => {
+    const dir = tmp({ "pkg/README.md": "# Hi\n" });
+    expect(cli(["lint", "--root", "pkg"], dir).out).toMatch(/^No steering files found in "pkg", so/);
+    const abs = cli(["lint", "--root", path.join(dir, "pkg")], REPO).out;
+    expect(abs).toMatch(/^No steering files found in "pkg", so/);
+    expect(abs).not.toContain(path.basename(dir));
+  });
+
+  test("files the config ignores are not called missing", () => {
+    const dir = tmp({ "CLAUDE.md": "# P\n", ".asitisrc.json": '{"ignore":["CLAUDE.md"]}\n' });
+    expect(cli(["lint"], dir).out).toBe("No files linted: the config ignores the only steering file found.\n");
+  });
+
+  test("it earns no README badge", () => {
+    const r = cli(["lint", "--badge"], tmp(outside));
+    expect(r.out).toBe(`${NONE}\n`);
+    expect(r.err).toContain("no badge yet: nothing was linted");
+  });
+
+  test("a config finding with no markdown file is still a normal report", () => {
+    const r = cli(["lint", "--include", "config"], tmp({ ".claude/settings.json": '{"hooks":{"PreToolCall":[]}}\n' }));
+    expect(r.out).toContain("hook-event-unknown");
+    expect(r.out).toContain("Linted 1 file: 0 errors, 1 warning, 0 notes.");
+  });
+});

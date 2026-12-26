@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | format | warning, varies (see below) | one file | no | yes |
 
-Severity: warning; a note when the path works from the repository root but not from the file; a note in a project template folder (templates/, app-template-*/), whose links point into the project it creates.
+Severity: warning; a note when the path works from the repository root but not from the file, or names a personal file such as x.local.md; a note in a project template folder (templates/, app-template-*/), whose links point into the project it creates.
 
 ## What it catches
 

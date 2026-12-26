@@ -162,7 +162,7 @@ async function looseSkills(ctx: CheckContext, f: Files): Promise<void> {
     reportAt(ctx, f, rel, fileIssue(rel, {
       severity: "warning",
       rule: "skill-not-in-folder",
-      message: `${dp(rel)} sits loose in the skills folder. ${h.who} only loads skills from ${dp(h.holder)}/<name>/SKILL.md, so it never loads this file${tested}. Move it to ${dp(`${h.holder}/${stem}/SKILL.md`)} with name and description in its frontmatter${command}`,
+      message: `${dp(rel)} sits loose in the skills folder. ${h.who} only ${h.who.includes(" and ") ? "load" : "loads"} skills from ${dp(h.holder)}/<name>/SKILL.md, so ${h.who.includes(" and ") ? "they never load" : "it never loads"} this file${tested}. Move it to ${dp(`${h.holder}/${stem}/SKILL.md`)} with name and description in its frontmatter${command}`,
     }));
   }
 }

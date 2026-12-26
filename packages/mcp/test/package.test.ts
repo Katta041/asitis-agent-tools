@@ -58,7 +58,7 @@ describe("npm package", () => {
   });
   test("every dev dependency is pinned to an exact version, SDK included", () => {
     for (const [name, v] of Object.entries(pkg.devDependencies as Record<string, string>)) expect(v, name).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(pkg.devDependencies["@modelcontextprotocol/sdk"]).toBe("1.32.2");
+    expect(pkg.devDependencies["@modelcontextprotocol/sdk"]).toBe("1.32.3");
   });
   test("version constant matches package.json", () => expect(VERSION).toBe(pkg.version));
   test("npm links: the site home, the repo folder of each package, and the issue tracker", () => {
