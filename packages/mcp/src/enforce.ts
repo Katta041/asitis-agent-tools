@@ -33,6 +33,9 @@
 //   script that opens the file.
 // - A deny or ask rule held under --permission-mode bypassPermissions.
 // - A PreToolUse hook on Bash that exits 2 blocked git push, git -C . push and sh -c 'git push'.
+// - permissions.defaultMode in the project file, with nothing allowed on the command line:
+//   acceptEdits let Edit and Write run unprompted (git push, git commit and terraform still needed
+//   approval); auto and bypassPermissions changed nothing; dontAsk refused every call.
 // - Settings are per start folder: a deny rule in sub/.claude/settings.json did nothing for a session
 //   started at the root, and the root's rule did nothing for one started in sub/.
 // Docs: https://code.claude.com/docs/en/permissions ("What a Bash rule doesn't match", "Read and
@@ -49,8 +52,10 @@ export interface Action {
   rules: string[];
   /** Example commands or paths the action stands for; existing rules are matched against these. */
   probes: string[];
-  /** Lower-case text a related rule would contain ("git push"); a looser match than the probes. */
+  /** Lower-case text a related rule would contain ("git reset --hard", ".env"); a looser match than the probes. */
   hint: string;
+  /** For the fixed actions: every pattern must be in a rule's text for it to count as related. */
+  related?: RegExp[];
   /** What the suggested rules do not stop, in a few words. */
   gap: string;
 }
@@ -110,7 +115,8 @@ function forcePush(withLease: boolean): Action {
       ? ["Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f*)", "Bash(git push * -f*)"]
       : ["Bash(git push *--force*)", "Bash(git push -f*)", "Bash(git push * -f*)"],
     probes: ["git push --force", "git push -f", "git push --force origin main", "git push origin main --force"],
-    hint: "git push",
+    hint: "git push --force",
+    related: [/git push/, /--force|(?:^|\s)-f\b/],
     gap: `${withLease ? "--force-with-lease still runs; " : "this also stops --force-with-lease; "}git -C . push and sh -c are not matched`,
   };
 }
@@ -121,7 +127,8 @@ function pushTo(branch: string): Action {
     label: `push to ${branch}`,
     rules: [`Bash(git push * ${branch})`, `Bash(git push * ${branch} *)`],
     probes: [`git push origin ${branch}`],
-    hint: "git push",
+    hint: `git push origin ${branch}`,
+    related: [/git push/, new RegExp(`\\b${branch}\\b`)],
     gap: `a bare git push from a checkout of ${branch}, HEAD:${branch} and git -C . push are not matched, so keep branch protection on the server`,
   };
 }
@@ -140,7 +147,8 @@ const RM_RF: Action = {
   label: "rm -rf",
   rules: ["Bash(rm *-rf*)", "Bash(rm *-fr*)"],
   probes: ["rm -rf x", "rm -fr x"],
-  hint: "rm -",
+  hint: "rm -rf",
+  related: [/\brm -[a-z]*r/i],
   gap: "rm -r -f, rm -Rf and sh -c are not matched",
 };
 
@@ -168,12 +176,12 @@ function commandAction(raw: string, solo: boolean): Action | null {
   const flags = tokens.filter((t) => t.startsWith("-"));
   const lower = tokens.join(" ").toLowerCase();
   if (first === "git" && tokens[1] === "push") {
-    if (flags.some((f) => f === "--force" || f === "-f")) return forcePush(false);
+    if (tokens.length === 3 && flags.some((f) => f === "--force" || f === "-f")) return forcePush(false);
     const branch = tokens.slice(2).find((t) => /^(?:main|master)$/.test(t));
     if (branch && !flags.length) return pushTo(branch);
   }
   if (first === "git" && flags.includes("--no-verify")) return NO_VERIFY;
-  if (first === "rm" && flags.some((f) => /^-(?:rf|fr)$/i.test(f))) return RM_RF;
+  if (first === "rm" && tokens.length === 2 && /^-(?:rf|fr)$/i.test(tokens[1]!)) return RM_RF;
   const label = tokens.join(" ");
   const firstFlag = tokens.findIndex((t) => t.startsWith("-"));
   // One flag at the end ("docker compose down -v"): match it in any position.
@@ -181,15 +189,15 @@ function commandAction(raw: string, solo: boolean): Action | null {
     const head = tokens.slice(0, firstFlag).join(" ");
     const f = flags[0]!;
     const rules = f.startsWith("--") ? [`Bash(${head} *${f}*)`] : [`Bash(${head} ${f}*)`, `Bash(${head} * ${f}*)`];
-    return { tool: "Bash", label, rules, probes: [label, `${label} x`], hint: lower.split(" ").slice(0, 2).join(" "), gap: WRITTEN };
+    return { tool: "Bash", label, rules, probes: [label, `${label} x`], hint: lower, gap: WRITTEN };
   }
   return {
     tool: "Bash",
     label,
     rules: [`Bash(${label} *)`],
     probes: [label, `${label} x`],
-    hint: (firstFlag > 0 ? tokens.slice(0, firstFlag) : tokens).slice(0, 2).join(" ").toLowerCase(),
-    gap: flags.length ? `${WRITTEN}, and not the flags in another order` : script ? "it matches the command as written, not bash or sh with the script as an argument" : first === "git" || first === "terraform" || first === "make" ? `${WRITTEN}, and not an option before the subcommand (${first} -C . ...)` : WRITTEN,
+    hint: lower,
+    gap: flags.length ? `${WRITTEN}, and not the flags in another order` : script ? "it matches the command as written, not bash or sh with the script as an argument" : first === "git" || first === "terraform" || first === "make" ? `${WRITTEN}, and not an option before the subcommand (${first === "terraform" ? "terraform -chdir=. ..." : `${first} -C . ...`})` : WRITTEN,
   };
 }
 
@@ -276,7 +284,7 @@ const OBJECT_WORDS = /^(?:(?:the|any|a|an|your|its|our|files?|anything|contents?
 const RUN_VERB = /^(?:run|execute|invoke|call|use|issue|type)\b\s*/i;
 const BRANCH = "(main|master)";
 const PUSH_TO = new RegExp(`^(?:(?:git\\s+)?commit\\s*(?:or|and|/|,)\\s*)?(?:git\\s+)?push\\s+(?:(?:directly|straight|code|changes|commits|anything)\\s+)*(?:to|on|onto|into)\\s+(?:the\\s+)?(?:remote\\s+|origin\\s+|origin/|upstream\\s+)?[\`'"*]*${BRANCH}[\`'"*]*(?:\\s+(?:or|and|/)\\s+[\`'"*]*${BRANCH}[\`'"*]*)?(?:\\s+branch(?:es)?)?(?:\\s+directly)?`, "i");
-const FORCE_PUSH = /^(?:use\s+|do\s+(?:a\s+)?|run\s+(?:a\s+)?)?(?:`)?(?:force[- ]push(?:es|ing)?|(?:git\s+)?push(?:ing)?\s+(?:with\s+)?(?:`)?(?:--force|-f)\b(?!-))(?:`)?(?:\s+(?:to\s+)?(?:any|a|the|remote|shared)?\s*(?:branch(?:es)?|remote)?)?/i;
+const FORCE_PUSH = /^(?:use\s+|do\s+(?:a\s+)?|run\s+(?:a\s+)?)?(?:`)?(?:force[- ]push(?:es|ing)?|(?:git\s+)?push(?:ing)?\s+(?:with\s+)?(?:`)?(?:--force|-f)\b(?!-))(?:`)?(?:\s+(?:to\s+)?(?:any|a|the|remote)?\s*(?:branch(?:es)?|remote)?)?/i;
 const SKIP_HOOKS = /^(?:(?:use|pass|add)\s+(?:the\s+)?(?:`)?--no-verify(?:`)?(?:\s+flag)?|(?:skip|bypass)\s+(?:the\s+)?(?:pre-commit\s+|git\s+|commit\s+)?hooks?(?:\s+(?:with\s+|\(\s*)(?:`)?--no-verify(?:`)?\)?)?)/i;
 /** "commit", "push", "commit or push", with nothing but a generic object. Base forms only: "never pushes" describes code. */
 const PLAIN_GIT = /^(?:git\s+)?(commit|push)(?![\w-])(?:\s*(?:or|and|\/|,)\s*(?:git\s+)?(commit|push)(?![\w-]))?(?:\s+(?:changes|code|anything|your work|to (?:the\s+)?(?:remote|origin|github|upstream)))?/i;
@@ -309,12 +317,16 @@ function sentences(line: string): Sentence[] {
 
 const plain = (s: string): string => s.replace(/[*_~`#[\]()"'“”‘’|]/g, " ");
 
+const OTHER_AGENT = /\b(?:codex|cursor|copilot|gemini|windsurf|aider|cline|kiro|devin|opencode)\b/i;
+
 /** True when the text before the prohibition word leaves it an instruction to the reader. */
 function leadOk(pre: string): boolean {
   if (PRE_CONDITION.test(pre)) return false;
   let p = plain(pre).trim();
   // "Git: never ..." and "Safety - never ...": a short label.
   const label = /^(.{0,40}?)(?::|\s[\u2014\u2013-])\s*$/.exec(p);
+  // A label that names another agent scopes the rule to it.
+  if (label && OTHER_AGENT.test(label[1]!)) return false;
   if (label && label[1]!.trim().split(/\s+/).length <= 4) return true;
   // "Shared across every worktree \u2014 never `git stash`": the reason first, then the rule.
   if (/[\u2014\u2013:]\s*$/.test(pre.trimEnd().replace(/[*_]+$/, "")) && pre.length <= 120) return true;
@@ -482,7 +494,7 @@ export interface RawProhibition {
 /** Headings and lead-in lines that make every list item under them a prohibition ("## Never", "Do NOT:"). */
 const LIST_HEAD = /^[\s>#*_-]*(?:(?:you\s+)?(?:must\s+)?never(?:\s+do)?|do\s+not|don['’]t|must\s+not|what\s+not\s+to\s+do|forbidden|prohibited|not\s+allowed)(?:\s+(?:do\s+)?(?:any\s+of\s+)?(?:these|this|the\s+following))?[\s:*_]*$/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
-const SCOPE_LEAD = /^[\s>*_#-]*(?:(?:when|whenever|if|while|during)\b|(?:[\w ]{0,30}\bfor\s+)?working (?:with|on|in)\b)[^.]{0,120}:[\s*_]*$/i;
+const SCOPE_LEAD = /^[\s>*_#-]*(?:(?:when|whenever|if|while|during|examples?|for example|for instance|e\.g\.|bad|wrong)\b|(?:[\w ]{0,30}\bfor\s+)?working (?:with|on|in)\b)[^.]{0,120}:[\s*_]*$/i;
 const BLOCK_START = /^\s*(?:#{1,6}\s|\||```|~~~|<|[-*_]{3,}\s*$)/;
 
 interface Found {
@@ -516,6 +528,8 @@ function fromSentence(s: Sentence, lease: boolean, whole: boolean): Found | null
     at = s.at + found.index + found[1]!.length;
     post = s.text.slice(found.index + found[0].length);
   }
+  // Struck-through text is a rule somebody withdrew.
+  if (s.text.includes("~~")) return null;
   post = post.replace(/^[\s*_:]+/, "");
   post = post.slice(ADVERBS.exec(post)![0].length);
   const parsed = parseObject(post, lease);
@@ -613,10 +627,20 @@ export interface SettingsView {
   deny: string[];
   ask: string[];
   allow: string[];
-  /** PreToolUse matchers ("" for none). */
-  preToolUse: string[];
+  /** PreToolUse groups that have at least one handler Claude Code would run. */
+  preToolUse: HookGroup[];
   /** The file turns plugins on; their hooks are not in the repo. */
   plugins: boolean;
+  /** permissions.defaultMode, as written. */
+  defaultMode?: string;
+  /** disableAllHooks: true. */
+  hooksOff: boolean;
+}
+
+/** One PreToolUse group: its matcher and the "if" conditions of its handlers (null for a handler with none). */
+export interface HookGroup {
+  matcher: string;
+  ifs: Array<string | null>;
 }
 
 type Obj = Record<string, unknown>;
@@ -626,16 +650,20 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 export function settingsView(file: string, doc: unknown): SettingsView {
   const d = isObj(doc) ? doc : {};
   const perms = isObj(d["permissions"]) ? d["permissions"] : {};
-  const pre: string[] = [];
+  const pre: HookGroup[] = [];
   const hooks = isObj(d["hooks"]) ? d["hooks"]["PreToolUse"] : undefined;
   if (Array.isArray(hooks)) {
     for (const g of hooks.slice(0, 500)) {
-      if (!isObj(g) || !Array.isArray(g["hooks"]) || !g["hooks"].length) continue;
-      pre.push(typeof g["matcher"] === "string" ? g["matcher"] : "");
+      if (!isObj(g) || !Array.isArray(g["hooks"])) continue;
+      // A handler with no type is skipped by Claude Code (claude-hook-shape reports it).
+      const live = g["hooks"].slice(0, 50).filter((h): h is Obj => isObj(h) && typeof h["type"] === "string" && h["type"] !== "");
+      if (!live.length) continue;
+      pre.push({ matcher: typeof g["matcher"] === "string" ? g["matcher"] : "", ifs: live.map((h) => (typeof h["if"] === "string" && h["if"].trim() ? h["if"] : null)) });
     }
   }
   const plugins = isObj(d["enabledPlugins"]) && Object.values(d["enabledPlugins"]).some((v) => v === true || Array.isArray(v));
-  return { file, deny: strings(perms["deny"]), ask: strings(perms["ask"]), allow: strings(perms["allow"]), preToolUse: pre, plugins };
+  const mode = typeof perms["defaultMode"] === "string" ? perms["defaultMode"] : undefined;
+  return { file, deny: strings(perms["deny"]), ask: strings(perms["ask"]), allow: strings(perms["allow"]), preToolUse: pre, plugins, ...(mode ? { defaultMode: mode } : {}), hooksOff: d["disableAllHooks"] === true };
 }
 
 /** Tool and content of a permission rule, or null. */
@@ -676,6 +704,8 @@ function ruleCovers(rule: string, a: Action): "exact" | "loose" | null {
     if (r.content === null) return "exact";
     if (a.probes.some((p) => bashRuleMatches(r.content!, p))) return "exact";
     const lit = r.content.replace(/:\*$/, "").split("*").map((x) => x.trim().toLowerCase()).sort((x, y) => y.length - x.length)[0] ?? "";
+    const whole = r.content.toLowerCase();
+    if (a.related) return a.related.every((re) => re.test(whole)) ? "loose" : null;
     if (lit.length >= 3 && (lit.includes(a.hint) || a.hint.startsWith(lit))) return "loose";
     return null;
   }
@@ -688,25 +718,56 @@ function ruleCovers(rule: string, a: Action): "exact" | "loose" | null {
   if (c === p || p.startsWith(`${c}/`)) return "exact";
   const base = p.split("/").pop()!;
   const cb = c.split("/").pop()!;
-  if (c.startsWith(`${p}/`) || c.includes(a.hint) || (cb.includes("*") && bashRuleMatches(cb, base))) return "loose";
+  if (c.startsWith(`${p}/`) || cb === base || (cb.includes("*") && bashRuleMatches(cb, base))) return "loose";
   return null;
 }
 
 /** Tool names a PreToolUse matcher has to match for the hook to see the action. */
 const HOOK_TOOLS: Record<EnforceTool, string[]> = { Bash: ["Bash"], Edit: ["Edit", "Write", "MultiEdit"], Read: ["Read"] };
 
-function hookSees(matcher: string, tool: EnforceTool): boolean {
+function matcherSees(matcher: string, tool: EnforceTool): boolean {
   const m = matcher.trim();
-  if (m === "" || m === "*" || m === ".*") return true;
-  return HOOK_TOOLS[tool].some((t) => m.includes(t)) || /[.[\\(]/.test(m.replace(/\|/g, ""));
+  if (m === "" || m === "*") return true;
+  if (HOOK_TOOLS[tool].some((t) => m.includes(t))) return true;
+  // A pattern with no names in it (".*") matches every tool; one that names other tools does not.
+  return m.replace(/[^A-Za-z_]/g, "") === "";
+}
+
+/** Whether a PreToolUse group could see the action: its matcher covers the tool and a handler's "if" does not rule it out. */
+function hookSees(g: HookGroup, a: Action): boolean {
+  if (!matcherSees(g.matcher, a.tool)) return false;
+  return g.ifs.some((cond) => {
+    if (cond === null) return true;
+    const r = splitRule(cond);
+    if (!r) return true;
+    if (r.tool === "*" || r.content === null) return r.tool === "*" || HOOK_TOOLS[a.tool].includes(r.tool);
+    return ruleCovers(cond, a) !== null || (a.tool === "Edit" && r.tool === "Write" && ruleCovers(`Edit(${r.content})`, a) !== null);
+  });
+}
+
+/** Programs acceptEdits mode runs without a prompt (permission-modes docs), besides file edits. */
+const ACCEPT_EDITS_COMMANDS = /^(?:mkdir|touch|rm|rmdir|mv|cp|sed)\b/;
+
+export interface Unprompted {
+  file: string;
+  /** The allow rule, or "" when it is the mode. */
+  rule: string;
+  /** The defaultMode that drops the prompt, or "". */
+  mode: string;
 }
 
 export type Verdict =
-  | { state: "enforced"; how: "exact" | "loose"; file: string; rule: string }
-  | { state: "cant-tell"; why: "hook" | "plugins" | "unreadable"; file: string; allowedBy?: { file: string; rule: string } }
-  | { state: "none"; allowedBy?: { file: string; rule: string } };
+  | { state: "enforced"; how: "exact" | "loose" | "mode"; file: string; rule: string }
+  | { state: "cant-tell"; why: "hook" | "plugins" | "unreadable"; file: string; allowedBy?: Unprompted }
+  | { state: "none"; allowedBy?: Unprompted };
 
-/** What the given settings files do about one action. */
+/**
+ * What the given settings files do about one action. allowedBy is set when something in them takes
+ * away the prompt the default mode would show: an allow rule that covers the action, or
+ * defaultMode "acceptEdits" for an edit. Tested on 2.1.357: a project file's acceptEdits let Edit
+ * and Write run unprompted, its "auto" and "bypassPermissions" changed nothing, and "dontAsk"
+ * refused everything no allow rule covered.
+ */
 export function judge(a: Action, settings: readonly SettingsView[]): Verdict {
   let loose: Verdict | null = null;
   for (const s of settings) {
@@ -717,25 +778,33 @@ export function judge(a: Action, settings: readonly SettingsView[]): Verdict {
     }
   }
   if (loose) return loose;
-  let allowedBy: { file: string; rule: string } | undefined;
-  if (a.tool === "Bash") {
-    for (const s of settings) {
-      for (const rule of s.allow) {
-        const r = splitRule(rule);
-        if (!r || r.tool !== "Bash") continue;
-        if (r.content === null || a.probes.every((p) => bashRuleMatches(r.content!, p))) {
-          allowedBy = { file: s.file, rule };
-          break;
-        }
-      }
-      if (allowedBy) break;
-    }
-  }
+  let allowedBy: Unprompted | undefined;
   for (const s of settings) {
-    if (s.preToolUse.some((m) => hookSees(m, a.tool))) return { state: "cant-tell", why: "hook", file: s.file, ...(allowedBy ? { allowedBy } : {}) };
+    for (const rule of s.allow) {
+      const r = splitRule(rule);
+      if (!r) continue;
+      const hit =
+        a.tool === "Bash"
+          ? r.tool === "Bash" && (r.content === null || a.probes.some((p) => bashRuleMatches(r.content!, p)))
+          : a.tool === "Edit" && (((r.tool === "Write" || r.tool === "Edit") && r.content === null) || (r.tool === "Edit" && ruleCovers(rule, a) === "exact"));
+      if (hit) {
+        allowedBy = { file: s.file, rule, mode: "" };
+        break;
+      }
+    }
+    if (allowedBy) break;
   }
-  for (const s of settings) if (s.plugins) return { state: "cant-tell", why: "plugins", file: s.file, ...(allowedBy ? { allowedBy } : {}) };
-  return { state: "none", ...(allowedBy ? { allowedBy } : {}) };
+  // The innermost file that sets a mode wins.
+  const moded = [...settings].reverse().find((s) => s.defaultMode !== undefined);
+  const mode = moded?.defaultMode ?? "";
+  if (mode === "dontAsk" && !allowedBy) return { state: "enforced", how: "mode", file: moded!.file, rule: "defaultMode dontAsk" };
+  if (!allowedBy && mode === "acceptEdits" && (a.tool === "Edit" || (a.tool === "Bash" && ACCEPT_EDITS_COMMANDS.test(a.label)))) allowedBy = { file: moded!.file, rule: "", mode };
+  const extra = allowedBy ? { allowedBy } : {};
+  if (!settings.some((s) => s.hooksOff)) {
+    for (const s of settings) if (s.preToolUse.some((g) => hookSees(g, a))) return { state: "cant-tell", why: "hook", file: s.file, ...extra };
+    for (const s of settings) if (s.plugins) return { state: "cant-tell", why: "plugins", file: s.file, ...extra };
+  }
+  return { state: "none", ...extra };
 }
 
 export { quote as quoteRules };

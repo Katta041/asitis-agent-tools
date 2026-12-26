@@ -92,6 +92,8 @@ describe("a prohibition with nothing behind it", () => {
     ["Do not run `docker compose down -v`.", ["Bash(docker compose down -v*)", "Bash(docker compose down * -v*)"]],
     ["Never run `./scripts/deploy.sh`.", ["Bash(./scripts/deploy.sh *)"]],
     ["Do not push.", ["Bash(git push *)"]],
+    ["Never run `rm -rf build/`.", ["Bash(rm -rf build/ *)"]],
+    ["Never run `rm -rf /`.", ["Bash(rm -rf / *)"]],
   ])("%s", async (line, rules) => {
     const fs = await text(line);
     expect(fs.length).toBeGreaterThan(0);
@@ -169,24 +171,176 @@ describe("paths", () => {
 });
 
 describe("never without asking", () => {
-  test.each([
-    "Never push without asking.",
-    "Do not commit or push unless the user asks.",
-    "Never run `cargo clean` without asking.",
-    "Do not commit, push, or open pull requests unless explicitly asked.",
-  ])("%s goes to permissions.ask", async (line) => {
-    const fs = await text(line);
-    expect(fs.length).toBeGreaterThan(0);
-    for (const f of fs) {
-      expect(f.message).toMatch(/to permissions\.ask in \.claude\/settings\.json/);
-      expect(f.message).not.toContain("to permissions.deny");
-      expect(f.message).toContain("The default mode asks anyway");
+  const ASKS = ["Never push without asking.", "Do not commit or push unless the user asks.", "Never run `cargo clean` without asking.", "Do not commit, push, or open pull requests unless explicitly asked.", "Don't touch `gradle/` unless asked."];
+
+  test.each(ASKS)("%s: quiet, the default mode asks before it anyway", async (line) => {
+    expect(await text(line)).toEqual([]);
+    // Settings that leave the prompt alone change nothing.
+    expect(await text(line, settings({ permissions: { allow: ["Bash(npm run *)", "Read"], defaultMode: "plan" } }))).toEqual([]);
+    expect(await text(line, settings({ permissions: { defaultMode: "default" } }))).toEqual([]);
+  });
+
+  test("an allow rule that covers it takes the prompt away: a warning with the ask rule to add", async () => {
+    for (const rule of ["Bash(git push:*)", "Bash(git:*)", "Bash"]) {
+      const fs = await text("Never push without asking.", settings({ permissions: { allow: [rule] } }));
+      expect(fs).toHaveLength(1);
+      expect(fs[0]!.severity).toBe("warning");
+      expect(fs[0]!.message).toContain(`"${rule}" in permissions.allow (.claude/settings.json) pre-approves what this line wants asked first`);
+      expect(fs[0]!.message).toContain('add "Bash(git push *)" to permissions.ask');
+      expect(fs[0]!.message).not.toContain("to permissions.deny");
     }
   });
 
-  test("an ask rule or a deny rule both settle it", async () => {
-    expect(await text("Never push without asking.", settings({ permissions: { ask: ["Bash(git push *)"] } }))).toEqual([]);
-    expect(await text("Never push without asking.", deny("Bash(git push:*)"))).toEqual([]);
+  test("an allow rule for another command leaves it quiet", async () => {
+    expect(await text("Never push without asking.", settings({ permissions: { allow: ["Bash(git commit:*)", "Bash(git push origin docs)", "Edit"] } }))).toEqual([]);
+  });
+
+  test("acceptEdits in the project file takes the prompt away for edits, not for git", async () => {
+    const mode = settings({ permissions: { defaultMode: "acceptEdits" } });
+    const fs = await text("Don't touch `gradle/` unless asked.", mode);
+    expect(fs).toHaveLength(1);
+    expect(fs[0]!.severity).toBe("warning");
+    expect(fs[0]!.message).toContain('permissions.defaultMode "acceptEdits" in .claude/settings.json lets file edits through without a prompt');
+    expect(fs[0]!.message).toContain('add "Edit(gradle/**)" to permissions.ask');
+    expect(await text("Never push without asking.", mode)).toEqual([]);
+    // rm is one of the commands acceptEdits runs unprompted.
+    expect(await text("Do not run `rm -rf` without explicit approval.", mode)).toHaveLength(1);
+  });
+
+  test("auto and bypassPermissions do nothing from a project file, so they change nothing here", async () => {
+    for (const m of ["auto", "bypassPermissions"]) {
+      expect(await text("Never push without asking.", settings({ permissions: { defaultMode: m } }))).toEqual([]);
+      expect(await text("Don't touch `gradle/` unless asked.", settings({ permissions: { defaultMode: m } }))).toEqual([]);
+    }
+  });
+
+  test("a read never prompts, so never read without asking is always a finding", async () => {
+    const fs = await text("Never read `.env` without asking.");
+    expect(fs).toHaveLength(1);
+    expect(fs[0]!.severity).toBe("note");
+    expect(fs[0]!.message).toContain("reads in the project need no approval");
+    expect(fs[0]!.message).toContain('add "Read(.env)" to permissions.ask in .claude/settings.json');
+  });
+
+  test("an ask rule or a deny rule settles it", async () => {
+    expect(await text("Never push without asking.", settings({ permissions: { allow: ["Bash(git:*)"], ask: ["Bash(git push *)"] } }))).toEqual([]);
+    expect(await text("Never push without asking.", settings({ permissions: { allow: ["Bash(git:*)"], deny: ["Bash(git push:*)"] } }))).toEqual([]);
+  });
+
+  test("a hook that could cover a pre-approved ask rule is a notice; one on a quiet rule is nothing", async () => {
+    const hook = { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "sh guard.sh" }] }] };
+    expect((await run({ "CLAUDE.md": "Never push without asking.\n", ...settings({ hooks: hook }) })).notes).toEqual([]);
+    expect((await run({ "CLAUDE.md": "Never push without asking.\n", ...settings({ hooks: hook, permissions: { allow: ["Bash(git:*)"] } }) })).notes).toHaveLength(1);
+  });
+});
+
+describe("defaultMode and flat prohibitions", () => {
+  test("acceptEdits makes an unbacked edit rule a warning and says why", async () => {
+    const fs = await text("Never edit `dist/`.", settings({ permissions: { defaultMode: "acceptEdits" } }));
+    expect(fs[0]!.severity).toBe("warning");
+    expect(fs[0]!.message).toContain('permissions.defaultMode "acceptEdits"');
+    expect(fs[0]!.message).toContain('add "Edit(dist/**)" to permissions.deny');
+  });
+
+  test("acceptEdits does not touch a command rule; the mode is not mentioned", async () => {
+    const fs = await text("Never force push.", settings({ permissions: { defaultMode: "acceptEdits" } }));
+    expect(fs[0]!.severity).toBe("note");
+    expect(fs[0]!.message).not.toContain("defaultMode");
+  });
+
+  test("dontAsk refuses whatever no allow rule covers, so the rule holds", async () => {
+    expect(await text("Never force push.", settings({ permissions: { defaultMode: "dontAsk" } }))).toEqual([]);
+    expect(await text("Never force push.", settings({ permissions: { defaultMode: "dontAsk", allow: ["Bash(git:*)"] } }))).toHaveLength(1);
+  });
+
+  test("plan, default, auto and bypassPermissions leave a flat prohibition as it was", async () => {
+    for (const m of ["plan", "default", "auto", "bypassPermissions"]) {
+      const fs = await text("Never force push.", settings({ permissions: { defaultMode: m } }));
+      expect(fs.map((f) => f.severity), m).toEqual(["note"]);
+      expect(fs[0]!.message).not.toContain("defaultMode");
+    }
+  });
+
+  test("an Edit allow rule over the path pre-approves the edit", async () => {
+    expect((await text("Never edit `dist/`.", settings({ permissions: { allow: ["Edit"] } })))[0]!.severity).toBe("warning");
+    expect((await text("Never edit `dist/`.", settings({ permissions: { allow: ["Edit(src/**)"] } })))[0]!.severity).toBe("note");
+  });
+});
+
+describe("going quiet for the wrong reason", () => {
+  // Each pair: a real rule, and settings that look related but leave it unenforced.
+  test.each([
+    ["NEVER push to main.", "Bash(git push --force:*)"],
+    ["NEVER push to main.", "Bash(git push origin develop)"],
+    ["Never force push.", "Bash(git push origin main)"],
+    ["Never force push.", "Bash(git pull --force:*)"],
+    ["Never use `rm -rf`.", "Bash(rm -i:*)"],
+    ["Never run `git reset --hard`.", "Bash(git reset --soft:*)"],
+    ["Never run `npm publish`.", "Bash(npm install:*)"],
+    ["Never run `terraform apply`.", "Bash(terraform plan:*)"],
+    ["Don't edit `.env`.", "Read(./.env.example)"],
+    ["Don't edit `.env`.", "Bash(cat .env)"],
+    ["Don't edit `.env`.", "Write(.env)"],
+    ["Never read `.env`.", "Edit(.env)"],
+    ["Never force push.", "bash(git push:*)"],
+    ["Never force push.", "WebFetch(domain:git push --force)"],
+    ["Never skip hooks with `--no-verify`.", "Bash(git commit --amend:*)"],
+  ])("%s is not backed by deny %s", async (line, rule) => {
+    expect(await text(line, deny(rule))).toHaveLength(1);
+  });
+
+  const hooked = (group: unknown, extra: Record<string, unknown> = {}): Record<string, string> => settings({ hooks: { PreToolUse: [group] }, ...extra });
+  test.each([
+    ["a matcher for other tools", hooked({ matcher: "mcp__.*", hooks: [{ type: "command", command: "x" }] })],
+    ["a matcher for Read only", hooked({ matcher: "Read|Grep|Glob", hooks: [{ type: "command", command: "x" }] })],
+    ["a group with no handlers", hooked({ matcher: "Bash", hooks: [] })],
+    ["a handler with no type, which Claude Code skips", hooked({ matcher: "Bash", hooks: [{ command: "x" }] })],
+    ["an if condition for another command", hooked({ matcher: "Bash", hooks: [{ type: "command", command: "x", if: "Bash(npm *)" }] })],
+    ["disableAllHooks", hooked({ matcher: "Bash", hooks: [{ type: "command", command: "x" }] }, { disableAllHooks: true })],
+    ["plugins with disableAllHooks", settings({ enabledPlugins: { "g@m": true }, disableAllHooks: true })],
+    ["plugins all switched off", settings({ enabledPlugins: { "g@m": false } })],
+    ["a hook on another event", settings({ hooks: { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "x" }] }] } })],
+  ])("a hook that can't see the push does not hide the finding: %s", async (_name, files) => {
+    const r = await run({ "CLAUDE.md": "Never force push.\n", ...files });
+    expect(r.findings).toHaveLength(1);
+    expect(r.notes).toEqual([]);
+  });
+
+  test("an if condition that does cover the command is a hook we can't judge", async () => {
+    const r = await run({ "CLAUDE.md": "Never force push.\n", ...hooked({ matcher: "Bash", hooks: [{ type: "command", command: "x", if: "Bash(git push *)" }] }) });
+    expect(r.findings).toEqual([]);
+    expect(r.notes).toHaveLength(1);
+  });
+});
+
+describe("innocent text", () => {
+  test.each([
+    "Never force push to shared branches.",
+    "Do not push yourself too hard.",
+    "Do not use `git` terminology in UI copy.",
+    "Never run `npm install` twice.",
+    "Never read `config.json` values directly; use the Config class.",
+    "Never open `index.html` in Safari.",
+    "Never update `package.json` version by hand in a feature PR.",
+    "Don't access `.env` at runtime.",
+    "~~Never force push.~~",
+    "Codex: never run `git push`.",
+    "**Cursor agents** - never force push.",
+    "v2: we never push to main anymore.",
+    "Q: can I force push? A: never force push to a release branch.",
+    "Never edit `.env` files in production deployments.",
+    "The linter never edits `dist/`.",
+    "Users must never run `terraform apply` from a laptop.",
+  ])("%s", async (line) => {
+    expect(await text(line)).toEqual([]);
+  });
+
+  test("a rule inside an HTML comment, which Claude Code strips", async () => {
+    expect(await lint({ "CLAUDE.md": "# P\n\n<!--\nNever force push.\n-->\n\n<!-- Never run `terraform apply`. -->\n" })).toEqual([]);
+  });
+
+  test("a list of example rules", async () => {
+    expect(await lint({ "CLAUDE.md": "# Writing rules\n\nExamples of good rules:\n\n- Never force push.\n- Never run `terraform apply`.\n" })).toEqual([]);
   });
 });
 
@@ -360,6 +514,17 @@ describe("an allow rule that pre-approves the forbidden command", () => {
     expect(fs[0]!.message).toContain("deny and ask win over allow");
   });
 
+  test("an allow rule for one spelling of the command is enough", async () => {
+    const fs = await text("Never force push.", settings({ permissions: { allow: ["Bash(git push --force:*)"] } }));
+    expect(fs[0]!.severity).toBe("warning");
+    expect((await text("Never run `terraform apply`.", settings({ permissions: { allow: ["Bash(terraform apply)"] } })))[0]!.severity).toBe("warning");
+  });
+
+  test("the gap names the right option for the program", async () => {
+    expect((await text("Never run `terraform apply`."))[0]!.message).toContain("terraform -chdir=. ...");
+    expect((await text("Never run `git stash`."))[0]!.message).toContain("git -C . ...");
+  });
+
   test("an allow rule for something else stays a note", async () => {
     const fs = await text("Never force push.", settings({ permissions: { allow: ["Bash(npm run *)", "Bash(git status)", "Bash(git push origin feature)"] } }));
     expect(fs[0]!.severity).toBe("note");
@@ -420,7 +585,7 @@ describe("a hook that could enforce it: not judged, and said so", () => {
 });
 
 describe("output stays small", () => {
-  const MANY = ["Never force push.", "NEVER push to main.", "Never run `terraform apply`.", "Never use `npx`.", "Don't edit `.env`.", "Never use `rm -rf`.", "Never run `npm publish`.", "Do not commit unless asked."];
+  const MANY = ["Never force push.", "NEVER push to main.", "Never run `terraform apply`.", "Never use `npx`.", "Don't edit `.env`.", "Never use `rm -rf`.", "Never run `npm publish`.", "Never read `secrets.json` without asking.", "Do not commit unless asked."];
 
   test("up to three findings in a file are separate", async () => {
     expect(await lint({ "CLAUDE.md": MANY.slice(0, 3).join("\n\n") + "\n" })).toHaveLength(3);
@@ -449,7 +614,9 @@ describe("output stays small", () => {
   });
 
   test("an asitis-disable comment suppresses it", async () => {
-    expect(await lint({ "CLAUDE.md": "<!-- asitis-disable-next-line rule-not-enforced -->\nNever force push.\n" })).toEqual([]);
+    const fs = await lint({ "CLAUDE.md": "<!-- asitis-disable-next-line rule-not-enforced -->\nNever force push.\n" });
+    expect(fs).toHaveLength(1);
+    expect(fs[0]!.suppressed).toMatchObject({ kind: "inSource" });
   });
 });
 

@@ -8,7 +8,11 @@
 //   can't see), or a settings file does not parse: we can't tell. One notice after the findings
 //   says how many rules were left unjudged and why;
 // - neither: a note on the rule's line with the rule to add, or a warning when an allow rule
-//   pre-approves the very thing the text forbids.
+//   or defaultMode "acceptEdits" pre-approves the very thing the text forbids.
+//
+// "Never X without asking" is different: Claude Code's default mode already asks before a command
+// or an edit, so such a line is reported only when the settings take that prompt away (an allow
+// rule that covers it, or acceptEdits for an edit), or when it is about a read, which never prompts.
 //
 // Which files: CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md and .claude/rules, plus an AGENTS.md
 // Claude Code reads (no CLAUDE.md in its folder or above, or a CLAUDE.md imports it). Files in
@@ -24,7 +28,7 @@ import { matchesAny } from "../config.js";
 import type { Doc } from "../doc.js";
 import { dp, q } from "../escape.js";
 import { parseJsonMap } from "../jsonmap.js";
-import { importTargets } from "../load/files.js";
+import { blockCommentSpans, importTargets } from "../load/files.js";
 import type { Sandbox } from "../paths.js";
 import { AGENT_CONFIG_LOCAL_FILE } from "../policy/agent-config.js";
 import { inTestTree, notProjectInstructions } from "../places.js";
@@ -66,6 +70,28 @@ export function claudeLoaded(docs: readonly Doc[], sandbox: Sandbox): Doc[] {
     if (imported.has(d.file.rel) || !chain(dir).some((c) => claudeDirs.has(c))) out.push(d);
   }
   return out;
+}
+
+/** Code fences, frontmatter and the block HTML comments Claude Code strips before it loads the file. */
+function skipMask(doc: Doc): Uint8Array {
+  const spans = blockCommentSpans(doc);
+  if (!spans.length) return doc.fence;
+  const mask = Uint8Array.from(doc.fence);
+  for (const sp of spans) {
+    const last = doc.lines.lineOf(Math.max(sp.from, sp.to - 1));
+    for (let i = doc.lines.lineOf(sp.from); i <= last; i++) mask[i] = 1;
+  }
+  return mask;
+}
+
+/**
+ * True when the finding is worth showing. A "not without asking" rule about a command or an edit
+ * is one Claude Code's default mode already keeps by prompting, so it counts only when something in
+ * the settings takes the prompt away. Reads never prompt, so those always count.
+ */
+export function worthReporting(s: Pick<Surveyed, "mode" | "action" | "verdict">): boolean {
+  if (s.verdict.state === "enforced") return false;
+  return s.mode === "deny" || s.action.tool === "Read" || !!s.verdict.allowedBy;
 }
 
 export interface Surveyed {
@@ -117,7 +143,7 @@ export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: read
   let n = 0;
   for (const doc of claudeLoaded(docs, sandbox)) {
     if (expired() || n++ >= MAX_DOCS) break;
-    const raw = findProhibitions(doc.text, (i) => doc.lines.start(i), (i) => doc.lines.end(i), doc.lines.count, doc.fence);
+    const raw = findProhibitions(doc.text, (i) => doc.lines.start(i), (i) => doc.lines.end(i), doc.lines.count, skipMask(doc));
     if (!raw.length) continue;
     const holder = holderOf(doc.file.rel);
     const settings: SettingsView[] = [];
@@ -190,10 +216,15 @@ function single(s: Surveyed): string {
   const target = s.settings.length ? "" : " in .claude/settings.json";
   const v = s.verdict;
   if (v.state === "none" && v.allowedBy) {
-    return `${q(v.allowedBy.rule, 60)} in permissions.allow (${dp(v.allowedBy.file)}) pre-approves what this line forbids, so Claude Code runs ${what(s)} without asking; no deny or ask rule matches it and ${hook}. To back the text, ${fixOf(s)} (deny and ask win over allow; ${a.gap}). ${NOT_VISIBLE}`;
+    const by = v.allowedBy.mode
+      ? `permissions.defaultMode ${q(v.allowedBy.mode, 30)} in ${dp(v.allowedBy.file)} lets ${a.tool === "Edit" ? "file edits" : "this command"} through without a prompt`
+      : `${q(v.allowedBy.rule, 60)} in permissions.allow (${dp(v.allowedBy.file)}) pre-approves what this line ${s.mode === "ask" ? "wants asked first" : "forbids"}`;
+    const does = a.tool === "Edit" ? `makes ${what(s)}` : `runs ${what(s)}`;
+    return `${by}, so Claude Code ${does} without asking; no deny or ask rule matches it and ${hook}. To back the text, ${fixOf(s)} (deny and ask win over allow and over the mode; ${a.gap}). ${NOT_VISIBLE}`;
   }
   if (s.mode === "ask") {
-    return `Nothing in ${where(s)} makes Claude Code ask before ${what(s)}: no ask or deny rule matches it and ${hook}. The default mode asks anyway, but auto mode, bypass mode and a saved "don't ask again" do not; to keep the prompt, ${fixOf(s)}${target} (${a.gap}). ${NOT_VISIBLE}`;
+    // Only reads get here: the default mode never asks before one.
+    return `Nothing in ${where(s)} makes Claude Code ask before ${what(s)}: reads in the project need no approval, no ask or deny rule matches it and ${hook}. To get the prompt, ${fixOf(s)}${target} (${a.gap}). ${NOT_VISIBLE}`;
   }
   return `Nothing in ${where(s)} stops ${what(s)}: no deny or ask rule matches it and ${hook}, so this line holds only while Claude follows it. To block it, ${fixOf(s)}${target} (${a.gap}). ${NOT_VISIBLE}`;
 }
@@ -205,7 +236,7 @@ async function check(ctx: CheckContext): Promise<void> {
   const unjudgedFiles = new Set<string>();
   const reasons = new Set<string>();
   for (const s of all) {
-    if (s.verdict.state === "enforced") continue;
+    if (!worthReporting(s)) continue;
     if (s.verdict.state === "cant-tell") {
       unjudged++;
       unjudgedFiles.add(s.doc.path);

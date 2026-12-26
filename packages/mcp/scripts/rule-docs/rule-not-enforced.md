@@ -7,14 +7,18 @@ What counts as a prohibition:
 
 - A command: "Never run `terraform apply`", "never force push", "NEVER push to main", "Do not use npm or yarn", "never skip hooks with `--no-verify`".
 - A path: "Don't edit `.env`", "Never hand-edit `src/generated/`", "Never read `secrets.json`". A path with a folder part has to exist in the repo, and the rule is anchored at the project root.
-- "Never push without asking" and "do not commit unless the user asks" map to `permissions.ask`, not `deny`. Claude Code's default mode asks before these anyway; the ask rule keeps the prompt in auto mode, in bypass mode and after someone picks "don't ask again".
+- "Never push without asking" and "do not commit unless the user asks" map to `permissions.ask`, not `deny`. Claude Code's default mode already asks before a command or an edit, so these are reported only when the project's settings take the prompt away: an allow rule that covers the command, or `permissions.defaultMode: "acceptEdits"` for an edit. "Never read X without asking" is always reported, because reads in the project never prompt.
 - List items under a heading such as "### Never" or "Do NOT:".
 
 Three outcomes, kept apart:
 
 - **A deny or ask rule has to do with it**: nothing is reported. The match is loose on purpose: `Bash(git push --force:*)` settles "never force push" even though it misses `-f`.
 - **A hook could cover it**: a `PreToolUse` hook whose matcher sees the tool, or `enabledPlugins` (plugins bring hooks that are not in the repo). AsItIs doesn't read or run hook scripts, so it can't tell. No finding; one notice after the findings says how many rules were not judged and why. A settings file that isn't valid JSON gets the same notice.
-- **Neither**: a note. It's a warning when an allow rule in the same settings pre-approves the forbidden command, for example `Bash(git:*)` next to "never force push".
+- **Neither**: a note. It's a warning when the same settings pre-approve the forbidden thing: an allow rule that covers the command (`Bash(git:*)` next to "never force push"), or `defaultMode: "acceptEdits"` next to "never edit `dist/`".
+
+`permissions.defaultMode` in a project file, tried on 2.1.357: `acceptEdits` let Edit and Write run with no prompt; `auto` and `bypassPermissions` changed nothing (the docs say a project file can't set them); `dontAsk` refused every call no allow rule covered, so with `dontAsk` a rule counts as backed unless an allow rule opens it. The mode is mentioned in a message only when it changes the outcome.
+
+A hook counts only if it could see the call: its matcher covers the tool (`mcp__.*` or `Read|Grep` don't cover Bash), a handler has a `type`, a handler's `if` doesn't narrow it to another command, and `disableAllHooks` isn't set.
 
 Only the project's settings are read (`.claude/settings.json` in the file's folder and above, plus `.claude/settings.local.json` with `--include config-local`). A rule in your personal `~/.claude/settings.json` or in managed settings is invisible here, and the message says so.
 
@@ -48,7 +52,7 @@ A deny or ask rule also held with `--permission-mode bypassPermissions`. A `PreT
 Settings are per start folder: a deny rule in `sub/.claude/settings.json` did nothing for a session started at the root, and the root's rule did nothing for a session started in `sub/`. The check counts a rule in any folder above the file, so it can miss a gap, never invent one.
 
 ### How often
-On the top-1,000 repo scan (1,065 repos, 22 Dec 2026): 236 such prohibitions in 142 repos. 4 had a matching deny rule, 23 could not be judged (a hook or plugins), and 209 had nothing in the repo behind them; 109 of the 142 repos have no `.claude/settings.json` at all. That would be 195 findings in 129 repos, which is why it's a note and behind `--include config`. A second reader labelled every extraction: 238 of 248 right before the last fixes, and 233 of 236 after them (the three left are scoped by a section heading or an exception in the next sentence).
+On the top-1,000 repo scan (1,065 repos, 22 Dec 2026): 236 such prohibitions in 142 repos. 4 had a matching deny rule, 23 could not be judged (a hook or plugins), and 209 had nothing in the repo behind them; 109 of the 142 repos have no `.claude/settings.json` at all. 64 of the 209 are "not unless asked" rules the default mode already covers, so the check reports 143 findings in 98 repos, which is why it's a note and behind `--include config`. A second reader labelled every extraction: 238 of 248 right before the last fixes, and 233 of 236 after them (the three left are scoped by a section heading or an exception in the next sentence).
 
 ## Bad
 `CLAUDE.md`:
