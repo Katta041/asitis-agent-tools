@@ -941,7 +941,9 @@ function auditServer(fc: FileCtx, base: string[], srv: string, entry: Obj): void
   if (command !== undefined) {
     const argStrings = args.filter((a): a is string => typeof a === "string");
     const tokens = argStrings.length || !/\s/.test(command.trim()) ? [command, ...argStrings] : tokenize(command);
-    auditLaunch(fc, [...base, "command"], label, tokens);
+    // The root .mcp.json, or one level down in a tool's own folder (.cursor/mcp.json).
+    const atRoot = /^(?:\.[\w-]+\/)?[^/]+$/.test(fc.rel);
+    auditLaunch(fc, [...base, "command"], label, tokens, atRoot && entry["env"] === undefined && entry["cwd"] === undefined);
     // URLs in args (mcp-remote https://..., --url http://...).
     args.forEach((a, i) => {
       if (typeof a !== "string") return;
@@ -965,7 +967,8 @@ function auditServer(fc: FileCtx, base: string[], srv: string, entry: Obj): void
   }
 }
 
-function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, tokens: string[]): void {
+/** @param plain the server entry has no env and no cwd of its own, and sits in the repo's root config. */
+function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, tokens: string[], plain = false): void {
   if (!tokens.length) return;
   const b = baseName(tokens[0]!);
   // A shell wrapper: look at the command string it runs. sh -c "..." / cmd /c npx ... / pwsh -Command "..."
@@ -1000,7 +1003,10 @@ function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, to
   // npx runs the copy in node_modules when the name has no version, and package.json pins that copy
   // ("npx nx mcp" with nx 22.7.5 in devDependencies). A note, not silence: before an install, npx
   // still downloads the latest.
-  const pin = l.ecosystem === "npm" ? fc.own.pins.get(l.pkg) : undefined;
+  // Only plain "npx [-y] <package>": pnpm dlx always downloads, and a flag, a cwd or an env variable
+  // can point npx at another folder or registry.
+  const first = tokens[1] === "-y" || tokens[1] === "--yes" ? tokens[2] : tokens[1];
+  const pin = plain && tokens[0] === "npx" && first === l.pkg ? fc.own.pins.get(l.pkg) : undefined;
   if (pin) {
     emit(fc, ptr, {
       severity: "info",

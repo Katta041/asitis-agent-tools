@@ -97,7 +97,7 @@ const CONTEXT_SKIP = /\b(?:e\.g\.|eg\.|i\.e\.|for example|for instance|such as|e
  * and Chinese example words (例如, 比如, 示例). dead-command keeps CONTEXT_SKIP alone. A dot inside a
  * word ("If `e2e/auth.config.ts` exists") does not end the "if" clause; a dot before a space does.
  */
-const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b(?:[^.;]|\.(?=\S)){0,100}\b(?:exists?|is present)\b|例如|比如|示例|例子|假设|\bif available\b|\(TBD\b|\bshould (?:live|go) (?:in|under)\b|^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:check|look) for:/i;
+const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b(?:[^.;]|\.(?=\S)){0,100}\b(?:exists?|is present)\b|例如|比如|示例|例子|假设|\bif available(?=\s*(?:[.,;)]|$))|`\s*\(TBD\b|\bshould (?:live|go) (?:in|under)\s+`|^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:check|look) for:\s*`/i;
 /**
  * The end of the text just before a path, when a wrapped line split "(e.g.," or "that would be"
  * from the path on the next line. Only these phrases: the whole previous line is too broad.

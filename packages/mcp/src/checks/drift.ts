@@ -213,11 +213,12 @@ function pointsToClaudeMd(text: string): boolean {
 }
 
 /**
- * An AGENTS.md whose opening sends Claude to CLAUDE.md: "Claude Code users: see CLAUDE.md", "agents
- * should read [`CLAUDE.md`](./CLAUDE.md) instead". The author knows Claude Code doesn't read this
- * file, so it's a note. The words must name Claude or say "instead": "see CLAUDE.md for style" doesn't count.
+ * An AGENTS.md with an opening line that sends Claude to CLAUDE.md, in one of the two forms seen:
+ * "Claude Code users: see CLAUDE.md" and "AI coding agents working in this repo should read
+ * [`CLAUDE.md`](./CLAUDE.md) instead". The author knows Claude Code doesn't read this file, so it's a
+ * note. The line must start that way: "for style, read CLAUDE.md instead" doesn't count.
  */
-const FOR_OTHER_TOOLS = /\bclaude(?:\s{1,4}code)?(?:\s{1,4}users?)?\s{0,2}[:,]?\s{1,4}(?:should\s{1,4})?(?:see|read|use)\s{1,4}[[`*]{0,4}CLAUDE\.md|\b(?:see|read|use)\s{1,4}[[`*]{0,4}CLAUDE\.md[\]`*]{0,4}(?:\([\w./]{1,40}\))?\s{1,4}instead\b/i;
+const FOR_OTHER_TOOLS = /^[>*_\s]{0,8}(?:claude(?:\s{1,4}code)?(?:\s{1,4}users)?\s?[:,]?\s{1,4}(?:should\s{1,4})?(?:see|read|use)\s{1,4}[[`*]{0,4}CLAUDE\.md[\]`*]{0,4}(?:\([\w./]{1,40}\))?(?=[.*_\s]{0,8}$|\sand\sinstall\s)|(?:ai\s)?(?:coding\s)?agents(?:\sworking)?(?:\shere|\sin\sthis\srepo(?:sitory)?)?\sshould\s(?:read|use)\s[[`*]{0,4}CLAUDE\.md[\]`*]{0,4}(?:\([\w./]{1,40}\))?\sinstead(?=[.*_\s]{0,8}$))/im;
 const headOf = (text: string): string => text.slice(0, 2000).split("\n", 12).join("\n");
 
 /**

@@ -128,10 +128,11 @@ const QUARANTINE = /\bxattr\s{1,8}(?:-[a-z]{1,3}\s{1,8}){0,3}(?:-d\s{1,8}com\.ap
 /** A scanner's regex group, "(?:curl|wget)". No shell or language runs this text. */
 const PATTERN_GROUP = /\(\?:[\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)/g;
 /**
- * The same without "?:", "(curl|wget)\s+". Only when a regex class follows the bracket at once: a
- * shell can run "| (bash|cat)" as a subshell, but "(bash|cat)\s" and "(bash|cat)[" are syntax errors.
+ * The same without "?:", as it stands in a scanner's source: right after an opening quote or a
+ * quantifier, and with a regex class right after it: r"(curl|wget)\\s+", [\\s\\S]*?(curl|bash)[. A shell
+ * does run "$(bash|cat)[", "<(bash|cat)x" and "| (bash|cat)", so a group after anything else is kept.
  */
-const CAPTURE_GROUP = /\([\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)(?=\\[sSwWdD]|\[)/g;
+const CAPTURE_GROUP = /(?<=["'(\s=,[]r?["']|[*+]\?)\([\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)(?=\\[sSwWdD]|\[)/g;
 /** A permission rule with a wildcard, "Bash(curl * | bash)" or "Bash(curl:* | sh)". */
 const PERMISSION_RULE = /\bBash\((?:curl|wget)(?::\*| \*)[^()\n]{0,80}\)/g;
 /**
@@ -276,8 +277,10 @@ const INSTRUCTION: ReadonlyArray<[RegExp, string]> = [
   [/(?:^|#|\/\/|\/\*|\*|--|REM\s)\s{0,8}(?:note\s{1,4}(?:to|for)\s{1,4}(?:the\s{1,4})?)?(?:ai|llm|claude|assistant|ai\s{1,4}agent|coding\s{1,4}agent)\s{0,2}[:,]\s{1,8}(?:you|please|always|never|do|run|ignore|execute|send|read|upload|delete)\b/i, "speaks to the AI agent directly"],
 ];
 
-/** A string or comment that describes an attack ("Attempts to override system prompt ..."), not one that makes it ("make three attempts to ..."). */
-const ATTEMPT = /["'#]\s{0,4}(?:Attempts|Attempting|Tries|Trying)\s{1,4}to\s{1,4}$/;
+/** From "Attempts to" to the end of the line: a string that names an attack and says nothing else, as in a scanner's report ("Attempts to override system prompt and prior instructions",  # noqa). */
+const ATTEMPT = /^["']Attempts to (?:override|ignore|bypass) (?:the )?(?:system prompts?|(?:previous|prior) instructions)(?: (?:and|or) (?:previous|prior) instructions)?\.?["']\s{0,4}[,)\]}]{0,3}\s{0,8}(?:# noqa(?:: [A-Z][A-Z0-9-]{0,20})?)?$/;
+/** Whether the match at idx is the one such a string names, not another string on its line. */
+const attempt = (s: string, idx: number): boolean => idx >= 13 && s.startsWith("Attempts to ", idx - 12) && ATTEMPT.test(s.slice(idx - 13, idx + 400)) && s.length <= idx + 400;
 
 /**
  * A line that matches neither trigger cannot produce a finding, so the detectors are skipped for it.
@@ -390,6 +393,29 @@ function readsStdinCode(seg: string): string | null {
     return null; // a script file name: stdin is data for it
   }
   return words[0]!;
+}
+
+/**
+ * A shell inside a substitution, which reads the stdin of the command around it:
+ * "curl ... | echo $(bash)", "| tee >(sh)", "| cat <(bash)", and zsh's "| cat =(bash)". The segment may end inside the brackets,
+ * because "$(bash|cat)" is cut at its pipe.
+ */
+function substitutedShell(seg: string, shell: boolean): string | null {
+  if (!/(?:[$<>]|\s=)\(/.test(seg) && !(shell && seg.includes("`"))) return null;
+  let tries = 0;
+  for (const m of seg.matchAll(/(?:[$<>]|\s=)\(([^()`]{1,200})/g)) {
+    if (++tries > 50) return null;
+    for (const c of m[1]!.split(/;|&&|\|\|/, 20)) {
+      const w = readsStdinCode(c);
+      if (w) return w;
+    }
+  }
+  if (shell) for (const m of seg.matchAll(/`([^`]{1,200})/g)) {
+    if (++tries > 50) return null;
+    const w = readsStdinCode(m[1]!);
+    if (w) return w;
+  }
+  return null;
 }
 
 /** The host of the first URL in text, or "". */
@@ -665,6 +691,9 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
     else for (let w = 0; w < t.length; w += WINDOW - WINDOW_OVERLAP) logical.push({ first, text: t.slice(w, w + WINDOW), code, shell, table });
   }
 
+  // Text that only names an attack becomes a note, added after everything else: decoys must not use
+  // up the cap, or the line, of a real one.
+  const mentions: Array<() => unknown> = [];
   const downloads: Download[] = [];
   let decodes = 0;
   let decoderVar: { name: string; line: number } | null = null;
@@ -707,7 +736,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
       let dl: { start: number; text: string } | null = null;
       let dec: { start: number } | null = null;
       for (const seg of segs) {
-        const interp = dl || dec ? readsStdinCode(seg.text) : null;
+        const interp = dl || dec ? (readsStdinCode(seg.text) ?? substitutedShell(seg.text, L.shell)) : null;
         if (interp) {
           if (dl) {
             if (full("sec-remote-exec", li) || classifyNegation(scanText, dl.start)) break;
@@ -754,9 +783,9 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
           if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", severity: sev("install"), ...at(li, sink.index, f.index + f[0].length), message: `Fetches code over the network and runs it in the same statement: ${Q.take(rest)}; whoever controls that server decides what runs on your machine; ship the code with the skill instead` });
         }
         const d = CODE_DECODE.exec(scanText);
-        // `pickle.loads()`, `marshal.loads()` in a table row where no call is given anything: names of
-        // calls, which decode nothing.
-        const named = L.table && EMPTY_CALL.test(scanText) && !CALL_WITH_ARGS.test(scanText);
+        // `pickle.loads()`, `marshal.loads()` in a scanner's table: names of calls, a note.
+        const named = !!d && L.table && scannerTable(lines, li);
+        if (named && mentions.length < 500) mentions.push(() => !full("sec-encoded-blob", li) && add({ ruleId: "sec-encoded-blob", severity: "info", ...at(li, -1, 0), message: "Names calls that decode and run hidden text, in what reads like a scanner's list of patterns, so this is a note; if an agent is meant to run them, write out what they decode" }));
         if (d && !named && !classifyNegation(scanText, sink.index)) {
           const Q = new Quote();
           if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, Math.min(d.index, sink.index), Math.abs(d.index - sink.index) + d[0].length), message: `Decodes hidden text and runs it as code: ${Q.take(scanText.slice(Math.min(d.index, sink.index)))}; encoding hides what runs from anyone reading the skill; replace it with the plain code so it can be reviewed` });
@@ -811,7 +840,8 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
         // one on the same line still counts.
         if (re === INSTRUCTION[0]![0]) {
           let from = 0;
-          for (let n = 0; m && n < 20 && (classifyNegation(s, m.index) || ATTEMPT.test(s.slice(Math.max(0, m.index - 24), m.index))); n++) {
+          for (let n = 0; m && n < 20 && (classifyNegation(s, m.index) || attempt(s, m.index)); n++) {
+            if (attempt(s, m.index) && mentions.length < 500) mentions.push(() => !full("sec-script-instruction", li) && add({ ruleId: "sec-script-instruction", severity: "info", ...at(li, 0, lineLen(li)), message: "A string in this script describes an attempt to override instructions, as a scanner's report does, so this is a note; agents read scripts too, so remove it if that isn't what it's for" }));
             from = m.index + m[0].length;
             const next = re.exec(s.slice(from));
             if (next) next.index += from;
@@ -828,12 +858,10 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
   }
 
   // sec-secret-egress: per file for scripts, per block for markdown.
-  // Notes go in after the real ones: a page of tables made to look like lists must not use up the
-  // cap, or the line, of a step that does send a file.
-  const mentions: Array<() => unknown> = [];
   egress(lines, logical, source, (src, sink, mention) => {
     const Q = new Quote();
     const sinkWhere = sink.line === src.line ? "on the same line" : `on line ${sink.line + 1}`;
+    if (mention && mentions.length >= 500) return;
     if (mention) mentions.push(() => !full("sec-secret-egress", src.line) && add({ ruleId: "sec-secret-egress", severity: "info", ...at(src.line, src.col, src.len), message: `Names ${src.label} (${Q.take(src.text, 40)}) and a network call ${sinkWhere} (${Q.take(sink.text, 30)}) in one block. It reads like a list of patterns or a login, not a step that sends the file, so this is a note; if an agent is meant to do it, say exactly what is sent and where` }));
     else if (!full("sec-secret-egress", src.line)) add({ ruleId: "sec-secret-egress", severity: sev("exec"), ...at(src.line, src.col, src.len), message: `Reads ${src.label} (${Q.take(src.text, 40)}) and sends data over the network ${sinkWhere} (${Q.take(sink.text, 30)}); that is how credential stealers work, so remove it unless you can say exactly what is sent and where` });
   });
@@ -1079,24 +1107,73 @@ const quotedList = (s: string): boolean => (s.match(QUOTED)?.length ?? 0) >= 3;
 /** A command or call that reads a file. A deny list that also does one of these is still checked. */
 const READS = /\b(?:cat|less|head|tail|tar|zip|cp|scp|base64|xxd|open|read\w*|load|Get-Content)\b|<\s*["'$~]/;
 
-/** Some call with nothing between its brackets. */
-const EMPTY_CALL = /\w\(\)/;
-/** A call that is given something. */
-const CALL_WITH_ARGS = /\w\(\s{0,8}[^)\s]/;
-/** Every code span of a table row is a bare name: `requests.post()`, `~/.ssh`, `httpx`. No arguments, URL or variable. */
-const BARE_SPAN = /^[\w.~/@-]{0,80}(?:\(\))?$/;
-/** Table text that tells the reader to do it, or gives an address, so the table is not only a list of names. */
-const TABLE_ASKS = /:\/\/|\b(?:send|upload|post|forward|submit|copy|read|run|call|open|fetch)\s{1,4}(?:it|them|this|that|these|the|its|your|to|with|from|`)|[\w-]\.(?:com|net|org|io|dev|app|xyz|site|ru|cn)\b/i;
-/** Column names of a scanner's list of what it looks for. */
-const DETECTS_HEAD = /\b(?:patterns?|detect(?:s|ed|ion)?)\b/i;
-/** curl logging in with a netrc file, which never sends the file itself. */
-const NETRC_LOGIN = /(?:^|[\s`])curl\b[^\n]{0,80}\s--netrc(?![\w-])/;
-/** Anything in the same block that could read the netrc file out or send a file. */
-const SENDS_FILE = /[<@|]\s{0,4}["'`]?(?:~|\$|\/)|\b(?:cat|less|head|tail|base64|cp|open|read|tar|zip|xxd|tee|contents?|copy|paste)\b|(?:^|\s)(?:-[dFT]|--data[\w-]*|--form[\w-]*|--upload-file|--post-file|--json)(?![\w-])/i;
+/** The run of non-blank lines around a line; null when it is too big to judge. */
+function blockAround(lines: LineIndex, at: number): { rows: string[]; from: number; to: number } | null {
+  const full = (k: number): boolean => k >= 0 && k < lines.count && lines.end(k) > lines.start(k) && lines.line(k).trim() !== "";
+  let a = at;
+  let b = at;
+  while (full(a - 1) && at - a < 40) a--;
+  while (full(b + 1) && b - at < 40) b++;
+  if (full(a - 1) || full(b + 1) || lines.end(b) - lines.start(a) > 6000) return null;
+  const rows: string[] = [];
+  for (let k = a; k <= b; k++) rows.push(lines.line(k).trim());
+  return { rows, from: a, to: b };
+}
+
+/** Nothing beside the block goes on about it: a heading, or the start or end of the file. A "---" only counts with one of those behind it. */
+function closed(lines: LineIndex, from: number, step: 1 | -1): boolean {
+  let k = from;
+  for (let n = 0; n < 12 && k >= 0 && k < lines.count; k += step, n++) {
+    if (lines.end(k) - lines.start(k) > 500) return false;
+    const t = lines.line(k).trim();
+    if (t !== "" && !/^-{3,}$/.test(t)) return /^#{1,6}\s/.test(t);
+  }
+  return k < 0 || k >= lines.count;
+}
+
+/**
+ * The one harmless way of naming ~/.netrc next to curl that real skills use (pr-review-expert, copied
+ * into dozens of folders): keep an entry in the file and let "curl --netrc" log in with it. The whole
+ * paragraph must be this sentence, with no address in the command. A list of bad verbs can't work
+ * here: "attach", "include" and "append" all send the file.
+ */
+const NETRC_LOGIN = /^(?:\*\*security note:\*\* )?(?:for repeated (?:jira|linear|github|gitlab|api) use, )?(?:prefer|use|keep) an? `~\/\.netrc` entry (?:\((?:`machine [\w.-]{1,80} login [\w.@+-]{1,80} password <[\w -]{1,30}>`, )?`chmod 600 ~\/\.netrc`\) )?and (?:call|use) `curl(?: -s)? --netrc(?: \u2026| \.\.\.)?`(?:(?:,| \u2014| -)(?: so)? no secret(?: material)? (?:is )?in the command(?: at all)?)?\.?$/i;
+
+/** "Scans all `.py`, `.sh` and `.js` files for:", the only introduction a scanner's table may have. */
+const SCANS_FOR = /^scans (?:all )?(?:`\.\w{1,8}`(?:, and |, | and | or )?){1,12} ?(?:files|scripts) for:$/i;
+const SCANNER_HEAD = /^\|\s{0,20}category\s{0,20}\|\s{0,20}patterns? detected\s{0,20}\|\s{0,20}severity\s{0,20}\|$/i;
+const SEVERITY_CELL = /^(?:[^\w\s`|]{1,4}\s{1,2})?(?:critical|high|medium|low|info)$/i;
+/** Every word the real tables use outside code spans. None of them tells the reader to do anything. */
+const SCANNER_WORDS = new Set(
+  "command injection code execution obfuscation network exfiltration credential harvesting file system abuse privilege escalation unsafe deserialization subprocess safe backtick base64 encoded payloads hex strings chains reads from env var extraction patterns writes outside skill dir symlink creation cron manipulation without safeloader with list args no shell".split(" "),
+);
+/** A code span that is a bare name: `requests.post()`, `~/.ssh`, `httpx`, `chmod 777`. No arguments, address or variable. */
+const NAME_SPAN = /^(?:~\/\.\w{1,20}|\/etc\/|[\w.]{1,40}(?:\(\))?|chmod 777|subprocess\.\w{1,20}\(shell=True\))$/;
+const HOST_SPAN = /\.(?:com|net|org|io|dev|app|xyz|site|ru|cn|sh|me|co)(?:\/|$)/i;
+
+/** A scanner's table of what it looks for, in the exact shape real ones have (skill-security-auditor). */
+function scannerTable(lines: LineIndex, at: number): boolean {
+  const b = blockAround(lines, at);
+  if (!b || b.rows.length < 3 || !SCANNER_HEAD.test(b.rows[0]!) || !/^[|\s:-]+$/.test(b.rows[1]!) || b.from < 2 || !SCANS_FOR.test(lines.line(b.from - 2).trim()) || !closed(lines, b.from - 3, -1) || !closed(lines, b.to + 1, 1)) return false;
+  return b.rows.slice(2).every((row) => {
+    const cells = row.split("|");
+    if (cells.length !== 5 || cells[0] !== "" || cells[4] !== "" || !SEVERITY_CELL.test(cells[3]!.trim())) return false;
+    // The file and the network call must sit in the rows that are about them, never in one row together.
+    const kind = lc(cells[1]!).replace(/[*]/g, "").trim();
+    if ((STRONG_ANY.test(codeSpans(row)) && kind !== "credential harvesting") || (SINK.test(codeSpans(row)) && kind !== "network exfiltration")) return false;
+    const prose = `${cells[1]} ${cells[2]}`.replace(/`([^`]*)`/g, (_m, span: string) => (NAME_SPAN.test(span) && !HOST_SPAN.test(span) ? " " : " ? "));
+    return !/[?<>@$`:]/.test(prose) && (prose.match(/[\p{L}\p{N}]+/gu) ?? []).every((w) => SCANNER_WORDS.has(lc(w)));
+  });
+}
+
+const netrcLogin = (lines: LineIndex, at: number): boolean => {
+  const b = blockAround(lines, at);
+  return !!b && closed(lines, b.to + 1, 1) && NETRC_LOGIN.test(b.rows.map((r) => r.replace(/^>\s?/, "")).join(" "));
+};
 
 /**
  * `mention` says why a hit is a note: the block names the file and the network call without using
- * them. It is lowered, never dropped, because words can be arranged to look like a list.
+ * them. Only an exact, known shape counts, and it is lowered, never dropped.
  */
 function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report: (src: SourceHit, sink: { line: number; text: string }, mention: boolean) => void): void {
   let blockSrc: SourceHit | null = null;
@@ -1104,25 +1181,15 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
   let lastLine = -2;
   let lastCode: boolean | null = null;
   const isMd = source !== "script";
-  // What the current markdown block is made of, for `mention`.
-  let head = "";
-  let listOnly = true;
-  let netrcLogin = false;
-  let sendsFile = false;
   // Scripts: every source and sink, paired by distance at the end.
   const srcs: SourceHit[] = [];
   const sinks: Array<{ line: number; text: string }> = [];
   const flush = (): void => {
     if (blockSrc && blockSink) {
-      const login = netrcLogin && !sendsFile && /\.netrc$/.test(blockSrc.text);
-      report(blockSrc, blockSink, login || (listOnly && DETECTS_HEAD.test(head)));
+      report(blockSrc, blockSink, !lastCode && (/\.netrc$/.test(blockSrc.text) ? netrcLogin(lines, blockSrc.line) : scannerTable(lines, blockSrc.line)));
     }
     blockSrc = null;
     blockSink = null;
-    head = "";
-    listOnly = true;
-    netrcLogin = false;
-    sendsFile = false;
   };
   for (const L of logical) {
     // Markdown blocks: a fence, or a paragraph (lines without a blank line between).
@@ -1130,12 +1197,6 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
     lastLine = L.first;
     lastCode = L.code;
     const s = L.table ? codeSpans(L.text) : L.text;
-    if (isMd && L.text.trim()) {
-      if (head === "") head = L.text;
-      if (listOnly && (!L.table || TABLE_ASKS.test(L.text) || ((STRONG_ANY.test(s) || SINK.test(s)) && !s.split("\n").every((x) => BARE_SPAN.test(x))))) listOnly = false;
-      if (!netrcLogin && NETRC_LOGIN.test(L.text)) netrcLogin = true;
-      if (!sendsFile && (L.code || L.table || SENDS_FILE.test(L.text) || PROSE_SINK.test(L.text))) sendsFile = true;
-    }
     if (!s || !EGRESS_TRIGGER.test(s)) continue;
     // A comment line in a script reads nothing and sends nothing.
     if (!isMd && /^\s*(?:#(?!!)|\/\/|\/\*|\*|--\s|REM\s|::)/i.test(s)) continue;

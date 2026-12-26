@@ -685,13 +685,13 @@ async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: 
   }
 }
 
-/** A skill in the skills folder of a tool other than Claude Code: the folder above it, and the path from skills/ on. */
-const OTHER_TOOL_SKILL = /^(.*?\/|)\.(?:agents|codex|cursor|github|opencode|gemini|copilot)\/(skills\/.+)$/;
+/** A skill in the skills folder of a tool other than Claude Code: the folder above it. */
+const OTHER_TOOL_SKILL = /^(.*?\/|)\.(?:agents|codex|cursor|github|opencode|gemini|copilot)\/skills\//;
 
 /**
  * description-truncated is about Claude Code's skill listing, and Claude Code loads no skill from
- * .agents/skills or .gemini/skills. The finding goes only when nothing else brings the skill to
- * Claude Code: a .claude/skills that links there (lobehub/lobehub), or a plugin manifest beside the folder.
+ * .agents/skills or .gemini/skills. The finding goes only when the repo has no .claude/skills (which
+ * may link there under any name, as in lobehub/lobehub) and no plugin manifest beside the folder or at the root.
  */
 async function dropOtherToolTruncation(results: LintResult[], docs: Doc[], sandbox: Sandbox): Promise<void> {
   const at = new Map(docs.map((d) => [d.path, d]));
@@ -700,7 +700,7 @@ async function dropOtherToolTruncation(results: LintResult[], docs: Doc[], sandb
     const d = at.get(r.path);
     const m = d && !d.file.root.extra ? OTHER_TOOL_SKILL.exec(d.file.rel) : null;
     if (!m) continue;
-    const routes = [`${m[1]}.claude/${m[2]}`, `${m[1]}.claude-plugin`];
+    const routes = [m[1]!, ""].flatMap((d) => [`${d}.claude/skills`, `${d}.claude-plugin`]);
     let loads = false;
     for (const p of routes) loads ||= (await sandbox.probe(p, sandbox.primary.real).catch(() => null))?.state !== "missing";
     if (!loads) r.issues = r.issues.filter((i) => i.rule !== "description-truncated");
@@ -750,6 +750,14 @@ const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
 /** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
 const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
 
+/** A list item, a fence or a table row: what a lead-in line introduces. */
+const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\|)/;
+/** The next non-blank line within three lines, or "". */
+function nextLine(d: Doc, i: number): string {
+  for (let k = i + 1; k < d.lines.count && k <= i + 3; k++) if (d.lines.end(k) - d.lines.start(k) < 4000 && d.lines.line(k).trim()) return d.lines.line(k);
+  return "";
+}
+
 /** Cross-file heuristics when several files are linted together. */
 function crossFileChecks(docs: Doc[], results: LintResult[]): void {
   // Same rule line in two files that the same tool loads in the same session. Files of different
@@ -796,7 +804,8 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
         if (held && held.from === prev.path) results[idx]!.issues.push(held.issue);
         held = null;
         // Plain text only: "Use conventional commits: `feat:`" and a bold line written as a rule stand on their own.
-        if (/[^*_]:$/.test(norm.replace(/`[^`]*`/g, "x"))) held = { issue, from: prev.path };
+        // A line that forbids or requires something is a rule, with or without a list under it.
+        if (INTRODUCES.test(nextLine(d, i)) && !/\b(?:never|always|do not|don't|must|avoid|only)\b/.test(norm) && /[^*_]:$/.test(norm.replace(/`[^`]*`/g, "x"))) held = { issue, from: prev.path };
         else results[idx]!.issues.push(issue);
       } else {
         held = null;

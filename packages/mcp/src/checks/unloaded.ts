@@ -335,7 +335,7 @@ function pluginClaudeMd(ctx: CheckContext, f: Files): void {
     reportAt(ctx, f, md, fileIssue(md, {
       // A whole plugin copied into a skills folder (.claude/skills/valhalla/) brings its developers'
       // notes along; the person who copied it didn't write them for their own agent.
-      severity: /(?:^|\/)\.[\w-]+\/skills\//.test(rel) ? "info" : "warning",
+      severity: /(?:^|\/)\.[\w-]+\/skills\/[^/]+$/.test(root) ? "info" : "warning",
       rule: "plugin-claude-md-ignored",
       message: `${dp(md)} is at the root of the plugin in ${dp(root)}. Claude Code doesn't load a plugin's CLAUDE.md for people who install it (the plugins reference says so, and claude plugin validate warns); it only loads when someone works in this folder of the repo. Put instructions users need in a skill, ${dp(`${root}/skills/<name>/SKILL.md`)}`,
     }));
