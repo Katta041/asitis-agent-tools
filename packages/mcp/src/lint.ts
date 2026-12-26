@@ -1160,7 +1160,7 @@ function codeOnly(text: string): boolean {
 const JSON_SETTING = /^\s*"[\w$.-]{1,80}"\s*:\s*(?:true|false|null|-?\d[\d.]{0,20})\s*,?\s*$/;
 
 /** A list item that documents a field: "- Type: number", "- align: Must be one of: 'start', 'end'", "- `timeout`: seconds", "- **Content-Type**: application/json" (an HTTP header of one endpoint). */
-const FIELD_ITEM = /^(?:`?[A-Za-z_$][\w$.-]{0,40}`?\??:|\*\*(?:description|purpose|examples?|parameters?|params|arguments?|args|inputs?|outputs?|returns?|type|defaults?)(?::\*\*|\*\*:)|\*\*(?:x-[a-z\d-]{1,60}|accept|authorization|content-type)\*\*(?:\s\((?:optional|required)\))?:)\s+\S/i;
+const FIELD_ITEM = /^(?:`?[A-Za-z_$][\w$.-]{0,40}`?\??:|\*\*(?:description|purpose|examples?|parameters?|params|arguments?|args|inputs?|outputs?|returns?|type|defaults?)(?::\*\*|\*\*:)|\*\*(?:x-[a-z\d-]{1,60}|accept|authorization|content-type)\*\*(?:\s\((?:optional|required)\))?:(?!\s{1,4}(?:never|always|must|do not|don't)\b))\s+\S/i;
 
 /**
  * For each unit, an id for the run of field items it sits in (two or more items of one list, each
