@@ -170,6 +170,9 @@ describe("no steering files, but agent config is here", () => {
     expect((await lint(repo({ "app/.claude/settings.json": "{}\n" }))).out).toContain("There is app/.claude/settings.json,");
     const many = repo({ "x/.mcp.json": "{}\n", "x/.cursor/mcp.json": "{}\n", "x/.vscode/mcp.json": "{}\n", "x/.gemini/settings.json": "{}\n" });
     expect((await lint(many, ["--root", "x"])).out).toMatch(/There are .mcp.json, .cursor\/mcp.json, .vscode\/mcp.json and 1 more, .* --include config --root x\n/);
+    const abs = await lint(FIXTURE_REPO, ["--root", path.join(many, "x"), "--format", "github"]);
+    expect(abs.out).toContain("only when you ask: add --include config to this command");
+    expect(abs.out).not.toContain(path.basename(many));
   });
   test("not with --quiet, once the scan is on, with steering files, or for personal settings only", async () => {
     const root = repo({ ".mcp.json": "{}\n" });
