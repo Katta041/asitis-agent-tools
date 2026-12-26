@@ -130,14 +130,14 @@ describe("order, and many notes", () => {
     expect(at([warn, ...notes(10), finding("b.md", 99, "note", "x", true)])).not.toContain("not listed");
     expect(formatText(report([warn, ...notes(50)]))).not.toContain("not listed");
   });
-  test("security notes and rule-not-enforced are never folded", () => {
+  test("security notes are never folded", () => {
     const warn = finding("a.md", 1, "warning", "w");
-    const kept = [finding("s/SKILL.md", 3, "note", "sec-script-instruction"), finding("c/CLAUDE.md", 4, "note", "rule-not-enforced"), finding("c/CLAUDE.md", 9, "note", "not-a-rule-we-know")];
+    const kept = [finding("s/SKILL.md", 3, "note", "sec-script-instruction"), finding("c/CLAUDE.md", 9, "note", "not-a-rule-we-know")];
     const out = formatText(report([warn, ...notes(30), ...kept]), { foldNotes: true });
     for (const k of kept) expect(out).toContain(`${k.path}:${k.line}:1 note ${k.ruleId} m`);
     expect(out).toContain("\n30 notes not listed: ");
-    expect(out).not.toMatch(/not listed:.*(?:sec-|rule-not-enforced)/);
-    expect(out).toContain("1 warning, 33 notes.");
+    expect(out).not.toMatch(/not listed:.*sec-/);
+    expect(out).toContain("1 warning, 32 notes.");
     // The kept ones don't count towards the limit.
     expect(formatText(report([warn, ...notes(NOTES_LISTED), ...kept]), { foldNotes: true })).not.toContain("not listed");
   });

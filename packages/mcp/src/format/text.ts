@@ -53,8 +53,8 @@ export function textPath(p: string): string {
 
 /** More notes than this are folded into one line under errors and warnings, when foldNotes is set. */
 export const NOTES_LISTED = 10;
-/** Notes never folded: security ones, and the one whose message is the rule to add. An unknown id counts as security. */
-const alwaysListed = (id: string): boolean => (getRule(id)?.category ?? "security") === "security" || id === "rule-not-enforced";
+/** Security notes are never folded. An unknown id counts as one. */
+const alwaysListed = (id: string): boolean => (getRule(id)?.category ?? "security") === "security";
 /** Rules named in that line. */
 const NOTE_RULES = 4;
 

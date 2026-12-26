@@ -6,15 +6,14 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [0.4.18] - 2026-12-27
 
-Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, adds a check for "never" rules that nothing enforces, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
+Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
 
 ### Added
-- `rule-not-enforced`, with `--include config`: a line in CLAUDE.md or a Claude Code rules file that forbids a command or a path ("never force push", "don't edit `dist/`") gets a note when the project's `.claude/settings.json` has no deny or ask rule for it and no PreToolUse hook that could see it. The note has the rule to add, as a JSON string you can paste, and what that rule won't stop. Where no rule can say exactly what the line says (a command with a placeholder, a folder with `*` or a quote in its name, a rules file scoped with `paths:`) it suggests none. It's a warning when an allow rule, `defaultMode: acceptEdits` or the sandbox's auto-allow pre-approves the thing. "Not without asking" is reported only when the settings take away the prompt. I tried the kinds of rule it suggests on Claude Code 2.1.357.
 - In a terminal, `asitis lint` ends with what your agents load at the start of a session, and a clean run names the files it checked, up to five.
 - `sec-remote-exec` finds a shell inside a substitution after a download, such as `curl ... | echo $(bash|cat)`.
 
 ### Changed
-- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes and `rule-not-enforced`, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
+- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
 - `asitis loads` prints a short summary per agent. `--all` or `--tool` lists every file, without the old 60-step cut.
 - With no steering files but a `.claude/settings.json`, `.mcp.json` or similar, `asitis lint` says so and gives the command that checks them.
 - Commands that asitis prints for you to paste leave out any folder, ref or skill name a shell could read as something else, and say in words where to run them.

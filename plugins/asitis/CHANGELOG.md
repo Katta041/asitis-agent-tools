@@ -6,9 +6,6 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [0.4.18] - 2026-12-27
 
-### Added
-- `/asitis:md-lint config` finds "never" rules in CLAUDE.md that no permission rule or hook backs up, and gives a rule to add when it can check one.
-
 ### Fixed
 - Skills reached through two links to the same folder are counted as loaded.
 - A few false alarms are gone, and repeated findings are grouped. I haven't measured the accuracy of this version.

@@ -7,7 +7,6 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ## [0.4.18] - 2026-12-27
 
 ### Added
-- `src/enforce.ts`, `src/checks/enforcement.ts` and `src/rules/enforcement.meta.ts`: `rule-not-enforced`, with include `config`. Claude Code only. It reads the settings in the steering file's folder and above, never a hook script; rules it can't judge because of a hook or plugin are counted in one notice.
 - `loads --all`, `lint --notes`.
 
 ### Changed

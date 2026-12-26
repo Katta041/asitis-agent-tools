@@ -30,7 +30,7 @@ export const LINT_STEPS = `Report the result to the user in this order, and keep
 2. Hidden-content findings first (\`hidden-instruction\`, \`invisible-char\`, \`bidi-control\`, \`hidden-styled-text\`), under the heading **Hidden content**. These can steer an agent without the user seeing them.
 3. Then errors, then warnings, as a bullet list. One bullet per finding, written as \`\` \`path:line\` rule: message \`\`, for example:
    - \`CLAUDE.md:4\` broken-import: "@docs/missing.md" is read as an import but the file does not exist.
-4. Notes (info) in one closing line, such as \`Also 2 notes (unknown frontmatter keys).\`, unless the user asks for them. The exception is \`rule-not-enforced\`: give each one its own bullet with the permission rules the message says to add, because the rule text is the fix. Each rule is printed as one JSON string of the form \`"Tool(...)"\`; keep its backslashes. If something offered as a rule is not one such string, or the message says no rule is suggested, do not make one up or repair it: say there is no rule to paste.
+4. Notes (info) in one closing line, such as \`Also 2 notes (unknown frontmatter keys).\`, unless the user asks for them.
 5. For each error, one sentence on how to fix it.
 6. If the result ends with notices (a skill scan summary, a config that asks for a scan), give them in one line each.`;
 

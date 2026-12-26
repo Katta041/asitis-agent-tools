@@ -280,7 +280,6 @@ The full list:
 
 - **Lint:** frontmatter on line 1 and valid YAML, SKILL.md name and description rules, CLAUDE.md 200 lines, SKILL.md 500 lines, Codex's 32 KiB budget, broken links and `@imports`, duplicate and contradictory rules, the same rule repeated across files that all load every session.
 - **Budget:** approximate tokens per file and per tool for what loads every session (Claude Code, Codex, Gemini CLI, Cursor, Copilot, Windsurf, Cline).
-- **"Never" rules nothing enforces**, with `--include config`: CLAUDE.md says "never force push" and the project's `.claude/settings.json` has no permission rule or hook for it. You get the exact rule to add, and what that rule won't stop.
 - **Hidden content:** HTML and `[//]: #` comments that read like instructions, invisible Unicode, bidi controls, `display:none` text.
 - **Drift:** an AGENTS.md that Claude Code skips because a CLAUDE.md shadows it, mirrored files that disagree, Codex's shared 32 KiB budget down a folder chain.
 - **Skills and agent config (opt-in):** skill scripts that download and run code, decode payloads or read credentials, skill arguments pasted into shell commands; hooks, permissions and MCP servers in `.claude/settings.json` and `.mcp.json`, secrets saved into permission rules, local settings and session transcripts committed by mistake. Off unless you pass `include`.
@@ -289,7 +288,7 @@ The full list:
 - **Guard (optional, plugin only):** warns before Claude rewrites a whole markdown file or strips its line endings, trailing spaces or BOM. An accident guard, not a security boundary.
 - **Read-only:** no write tool, no network code, runs under Node's permission model in the plugin.
 
-Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 131 active rules in 0.4.18.
+Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 130 active rules in 0.4.18.
 
 Words used below: a **steering file** is any file an AI coding agent reads as instructions (CLAUDE.md, AGENTS.md, SKILL.md, Cursor rules, Copilot instructions, GEMINI.md, Kiro steering files). An **`@import`** is a line such as `@docs/style.md` that makes Claude Code or Gemini CLI load another file. A **baseline** is a list of the findings you already have, so CI reports only new ones; each finding is matched by its **fingerprint**, a hash of the rule, the file and the line's text.
 
