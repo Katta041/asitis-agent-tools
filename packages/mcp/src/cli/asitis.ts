@@ -28,7 +28,7 @@ import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, typ
 import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
-import { checkedLine, loadsLine } from "./closing.js";
+import { checkedLine, configHint, loadsLine } from "./closing.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
 import { budgetDiff, headContains } from "../budget-diff.js";
 import { diffJson, diffMarkdown, diffText, notComparedJson, notComparedLine } from "./budget-diff.js";
@@ -402,10 +402,15 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
 
   const nothing = nothingLinted(project, rootShown);
   const rootArg = a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`;
+  if (nothing && !project.foundCount && !project.failures.length && !project.include.has("config")) {
+    const hint = await configHint(sandbox, project, rootArg);
+    if (hint) notes.unshift(hint);
+  }
   switch (a.format) {
     case "text": {
       if (safety) {
         if (nothing && !a.quiet) io.err(`asitis: ${nothing}\n`);
+        if (nothing && !a.quiet) for (const x of notes) io.err(`asitis: ${esc(x, 800)}\n`);
         const diff = fixPreview(project, safety);
         if (diff) io.out(diff.endsWith("\n") ? diff : `${diff}\n`);
         else if (!a.quiet) io.err("asitis: no fixes to suggest for these findings.\n");

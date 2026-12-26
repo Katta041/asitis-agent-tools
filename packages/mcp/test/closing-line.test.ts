@@ -146,3 +146,43 @@ describe("order, and many notes", () => {
     }
   });
 });
+
+describe("no steering files, but agent config is here", () => {
+  const HINT_TAIL = "which asitis reads only when you ask: npx -y asitis lint --include config";
+  test("names the files and the command, in every format", async () => {
+    const root = repo({ ".mcp.json": "{}\n", ".claude/settings.json": "{}\n" });
+    const line = `There are .claude/settings.json and .mcp.json, ${HINT_TAIL}`;
+    const text = await lint(root);
+    expect(text).toMatchObject({ code: 0, err: "" });
+    expect(text.out).toMatch(/^No steering files found in the current folder/);
+    expect(text.out.split("\n")[1]).toBe(line);
+    expect((await lint(root, ["--format", "github"])).out).toContain(`::notice::${line}`);
+    for (const f of ["json", "sarif"]) {
+      const r = await lint(root, ["--format", f]);
+      expect(r.err).toContain(`asitis: ${line}\n`);
+      JSON.parse(r.out);
+    }
+    expect((await lint(root, ["--fix-preview"])).err).toContain(line);
+  });
+  test("one file, many files, a subfolder's settings, and --root", async () => {
+    expect((await lint(repo({ ".vscode/mcp.json": "{}\n" }))).out).toContain(`There is .vscode/mcp.json, ${HINT_TAIL}\n`);
+    expect((await lint(repo({ "app/.claude/settings.json": "{}\n" }))).out).toContain("There is app/.claude/settings.json,");
+    const many = repo({ "x/.mcp.json": "{}\n", "x/.cursor/mcp.json": "{}\n", "x/.vscode/mcp.json": "{}\n", "x/.gemini/settings.json": "{}\n" });
+    expect((await lint(many, ["--root", "x"])).out).toMatch(/There are .mcp.json, .cursor\/mcp.json, .vscode\/mcp.json and 1 more, .* --include config --root x\n/);
+  });
+  test("not with --quiet, once the scan is on, with steering files, or for personal settings only", async () => {
+    const root = repo({ ".mcp.json": "{}\n" });
+    expect((await lint(root, ["--quiet"])).out).toBe("");
+    expect((await lint(root, ["--include", "config"])).out).not.toContain("only when you ask");
+    expect((await lint(repo({ ".mcp.json": "{}\n", "CLAUDE.md": TEXT }))).out).not.toContain("only when you ask");
+    expect((await lint(repo({ ".claude/settings.local.json": "{}\n" }))).out).not.toContain("only when you ask");
+  });
+  test.skipIf(process.platform === "win32")("a link out of the root or to nothing is not named", async () => {
+    const outside = repo({ "s.json": "{}\n" });
+    const root = repo({ "README.md": "x\n" });
+    symlinkSync(path.join(outside, "s.json"), path.join(root, ".mcp.json"));
+    mkdirSync(path.join(root, ".vscode"));
+    symlinkSync("nowhere.json", path.join(root, ".vscode/mcp.json"));
+    expect((await lint(root)).out).not.toContain("only when you ask");
+  });
+});
