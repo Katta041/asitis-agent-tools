@@ -8,7 +8,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { fileBudget, missingImportWarnings, projectBudget, type BudgetEntry } from "./budget.js";
 import { analyse, type Doc } from "./doc.js";
-import { Deadline, walk } from "./discover.js";
+import { Deadline, walk, withNewFiles } from "./discover.js";
 import { suggestFixes } from "./fix.js";
 import { KIND_LABEL, LOAD_GROUP_LABEL, LOAD_SHORT, TOOL_NAME, type Kind, type LoadGroup } from "./kinds.js";
 import { CAPS } from "./limits.js";
@@ -491,8 +491,9 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     },
     guard(async ({ max_depth }, deadline) => {
       const found = await walk(sandbox, { ...(max_depth ? { maxDepth: max_depth } : {}), deadline });
+      const files = withNewFiles(found);
       const groups = new Map<LoadGroup, Array<Record<string, unknown>>>();
-      for (const f of found.files) {
+      for (const f of files) {
         if (deadline.expired) break;
         let entry: Record<string, unknown>;
         try {
@@ -506,8 +507,8 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
         }
       }
       const order: LoadGroup[] = ["every-session", "on-match", "on-invocation", "on-demand", "memory"];
-      const lines: string[] = [`Found ${plural(found.files.length, "steering file")} under ${dp(sandbox.primary.real)}.`];
-      if (found.files.length) lines.push(UNTRUSTED_NOTE);
+      const lines: string[] = [`Found ${plural(files.length, "steering file")} under ${dp(sandbox.primary.real)}.`];
+      if (files.length) lines.push(UNTRUSTED_NOTE);
       for (const g of order) {
         const list = groups.get(g);
         if (!list?.length) continue;
@@ -535,7 +536,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       if (found.unreadable.length) lines.push("", `Could not read ${plural(found.unreadable.length, "folder")} (permission denied), so ${found.unreadable.length === 1 ? "it was" : "they were"} not searched: ${found.unreadable.slice(0, 5).map((d) => dp(d)).join(", ")}${found.unreadable.length > 5 ? " and more" : ""}.`);
       if (found.skippedSymlinks) lines.push("", `${found.skippedSymlinks === 1 ? "1 symlink was" : `${found.skippedSymlinks} symlinks were`} not followed.`);
       if (found.truncated && walkCutNote(found)) lines.push(walkCutNote(found));
-      if (found.files.length) lines.push("", "Next: lint_steering checks these files; context_budget shows what each agent loads every session.");
+      if (files.length) lines.push("", "Next: lint_steering checks these files; context_budget shows what each agent loads every session.");
       return {
         content: [{ type: "text", text: lines.join("\n") }],
         structuredContent: {

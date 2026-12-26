@@ -7,7 +7,7 @@ import path from "node:path";
 import { PROJECT_CHECKS } from "./checks/index.js";
 import { applyConfig, hiddenSecurityNote, loadConfig, matchesAny, type HiddenSecurity, type LoadedConfig } from "./config.js";
 import { analyse, type Doc } from "./doc.js";
-import { Deadline, unlintedLink, walk, type UnlintedLink, type WalkResult } from "./discover.js";
+import { ALIAS_CUT_NOTE, Deadline, unlintedLink, walk, withNewFiles, type UnlintedLink, type WalkResult } from "./discover.js";
 import { dp } from "./escape.js";
 import { findingPath, toFindings, type Finding, type FindingSource, type LineText } from "./findings.js";
 import { TOOL_NAME, type Kind } from "./kinds.js";
@@ -163,12 +163,13 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     // A folder an ignore pattern covers was not wanted anyway.
     unreadable = found.unreadable.filter((d) => !(config?.ignore.length && d !== "." && matchesAny(config.ignore, d)));
     discovered = true;
-    foundCount = found.files.length;
+    const files = withNewFiles(found);
+    foundCount = files.length;
     walkNote = walkCutNote(found);
     Object.assign(cut, found.cut);
     const maxFiles = opts.maxFiles ?? CAPS.lintMaxFiles;
-    truncated = found.truncated || found.files.length > maxFiles;
-    targets = found.files.slice(0, maxFiles).map((f) => f.abs);
+    truncated = found.truncated || files.length > maxFiles;
+    targets = files.slice(0, maxFiles).map((f) => f.abs);
   } else if (include.size) {
     // With an opt-in scan, non-markdown paths go to the project checks instead of failing here.
     otherTargets.push(...targets.filter((t) => !MARKDOWN_TARGET.test(t)));
@@ -234,6 +235,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   // Project checks.
   const notes: string[] = [];
   if (configNote) notes.push(configNote);
+  if (walked?.aliasCut) notes.push(ALIAS_CUT_NOTE);
   if (unreadable.length) {
     const shown = unreadable.slice(0, 5).map((d) => dp(d)).join(", ");
     notes.push(`Could not read ${unreadable.length === 1 ? "1 folder" : `${unreadable.length} folders`} (permission denied), so the steering files in ${unreadable.length === 1 ? "it were" : "them were"} not linted: ${shown}${unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : ""}. Fix the permissions, or add the folder to ignore in .asitisrc.json.`);

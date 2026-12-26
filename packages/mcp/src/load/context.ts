@@ -28,7 +28,8 @@ export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?
   const found = walked ?? (await walk(sandbox, { collectNames: true, ...(deadline ? { deadline } : {}) }));
   const docs: Doc[] = [];
   const skipped: string[] = [];
-  for (const f of found.files) {
+  // Every path counts here: which tool loads a file depends on the folder it is reached through.
+  for (const f of found.aliases.length ? [...found.files, ...found.aliases] : found.files) {
     if (deadline?.expired) break;
     try {
       const opened = await sandbox.open(f.abs);

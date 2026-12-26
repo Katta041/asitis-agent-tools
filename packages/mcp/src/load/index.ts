@@ -40,8 +40,46 @@ function ordered(p: LoadPlan): LoadPlan {
   return { ...p, steps };
 }
 
+/**
+ * One file reached through two paths (.cursor/rules/a and b linked to one folder, or
+ * copilot-instructions.md linked to AGENTS.md) counts once for a tool: the first launch step is
+ * counted, the later steps are listed but left out of the totals, and a path the tool does not read is
+ * not listed as "not loaded" when the same file loads through another one.
+ */
+function oncePerFile(ctx: LoadContext, p: LoadPlan): LoadPlan {
+  const reals = new Map<string, string>();
+  for (const d of ctx.docs) {
+    reals.set(d.path, d.file.real);
+    if (d.file.root === ctx.sandbox.primary) reals.set(d.file.rel, d.file.real);
+  }
+  const fileOf = (shown: string): string => reals.get(shown) ?? shown;
+  const first = new Map<string, string>();
+  const repeats = new Set<LoadStep>();
+  const steps = p.steps.map((s) => {
+    if (s.kind !== "file" && s.kind !== "import") return s;
+    const key = fileOf(s.path);
+    const before = first.get(key);
+    if (before === undefined) {
+      if (s.counted || s.trigger !== "launch") first.set(key, s.path);
+      return s;
+    }
+    const out = s.trigger === "launch" && s.counted ? { ...s, counted: false, note: `the same file as ${before}, counted once` } : s;
+    repeats.add(out);
+    return out;
+  });
+  const loaded = new Set(p.steps.filter((s) => s.kind === "file" || s.kind === "import").map((s) => fileOf(s.path)));
+  const seen = new Set<string>();
+  const skipped = p.skipped.filter((s) => {
+    const key = fileOf(s.path);
+    if (reals.has(s.path) && (loaded.has(key) || seen.has(key))) return false;
+    seen.add(key);
+    return true;
+  });
+  return { ...p, steps, skipped, repeats };
+}
+
 export async function plan(ctx: LoadContext, cwd: string, tool: ToolId): Promise<LoadPlan> {
-  return ordered(await planOne(ctx, cwd, tool));
+  return oncePerFile(ctx, ordered(await planOne(ctx, cwd, tool)));
 }
 
 async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<LoadPlan> {
@@ -75,7 +113,7 @@ export const usesKiro = (ctx: LoadContext): boolean => ctx.docs.some((d) => d.ki
  * set up Cursor or Grok Build does not need a section about it.
  */
 export const usesGrok = (ctx: LoadContext): boolean =>
-  ctx.docs.some((d) => d.file.root === ctx.sandbox.primary && (d.kind.kind === "grok-rule" || d.kind.kind === "cursor-rule" || d.kind.kind === "cursor-legacy")) || (ctx.names ?? []).some((n) => n.startsWith(".grok/"));
+  ctx.docs.some((d) => d.file.root === ctx.sandbox.primary && (d.kind.kind === "grok-rule" || d.kind.kind === "cursor-rule" || d.kind.kind === "cursor-legacy")) || [...(ctx.names ?? []), ...(ctx.walk.aliasNames ?? [])].some((n) => n.startsWith(".grok/"));
 
 /**
  * The tools shown when none is named: the five in PLAN_TOOLS, the Grok Build Terminal UI when the
