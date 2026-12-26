@@ -997,6 +997,18 @@ function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, to
   // The repo's own published server (socraticode@latest in the socraticode repo): running the
   // latest release is the point of that config. 0.3.0 real-repo review: 6 of 18 hits were this.
   if (!GIT_SPEC.test(l.pkg) && l.ecosystem !== "docker" && fc.own.names.has(normName(l.pkg))) return;
+  // npx runs the copy in node_modules when the name has no version, and package.json pins that copy
+  // ("npx nx mcp" with nx 22.7.5 in devDependencies). A note, not silence: before an install, npx
+  // still downloads the latest.
+  const pin = l.ecosystem === "npm" ? fc.own.pins.get(l.pkg) : undefined;
+  if (pin) {
+    emit(fc, ptr, {
+      severity: "info",
+      rule: "sec-mcp-launcher",
+      message: `${label} runs ${l.display} with no version of its own. package.json pins it to ${quote(pin, 40)}, which npx uses once dependencies are installed; before that it downloads the latest release, so write the version here too`,
+    });
+    return;
+  }
   const fix = GIT_SPEC.test(l.pkg) ? "pin a commit or release tag at the end of the git URL (@<commit>)" : l.ecosystem === "docker" ? "pin the image by digest (image@sha256:...) or a version tag" : l.ecosystem === "python" ? "pin an exact version, such as \"package==1.2.3\"" : "pin an exact version, such as \"package@1.2.3\"";
   const latest = /@latest$/i.test(l.pkg) ? " (@latest)" : "";
   emit(fc, ptr, {

@@ -1,11 +1,12 @@
 // asitis lint --format text. Owner: WP1.
-// One line per unsuppressed finding, "path:line:col severity rule-id message", in report order
+// One line per unsuppressed finding (repeats are grouped, see group.ts), "path:line:col severity rule-id message", in report order
 // (path, line, column, severity, rule id), with a blank line between files so each file reads as a
 // group. Then a blank line and the summary. Paths and messages go through esc(), so a control or
 // bidi character in a file name or a quoted line can never start a second line or reorder one.
 
 import { esc, q } from "../escape.js";
 import type { LintReport, LintSummary } from "../findings.js";
+import { groupRepeats, moreLines } from "./group.js";
 
 const n = (x: number): string => x.toLocaleString("en-US");
 const plural = (count: number, word: string): string => `${n(count)} ${count === 1 ? word : `${word}s`}`;
@@ -61,11 +62,19 @@ export interface TextOptions {
 export function formatText(report: LintReport, opts: TextOptions = {}): string {
   const lines: string[] = [];
   let last: string | null = null;
-  for (const f of report.findings) {
-    if (f.suppressed) continue;
+  const g = groupRepeats(
+    report.findings.filter((f) => !f.suppressed),
+    (f) => ({ rule: f.ruleId, severity: f.severity, path: f.path, line: f.line, message: f.message }),
+  );
+  for (const f of g.shown) {
     if (last !== null && f.path !== last) lines.push("");
     last = f.path;
-    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}`);
+    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}${g.lines.has(f) ? moreLines(g.lines.get(f)!) : ""}`);
+  }
+  // Every file is named, one per line, so a grant can't sit unseen in a list that was cut short.
+  for (const { first, rest } of g.grants) {
+    lines.push("", `${first.ruleId}: ${plural(rest.length, `more ${first.severity}`)} with the same message as ${textPath(first.path)}:${first.line}, in`);
+    for (const f of rest) lines.push(`  ${textPath(f.path)}:${f.line}`);
   }
   if (!opts.quiet) {
     if (lines.length) lines.push("");

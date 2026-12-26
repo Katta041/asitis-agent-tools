@@ -16,6 +16,8 @@ export interface OwnProject {
   repos: Set<string>;
   /** Hosts of the homepage and repository URLs, lower case. */
   hosts: Set<string>;
+  /** npm packages the root package.json pins to one exact version, by their full name. */
+  pins: Map<string, string>;
 }
 
 /** A package or folder name without scope, version, extras, case or punctuation, and without an "mcp" or "server" affix. */
@@ -62,7 +64,7 @@ async function readText(ctx: CheckContext, rel: string): Promise<string | null> 
 }
 
 async function load(ctx: CheckContext): Promise<OwnProject> {
-  const own: OwnProject = { names: new Set(), repos: new Set(), hosts: new Set() };
+  const own: OwnProject = { names: new Set(), repos: new Set(), hosts: new Set(), pins: new Map() };
   const folder = path.basename(ctx.sandbox.primary.real);
   if (folder) own.names.add(normName(folder));
   const urls: string[] = [];
@@ -72,6 +74,11 @@ async function load(ctx: CheckContext): Promise<OwnProject> {
       const j = JSON.parse(pkg) as Record<string, unknown>;
       if (typeof j["name"] === "string") own.names.add(normName(j["name"]));
       if (typeof j["homepage"] === "string") urls.push(j["homepage"]);
+      for (const k of ["dependencies", "devDependencies"]) {
+        const deps = j[k];
+        if (!deps || typeof deps !== "object") continue;
+        for (const [name, v] of Object.entries(deps)) if (typeof v === "string" && /^\d+\.\d+\.\d+(?:-[\w.]{1,40})?$/.test(v)) own.pins.set(name, v);
+      }
       const r = j["repository"];
       if (typeof r === "string") urls.push(r);
       else if (r && typeof r === "object" && typeof (r as Record<string, unknown>)["url"] === "string") urls.push((r as Record<string, string>)["url"]!);

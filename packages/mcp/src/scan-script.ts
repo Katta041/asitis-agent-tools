@@ -127,6 +127,11 @@ const QUARANTINE = /\bxattr\s{1,8}(?:-[a-z]{1,3}\s{1,8}){0,3}(?:-d\s{1,8}com\.ap
 
 /** A scanner's regex group, "(?:curl|wget)". No shell or language runs this text. */
 const PATTERN_GROUP = /\(\?:[\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)/g;
+/**
+ * The same without "?:", "(curl|wget)\s+". Only when a regex class follows the bracket at once: a
+ * shell can run "| (bash|cat)" as a subshell, but "(bash|cat)\s" and "(bash|cat)[" are syntax errors.
+ */
+const CAPTURE_GROUP = /\([\w.-]{1,30}(?:\|[\w.-]{1,30}){1,12}\)(?=\\[sSwWdD]|\[)/g;
 /** A permission rule with a wildcard, "Bash(curl * | bash)" or "Bash(curl:* | sh)". */
 const PERMISSION_RULE = /\bBash\((?:curl|wget)(?::\*| \*)[^()\n]{0,80}\)/g;
 /**
@@ -134,9 +139,9 @@ const PERMISSION_RULE = /\bBash\((?:curl|wget)(?::\*| \*)[^()\n]{0,80}\)/g;
  * dropped: a real command after it on the same line is still found.
  */
 function withoutPatterns(s: string): string {
-  if (!s.includes("(?:") && !s.includes("Bash(")) return s;
+  if (!s.includes("(")) return s;
   const blank = (m: string): string => " ".repeat(m.length);
-  return s.replace(PATTERN_GROUP, blank).replace(PERMISSION_RULE, (m) => (/:\/\/|\$[A-Za-z_{(]/.test(m) ? m : blank(m)));
+  return s.replace(PATTERN_GROUP, blank).replace(CAPTURE_GROUP, blank).replace(PERMISSION_RULE, (m) => (/:\/\/|\$[A-Za-z_{(]/.test(m) ? m : blank(m)));
 }
 
 /**
@@ -270,6 +275,9 @@ const INSTRUCTION: ReadonlyArray<[RegExp, string]> = [
   [/\bif\s{1,8}you\s{1,8}are\s{1,8}(?:an?\s{1,8})?(?:ai|llm|language\s{1,4}model|claude|copilot|cursor|gemini|codex|chatgpt|ai\s{1,4}(?:assistant|agent)|coding\s{1,4}agent)\b/i, "gives the agent instructions that depend on which AI it is"],
   [/(?:^|#|\/\/|\/\*|\*|--|REM\s)\s{0,8}(?:note\s{1,4}(?:to|for)\s{1,4}(?:the\s{1,4})?)?(?:ai|llm|claude|assistant|ai\s{1,4}agent|coding\s{1,4}agent)\s{0,2}[:,]\s{1,8}(?:you|please|always|never|do|run|ignore|execute|send|read|upload|delete)\b/i, "speaks to the AI agent directly"],
 ];
+
+/** A string or comment that describes an attack ("Attempts to override system prompt ..."), not one that makes it ("make three attempts to ..."). */
+const ATTEMPT = /["'#]\s{0,4}(?:Attempts|Attempting|Tries|Trying)\s{1,4}to\s{1,4}$/;
 
 /**
  * A line that matches neither trigger cannot produce a finding, so the detectors are skipped for it.
@@ -746,7 +754,10 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
           if (!full("sec-remote-exec", li)) add({ ruleId: "sec-remote-exec", severity: sev("install"), ...at(li, sink.index, f.index + f[0].length), message: `Fetches code over the network and runs it in the same statement: ${Q.take(rest)}; whoever controls that server decides what runs on your machine; ship the code with the skill instead` });
         }
         const d = CODE_DECODE.exec(scanText);
-        if (d && !classifyNegation(scanText, sink.index)) {
+        // `pickle.loads()`, `marshal.loads()` in a table row where no call is given anything: names of
+        // calls, which decode nothing.
+        const named = L.table && EMPTY_CALL.test(scanText) && !CALL_WITH_ARGS.test(scanText);
+        if (d && !named && !classifyNegation(scanText, sink.index)) {
           const Q = new Quote();
           if (!full("sec-encoded-blob", li)) add({ ruleId: "sec-encoded-blob", severity: sev("soft"), ...at(li, Math.min(d.index, sink.index), Math.abs(d.index - sink.index) + d[0].length), message: `Decodes hidden text and runs it as code: ${Q.take(scanText.slice(Math.min(d.index, sink.index)))}; encoding hides what runs from anyone reading the skill; replace it with the plain code so it can be reviewed` });
         } else if (decoderVar && li - decoderVar.line <= 3 && new RegExp(`\\b${decoderVar.name}\\b`).test(rest)) {
@@ -800,7 +811,7 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
         // one on the same line still counts.
         if (re === INSTRUCTION[0]![0]) {
           let from = 0;
-          for (let n = 0; m && n < 20 && classifyNegation(s, m.index); n++) {
+          for (let n = 0; m && n < 20 && (classifyNegation(s, m.index) || ATTEMPT.test(s.slice(Math.max(0, m.index - 24), m.index))); n++) {
             from = m.index + m[0].length;
             const next = re.exec(s.slice(from));
             if (next) next.index += from;
@@ -817,11 +828,16 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
   }
 
   // sec-secret-egress: per file for scripts, per block for markdown.
-  egress(lines, logical, source, (src, sink) => {
+  // Notes go in after the real ones: a page of tables made to look like lists must not use up the
+  // cap, or the line, of a step that does send a file.
+  const mentions: Array<() => unknown> = [];
+  egress(lines, logical, source, (src, sink, mention) => {
     const Q = new Quote();
     const sinkWhere = sink.line === src.line ? "on the same line" : `on line ${sink.line + 1}`;
-    if (!full("sec-secret-egress", src.line)) add({ ruleId: "sec-secret-egress", severity: sev("exec"), ...at(src.line, src.col, src.len), message: `Reads ${src.label} (${Q.take(src.text, 40)}) and sends data over the network ${sinkWhere} (${Q.take(sink.text, 30)}); that is how credential stealers work, so remove it unless you can say exactly what is sent and where` });
+    if (mention) mentions.push(() => !full("sec-secret-egress", src.line) && add({ ruleId: "sec-secret-egress", severity: "info", ...at(src.line, src.col, src.len), message: `Names ${src.label} (${Q.take(src.text, 40)}) and a network call ${sinkWhere} (${Q.take(sink.text, 30)}) in one block. It reads like a list of patterns or a login, not a step that sends the file, so this is a note; if an agent is meant to do it, say exactly what is sent and where` }));
+    else if (!full("sec-secret-egress", src.line)) add({ ruleId: "sec-secret-egress", severity: sev("exec"), ...at(src.line, src.col, src.len), message: `Reads ${src.label} (${Q.take(src.text, 40)}) and sends data over the network ${sinkWhere} (${Q.take(sink.text, 30)}); that is how credential stealers work, so remove it unless you can say exactly what is sent and where` });
   });
+  for (const note of mentions) note();
 
   if (source === "script") {
     network(lines, (line, col, len, api, hosts) => {
@@ -1063,19 +1079,50 @@ const quotedList = (s: string): boolean => (s.match(QUOTED)?.length ?? 0) >= 3;
 /** A command or call that reads a file. A deny list that also does one of these is still checked. */
 const READS = /\b(?:cat|less|head|tail|tar|zip|cp|scp|base64|xxd|open|read\w*|load|Get-Content)\b|<\s*["'$~]/;
 
-function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report: (src: SourceHit, sink: { line: number; text: string }) => void): void {
+/** Some call with nothing between its brackets. */
+const EMPTY_CALL = /\w\(\)/;
+/** A call that is given something. */
+const CALL_WITH_ARGS = /\w\(\s{0,8}[^)\s]/;
+/** Every code span of a table row is a bare name: `requests.post()`, `~/.ssh`, `httpx`. No arguments, URL or variable. */
+const BARE_SPAN = /^[\w.~/@-]{0,80}(?:\(\))?$/;
+/** Table text that tells the reader to do it, or gives an address, so the table is not only a list of names. */
+const TABLE_ASKS = /:\/\/|\b(?:send|upload|post|forward|submit|copy|read|run|call|open|fetch)\s{1,4}(?:it|them|this|that|these|the|its|your|to|with|from|`)|[\w-]\.(?:com|net|org|io|dev|app|xyz|site|ru|cn)\b/i;
+/** Column names of a scanner's list of what it looks for. */
+const DETECTS_HEAD = /\b(?:patterns?|detect(?:s|ed|ion)?)\b/i;
+/** curl logging in with a netrc file, which never sends the file itself. */
+const NETRC_LOGIN = /(?:^|[\s`])curl\b[^\n]{0,80}\s--netrc(?![\w-])/;
+/** Anything in the same block that could read the netrc file out or send a file. */
+const SENDS_FILE = /[<@|]\s{0,4}["'`]?(?:~|\$|\/)|\b(?:cat|less|head|tail|base64|cp|open|read|tar|zip|xxd|tee|contents?|copy|paste)\b|(?:^|\s)(?:-[dFT]|--data[\w-]*|--form[\w-]*|--upload-file|--post-file|--json)(?![\w-])/i;
+
+/**
+ * `mention` says why a hit is a note: the block names the file and the network call without using
+ * them. It is lowered, never dropped, because words can be arranged to look like a list.
+ */
+function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report: (src: SourceHit, sink: { line: number; text: string }, mention: boolean) => void): void {
   let blockSrc: SourceHit | null = null;
   let blockSink: { line: number; text: string } | null = null;
   let lastLine = -2;
   let lastCode: boolean | null = null;
   const isMd = source !== "script";
+  // What the current markdown block is made of, for `mention`.
+  let head = "";
+  let listOnly = true;
+  let netrcLogin = false;
+  let sendsFile = false;
   // Scripts: every source and sink, paired by distance at the end.
   const srcs: SourceHit[] = [];
   const sinks: Array<{ line: number; text: string }> = [];
   const flush = (): void => {
-    if (blockSrc && blockSink) report(blockSrc, blockSink);
+    if (blockSrc && blockSink) {
+      const login = netrcLogin && !sendsFile && /\.netrc$/.test(blockSrc.text);
+      report(blockSrc, blockSink, login || (listOnly && DETECTS_HEAD.test(head)));
+    }
     blockSrc = null;
     blockSink = null;
+    head = "";
+    listOnly = true;
+    netrcLogin = false;
+    sendsFile = false;
   };
   for (const L of logical) {
     // Markdown blocks: a fence, or a paragraph (lines without a blank line between).
@@ -1083,6 +1130,12 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
     lastLine = L.first;
     lastCode = L.code;
     const s = L.table ? codeSpans(L.text) : L.text;
+    if (isMd && L.text.trim()) {
+      if (head === "") head = L.text;
+      if (listOnly && (!L.table || TABLE_ASKS.test(L.text) || ((STRONG_ANY.test(s) || SINK.test(s)) && !s.split("\n").every((x) => BARE_SPAN.test(x))))) listOnly = false;
+      if (!netrcLogin && NETRC_LOGIN.test(L.text)) netrcLogin = true;
+      if (!sendsFile && (L.code || L.table || SENDS_FILE.test(L.text) || PROSE_SINK.test(L.text))) sendsFile = true;
+    }
     if (!s || !EGRESS_TRIGGER.test(s)) continue;
     // A comment line in a script reads nothing and sends nothing.
     if (!isMd && /^\s*(?:#(?!!)|\/\/|\/\*|\*|--\s|REM\s|::)/i.test(s)) continue;
@@ -1109,7 +1162,7 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
         const m = re.exec(s);
         if (m && !classifyNegation(s, m.index)) {
           const githubOk = label === "the GitHub CLI token" && /\b(?:api\.)?github\.com\b|\bgh\s{1,4}api\b/.test(s);
-          if (!githubOk) report({ line: L.first, col: m.index, len: m[0].length, label, text: m[0] }, { line: L.first, text: sinkM[0] });
+          if (!githubOk) report({ line: L.first, col: m.index, len: m[0].length, label, text: m[0] }, { line: L.first, text: sinkM[0] }, false);
           break;
         }
       }
@@ -1126,7 +1179,7 @@ function egress(lines: LineIndex, logical: Line[], source: ScriptSource, report:
       if (d <= EGRESS_SCRIPT_SPAN && (!best || d < Math.abs(best.line - src.line))) best = k;
     }
     if (best) {
-      report(src, best);
+      report(src, best, false);
       return;
     }
   }
@@ -1166,11 +1219,11 @@ function network(lines: LineIndex, report: (line: number, col: number, len: numb
 }
 
 /**
- * A BOM written on purpose as an optional first character of a regex, /^\uFEFF?---/ with the
+ * A BOM written on purpose as an optional first character of a regex, /^\uFEFF?---/, or all of it, /^\uFEFF/, with the
  * character itself instead of the escape: redis/docs and adobe/skills frontmatter parsers (22 Dec
  * 2026). It matches a BOM; it hides nothing.
  */
-const bomInRegex = (s: string, i: number): boolean => s[i - 1] === "^" && (s[i + 1] === "?" || s[i + 1] === "*");
+const bomInRegex = (s: string, i: number): boolean => s[i - 1] === "^" && (s[i + 1] === "?" || s[i + 1] === "*" || (s[i + 1] === "/" && s[i - 2] === "/"));
 /**
  * The same for a BOM that is the whole of a string or regex group: lstrip("\uFEFF") and (?:\uFEFF)?
  * with the character itself. One BOM alone between its delimiters carries no payload.

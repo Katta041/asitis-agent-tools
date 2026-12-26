@@ -213,6 +213,14 @@ function pointsToClaudeMd(text: string): boolean {
 }
 
 /**
+ * An AGENTS.md whose opening sends Claude to CLAUDE.md: "Claude Code users: see CLAUDE.md", "agents
+ * should read [`CLAUDE.md`](./CLAUDE.md) instead". The author knows Claude Code doesn't read this
+ * file, so it's a note. The words must name Claude or say "instead": "see CLAUDE.md for style" doesn't count.
+ */
+const FOR_OTHER_TOOLS = /\bclaude(?:\s{1,4}code)?(?:\s{1,4}users?)?\s{0,2}[:,]?\s{1,4}(?:should\s{1,4})?(?:see|read|use)\s{1,4}[[`*]{0,4}CLAUDE\.md|\b(?:see|read|use)\s{1,4}[[`*]{0,4}CLAUDE\.md[\]`*]{0,4}(?:\([\w./]{1,40}\))?\s{1,4}instead\b/i;
+const headOf = (text: string): string => text.slice(0, 2000).split("\n", 12).join("\n");
+
+/**
  * Above this line similarity a CLAUDE.md is a near-copy of the AGENTS.md beside it: Claude already
  * gets that content, so "add @AGENTS.md" would load it twice. The 0.3.0 real-repo review found five
  * such pairs, all above 0.95.
@@ -289,7 +297,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           line: 1,
         }
       : {
-          severity: "warning",
+          severity: nearestDir === dir && FOR_OTHER_TOOLS.test(headOf(doc.text)) ? "info" : "warning",
           rule: "agents-md-shadowed",
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
