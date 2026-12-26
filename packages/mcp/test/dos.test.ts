@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { connect, PKG, tempDir, type Connected } from "./helpers.js";
 import { CommentCloser, commentClose, extractImports, fenceMask, scanComments } from "../src/scan.js";
+import { bashRuleMatches, findProhibitions } from "../src/enforce.js";
 import { LineIndex } from "../src/text.js";
 
 const CLI_BUNDLE = path.join(PKG, "dist/asitis.mjs");
@@ -197,6 +198,78 @@ describe("comment openers that are skipped stay linear (audit M1)", () => {
       } finally {
         await s.close();
       }
+    } finally {
+      tt.cleanup();
+    }
+  }, 120_000);
+});
+
+// rule-not-enforced reads every line of a steering file for prohibitions (enforce.ts). It runs only
+// with include "config", so the cases above never reach it.
+const ENFORCE_CASES: Record<string, () => string> = {
+  "never-words": () => fill("never "),
+  "never-lines": () => fill("never\n"),
+  "rules-one-line": () => fill("Never run `git push --force`. "),
+  "rule-lines": () => fill("- Never run `terraform apply`.\n"),
+  "wrapped-rules": () => fill("Never run `git push`,\n`git tag`, or\n"),
+  "open-span": () => "Never run `" + fill("git push "),
+  "span-list": () => "Never run " + fill("`git push`, "),
+  "bare-list": () => "Never use " + fill("npm, yarn or "),
+  "verbs": () => "Never edit" + fill(", move or delete"),
+  "path-chain": () => "Never edit `" + fill("a/") + "`",
+  "unless-chain": () => "Never push " + fill("unless without until before "),
+  "never-heading-items": () => "## Never\n\n" + fill("- Push directly to `main`\n"),
+  "dont-commit-lists": () => fill("Do not commit, push, "),
+  "leads": () => fill("important: you must always "),
+};
+
+describe(`rule-not-enforced on 10 MB adversarial inputs, under ${BUDGET_MS} ms`, () => {
+  test.each(Object.keys(ENFORCE_CASES))("%s", (name) => {
+    const text = ENFORCE_CASES[name]!();
+    const li = new LineIndex(text);
+    const fence = new Uint8Array(li.count);
+    const t0 = performance.now();
+    const found = findProhibitions(text, (i) => li.start(i), (i) => li.end(i), li.count, fence);
+    const ms = performance.now() - t0;
+    expect(ms, `${name} took ${ms.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
+    // However many rule lines the file has, the list is capped.
+    expect(found.length).toBeLessThanOrEqual(200);
+  });
+
+  test("a 1 MB permission rule against a 1 MB command", () => {
+    const t0 = performance.now();
+    bashRuleMatches(fill("a*", MB), fill("a", MB));
+    bashRuleMatches(fill("*a", MB) + "b", fill("a", MB));
+    expect(performance.now() - t0).toBeLessThan(BUDGET_MS);
+  });
+
+  test("lint with include config over a folder of them stays bounded, and 8x input costs well under 64x time", async () => {
+    const tt = tempDir("asitis-dos-enforce-");
+    try {
+      const unit = "- Never run `terraform apply`.\n- Don't edit `.env`.\nNever push to main, and\nnever force push.\n";
+      for (const [label, bytes] of [["s", MB / 4], ["l", 2 * MB]] as const) {
+        mkdirSync(path.join(tt.dir, label, ".claude"), { recursive: true });
+        writeFileSync(path.join(tt.dir, label, "CLAUDE.md"), fill(unit, bytes));
+        writeFileSync(path.join(tt.dir, label, ".claude/settings.json"), JSON.stringify({ permissions: { deny: Array.from({ length: 3000 }, (_, i) => `Bash(cmd${i} *)`) } }));
+      }
+      const s = await connect([tt.dir]);
+      await s.call("lint_steering", { path: "s/CLAUDE.md", include: ["config"] }); // warm up
+      const best = async (p: string): Promise<number> => {
+        let m = Infinity;
+        for (let i = 0; i < 3; i++) {
+          const r = await s.call("lint_steering", { path: p, include: ["config"] });
+          expect(r.isError, r.text.slice(0, 200)).toBe(false);
+          expect(r.text.length).toBeLessThan(400 * 1024);
+          expect(r.text).toContain("rule-not-enforced");
+          m = Math.min(m, r.ms);
+        }
+        return m;
+      };
+      const ts = await best("s/CLAUDE.md");
+      const tl = await best("l/CLAUDE.md");
+      await s.close();
+      expect(tl, `large took ${tl.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
+      expect(tl, `small ${ts.toFixed(1)} ms, large ${tl.toFixed(1)} ms`).toBeLessThan(Math.max(ts, 5) * 24);
     } finally {
       tt.cleanup();
     }
