@@ -18,7 +18,7 @@ export interface MatchCount {
 }
 
 /** What countMatches needs from the walk: the name list (null when incomplete) and the folders it did not enter. */
-export type NameSource = Pick<LoadContext, "names" | "walk">;
+export type NameSource = Pick<LoadContext, "names" | "walk" | "launchOnly">;
 
 /**
  * Files matching any pattern, with patterns taken relative to any of the bases. Several bases when the
@@ -35,7 +35,7 @@ export function countMatches(ctx: NameSource, patterns: readonly string[], baseO
     else unreadable.push(p);
   }
   const names = ctx.names;
-  if (!names || !compiled.length) return { count: null, compiled, unreadable, complete: false };
+  if (ctx.launchOnly || !names || !compiled.length) return { count: null, compiled, unreadable, complete: false };
   // A pattern that points into node_modules, dist, build or another folder the walk does not enter
   // may match files we never listed.
   const skipped = ctx.walk.skippedDirs ?? [];

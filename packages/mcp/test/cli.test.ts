@@ -77,7 +77,7 @@ function expectUserError(r: Ran, pattern: RegExp, ...absolute: string[]): void {
 describe("exit codes", () => {
   test("0: a clean file", () => {
     const r = cli(["lint", "--root", path.join(CLI_FIX, "clean")]);
-    expect(r).toEqual({ code: 0, out: "Linted 1 file: no issues found.\n", err: "" });
+    expect(r).toEqual({ code: 0, out: "Linted 1 file: no issues found.\nChecked CLAUDE.md.\n", err: "" });
   });
   test("1: errors at the default --fail-on error", () => {
     const r = cli(["lint", "--root", FIXTURE_REPO]);
@@ -245,7 +245,7 @@ describe("paths", () => {
     const dir = tmp({ "CLAUDE.md": "# Notes\n\nRun the tests before you push.\n", [`${deep}/README.md`]: "x\n" });
     const r = cli(["lint", "--root", dir]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toBe("Linted 1 file: no issues found.\nFolders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");
+    expect(r.out).toBe("Linted 1 file: no issues found.\nChecked CLAUDE.md.\nFolders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");
     expect(cli(["lint", "--root", dir, "--quiet"]).out).toBe("");
     const j = cli(["lint", "--root", dir, "--format", "json"]);
     expect(j.err).toBe("asitis: Folders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");

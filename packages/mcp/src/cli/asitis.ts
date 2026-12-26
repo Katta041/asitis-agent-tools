@@ -28,6 +28,7 @@ import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, typ
 import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
 import { resolveCwd, viewPlans } from "../load/view.js";
 import { walkCutNote } from "../project.js";
+import { checkedLine, loadsLine } from "./closing.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
 import { budgetDiff, headContains } from "../budget-diff.js";
 import { diffJson, diffMarkdown, diffText, notComparedJson, notComparedLine } from "./budget-diff.js";
@@ -182,6 +183,8 @@ export interface CliIO {
   err(text: string): void;
   cwd: string;
   nodeVersion: string;
+  /** Whether stdout is a terminal, so a person is reading. Missing: no. */
+  tty?: boolean;
   debug: boolean;
 }
 
@@ -191,6 +194,7 @@ export function processIO(): CliIO {
     err: (t) => void process.stderr.write(t),
     cwd: logicalCwd(),
     nodeVersion: process.versions.node,
+    tty: process.stdout.isTTY === true,
     debug: process.env["ASITIS_DEBUG"] === "1",
   };
 }
@@ -316,6 +320,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
   const configPath = a.configPath === undefined ? undefined : await namedFile(sandbox, a.configPath, io, "--config");
   const baselinePath = a.baselinePath === undefined ? undefined : await namedFile(sandbox, a.baselinePath, io, "--baseline");
 
+  const deadline = new Deadline(RUN_BUDGET_MS);
   let project;
   try {
     project = await lintProject(sandbox, {
@@ -326,7 +331,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
       // The user runs the CLI on purpose in their own repo, so its config applies to security rules
       // too. Every security finding it hides is still counted in one line and kept in JSON and SARIF.
       trustRepoConfig: true,
-      deadline: new Deadline(RUN_BUDGET_MS),
+      deadline,
       maxFiles: a.maxFiles,
       ...(configPath === undefined ? {} : { configPath }),
       ...(baselinePath === undefined ? {} : { baselinePath }),
@@ -393,7 +398,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
 
   const nothing = nothingLinted(project, rootShown);
   switch (a.format) {
-    case "text":
+    case "text": {
       if (safety) {
         if (nothing && !a.quiet) io.err(`asitis: ${nothing}\n`);
         const diff = fixPreview(project, safety);
@@ -402,7 +407,10 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
         if (partial) io.err(`asitis: ${esc(partial, 800)}\n`);
         return code;
       }
-      io.out(formatText(report, { quiet: a.quiet, notes, alerts: shownAlerts, ...(nothing ? { nothing } : {}) }));
+      const { errors, warnings, notes: noted } = report.summary;
+      const checked = checkedLine(project, errors + warnings + noted);
+      const closing = io.tty && !a.quiet && !partial ? await loadsLine(sandbox, project, a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`, deadline) : "";
+      io.out(formatText(report, { quiet: a.quiet, notes, alerts: shownAlerts, ...(nothing ? { nothing } : {}), ...(checked ? { checked } : {}), ...(closing ? { closing } : {}) }));
       if (a.badge) {
         // Clean means nothing a reader would call a problem: no error or warning left, nothing
         // hidden from security, and an exit code of 0. Notes are fine.
@@ -411,6 +419,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
         else io.err(`asitis: no badge yet: ${nothing ? "nothing was linted" : open ? `fix the ${open.toLocaleString("en-US")} ${open === 1 ? "error or warning" : "errors and warnings"} above` : hiddenSec ? "the config or baseline hides security findings" : "this run exits non-zero"}, then run --badge again\n`);
       }
       break;
+    }
     case "json":
       io.out(formatJson(report));
       for (const n of [...shownAlerts, ...(nothing && !a.quiet ? [nothing] : []), ...notes]) io.err(`asitis: ${esc(n, 800)}\n`);

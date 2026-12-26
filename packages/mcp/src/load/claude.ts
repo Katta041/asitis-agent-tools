@@ -365,7 +365,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     return r.endsWith("/.claude/CLAUDE.md") ? 1 : r.endsWith("CLAUDE.local.md") ? 2 : r.endsWith("AGENTS.md") ? 3 : 0;
   };
   for (const scope of [...belowDirs.keys()].sort()) {
-    if (deadline?.expired) break;
+    if (deadline?.expired || ctx.launchOnly) break;
     const ds = belowDirs.get(scope)!.sort((a, b) => order(a) - order(b));
     const own = ds.some((d) => !d.file.rel.endsWith("AGENTS.md"));
     for (const d of ds) {

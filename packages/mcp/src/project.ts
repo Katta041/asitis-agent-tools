@@ -58,6 +58,8 @@ export interface ProjectResult {
   docs: Doc[];
   failures: Array<{ path: string; error: string }>;
   discovered: boolean;
+  /** The folder walk, when discovered is true. */
+  walk?: WalkResult;
   foundCount: number;
   truncated: boolean;
   timedOut: boolean;
@@ -308,6 +310,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     docs,
     failures,
     discovered,
+    ...(walked ? { walk: walked } : {}),
     foundCount,
     truncated,
     timedOut,

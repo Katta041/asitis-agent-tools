@@ -52,6 +52,10 @@ export interface TextOptions {
   nothing?: string;
   /** No summary line and no notes. */
   quiet?: boolean;
+  /** The files a clean run checked, one line right after the summary. */
+  checked?: string;
+  /** What the repo's agents load at the start of a session, the last line. */
+  closing?: string;
   /** One-line notices printed after the summary. */
   notes?: readonly string[];
   /** Lines shown even with quiet: security findings the config or baseline hid. */
@@ -70,8 +74,10 @@ export function formatText(report: LintReport, opts: TextOptions = {}): string {
   if (!opts.quiet) {
     if (lines.length) lines.push("");
     lines.push(summaryLine(report.summary, opts.nothing));
+    if (opts.checked) lines.push(opts.checked);
   }
   for (const a of opts.alerts ?? []) lines.push(esc(a, 800));
   if (!opts.quiet) for (const note of opts.notes ?? []) lines.push(esc(note, 400));
+  if (!opts.quiet && opts.closing) lines.push("", opts.closing);
   return lines.length ? `${lines.join("\n")}\n` : "";
 }
