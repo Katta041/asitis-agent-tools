@@ -8,6 +8,8 @@ import { agentsUsed, loadsLine } from "../src/cli/closing.js";
 import { Deadline } from "../src/discover.js";
 import { loadContext, plan, totals } from "../src/load/index.js";
 import { Sandbox } from "../src/paths.js";
+import type { Finding, FindingSeverity, LintReport } from "../src/findings.js";
+import { formatText, NOTES_LISTED } from "../src/format/text.js";
 import { lintProject } from "../src/project.js";
 import { FIXTURE_REPO, FIXTURES, tempDir } from "./helpers.js";
 
@@ -95,6 +97,52 @@ describe("what loads, as the last line in a terminal", () => {
       if (best) expect(line).toContain(` from ${files} file`);
       else expect(line).toBe("");
       if (best && best < 1000) expect(line).toContain(`loads about ${best} tokens`);
+    }
+  });
+});
+
+describe("order, and many notes", () => {
+  const finding = (path: string, line: number, severity: FindingSeverity, ruleId: string, suppressed = false): Finding =>
+    ({ path, line, column: 1, severity, ruleId, message: "m", ...(suppressed ? { suppressed: { kind: "external" } } : {}) }) as unknown as Finding;
+  const report = (findings: Finding[]): LintReport => {
+    const c = (s: FindingSeverity): number => findings.filter((f) => !f.suppressed && f.severity === s).length;
+    return { schemaVersion: 1, root: ".", summary: { files: 2, errors: c("error"), warnings: c("warning"), notes: c("note"), suppressed: 0 }, findings } as unknown as LintReport;
+  };
+  const notes = (k: number, rule = (i: number): string => `r${i % 2}`): Finding[] => Array.from({ length: k }, (_, i) => finding("b.md", i + 1, "note", rule(i)));
+
+  test("errors, warnings, notes, whatever the path order", () => {
+    const out = formatText(report([finding("a.md", 1, "note", "n"), finding("a.md", 2, "error", "e"), finding("b.md", 1, "warning", "w"), finding("b.md", 3, "error", "e")]));
+    expect(out).toBe("a.md:2:1 error e m\n\nb.md:3:1 error e m\n\nb.md:1:1 warning w m\n\na.md:1:1 note n m\n\nLinted 2 files: 2 errors, 1 warning, 1 note.\n");
+  });
+  test("folded only past the limit, only below something worse, and the count adds up", () => {
+    const warn = finding("a.md", 1, "warning", "w");
+    const at = (f: Finding[]): string => formatText(report(f), { foldNotes: true });
+    expect(at([warn, ...notes(NOTES_LISTED)])).not.toContain("not listed");
+    expect(at(notes(50))).not.toContain("not listed");
+    expect(at([warn, ...notes(11)])).toBe("a.md:1:1 warning w m\n\n11 notes not listed: 6 r0 and 5 r1. Add --notes to list them.\n\nLinted 2 files: 0 errors, 1 warning, 11 notes.\n");
+    expect(at([warn, ...notes(21, (i) => `r${i % 7}`)])).toContain("21 notes not listed: 3 r0, 3 r1, 3 r2, 3 r3 and 9 from 3 other rules.");
+    expect(at([warn, ...notes(10), finding("b.md", 99, "note", "x", true)])).not.toContain("not listed");
+    expect(formatText(report([warn, ...notes(50)]))).not.toContain("not listed");
+  });
+  test("a pipe, --notes, --quiet and --fail-on note list them all", async () => {
+    const many = repo({ "CLAUDE.md": `# P\n\nRead [the guide](docs/none.md) first.\n`, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}/CLAUDE.md`, `# P${i}\n\nBuild with \`make p${i}\`. <!-- see issue ${i} -->\n`])) });
+    const folded = await lint(many);
+    const count = Number(/ (\d+) notes?\./.exec(folded.out)![1]);
+    expect(count).toBeGreaterThan(NOTES_LISTED);
+    expect(folded.out).toContain(`${count} notes not listed`);
+    const listed = (s: string): number => (s.match(/:\d+:\d+ note /g) ?? []).length;
+    expect(listed(folded.out)).toBe(0);
+    for (const [args, tty] of [[[], false], [["--notes"], true], [["--quiet"], true], [["--fail-on", "note"], true]] as const) {
+      const r = await lint(many, [...args], tty);
+      expect(listed(r.out), args.join(" ")).toBe(count);
+      expect(r.out).not.toContain("not listed");
+    }
+  });
+  test("--notes where it would do nothing is refused", async () => {
+    for (const args of [["--format", "json"], ["--format", "github"], ["--fix-preview"]]) {
+      const r = await lint(FIXTURE_REPO, ["--notes", ...args]);
+      expect(r.code).toBe(2);
+      expect(r.err).toMatch(/^asitis: --notes [^\n]+\n$/);
     }
   });
 });

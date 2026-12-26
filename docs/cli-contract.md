@@ -28,7 +28,7 @@ asitis lint [paths...] [--root <dir>] [--format text|json|sarif|github]
             [--fail-on error|warning|note|never] [--config <file>]
             [--baseline <file>] [--write-baseline] [--include <list>]
             [--fix-preview[=safe]] [--max-files <n>] [--max-file-mb <n>] [--quiet]
-            [--annotate-notes]
+            [--annotate-notes] [--notes]
             [--fail-on-hidden-security] [--badge] [--allow-partial]
 asitis budget [file] [--root <dir>] [--format text|json] [--max-file-mb <n>]
 asitis budget --base <ref> [--head <ref>] [--if-contains <sha>] [--root <dir>] [--format text|json|md] [--max-file-mb <n>]
@@ -55,6 +55,7 @@ asitis lint --help | asitis budget --help | asitis loads --help | asitis sends -
 | `--max-file-mb <n>` | 16 | Largest markdown file analysed, 1 to 64. |
 | `--quiet` | off | `text` and `github` only: no summary line, no notices. Findings are still printed, and so is the line about security findings hidden by the config or baseline. |
 | `--annotate-notes` | off | `github` only (any other format is exit 2): also annotate findings of severity note. Without it only errors and warnings become annotations; notes still count in the summary line, and one more line says how many were left out. |
+| `--notes` | off | `text` only (any other format, or `--fix-preview`, is exit 2): list every note in a terminal too. See Text format. |
 | `--fail-on-hidden-security` | off | Exit 1 when `.asitisrc.json` (rules off, a lower severity, `ignore`) or the baseline hid or lowered at least one security finding. The Action turns it on by default. |
 | `--badge` | off | `text` only (any other format, `--fix-preview` or `--write-baseline` is exit 2). After a run with no unsuppressed error or warning, no hidden security finding and exit code 0, prints a "checked with AsItIs" README badge in Markdown after the summary. Otherwise prints one line on stderr saying why there is no badge yet. Does not change the exit code. |
 | `--allow-broad-root` | off | As in `asitis-mcp`. |
@@ -175,6 +176,8 @@ Linted 12 files: 1 error, 3 warnings, 2 notes, 4 suppressed.
 ```
 
 - One line per unsuppressed finding: `path:line:col severity rule-id message`. Control and bidi characters in path and message are escaped with `esc()` from `escape.js`, so one finding is always one line.
+- Errors come first, then warnings, then notes; each group is in path and line order (0.4.18; before that the whole list was in path order, as JSON and SARIF still are).
+- When stdout is a terminal and there are more than 10 notes below errors or warnings, one line stands in for them: `89 notes not listed: 15 length, 13 body-tokens, 13 xml-tag, 11 broken-link and 37 from 12 other rules. Add --notes to list them.` The summary still counts them. A pipe or a file always gets one line per finding, and so does any run with `--notes`, `--quiet` or `--fail-on note`.
 - A blank line, then the summary. The summary uses the wording of the MCP tool (`Linted N files: ...`) and adds `, N suppressed` only when N is above 0. With no findings: `Linted N files: no issues found.`, or `Linted N files: no issues found, N suppressed.`
 - When a walk of the root lints nothing (0.4.17), one line replaces the summary: `No steering files found in the current folder, so nothing was linted. Run asitis at the root of your repository, or pass the folder with --root.` A folder given with `--root` is named, an absolute one by its last part only. If the config ignores every file found, or none could be read, it says that instead. The exit code stays 0. `json`, `sarif` and `--fix-preview` print the line on stderr, and `summary.files` is 0 in the JSON. `--quiet` prints nothing.
 - A walk with no unsuppressed findings also names the files it checked, up to five, on the line after the summary: `Checked CLAUDE.md, AGENTS.md and .cursor/rules/a.mdc.` or `Checked a/CLAUDE.md, ... and 12 more.`

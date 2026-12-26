@@ -71,6 +71,8 @@ Options for lint:
   --max-files <n>          most steering files to lint when walking the root (default and max 1,000)
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --quiet, -q              text and github: findings only, no summary or notices
+  --notes                  text: list every note (a terminal shows a count when there are more than
+                           10 under errors or warnings; a pipe always gets all of them)
   --annotate-notes         github: also annotate notes (by default only errors and warnings are)
   --allow-broad-root       allow your home folder or the filesystem root as --root
   --fail-on-hidden-security
@@ -106,6 +108,8 @@ Cursor rules, Copilot instructions, GEMINI.md, ...). Prints one line per finding
   --max-files <n>          most steering files to lint when walking the root (default and max 1,000)
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --quiet, -q              text and github: findings only, no summary or notices
+  --notes                  text: list every note (a terminal shows a count when there are more than
+                           10 under errors or warnings; a pipe always gets all of them)
   --annotate-notes         github: also annotate notes (by default only errors and warnings are)
   --allow-broad-root       allow your home folder or the filesystem root as --root
   --badge                  after a run with no errors or warnings, print a README badge snippet
@@ -397,6 +401,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
   }
 
   const nothing = nothingLinted(project, rootShown);
+  const rootArg = a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`;
   switch (a.format) {
     case "text": {
       if (safety) {
@@ -409,8 +414,9 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
       }
       const { errors, warnings, notes: noted } = report.summary;
       const checked = checkedLine(project, errors + warnings + noted);
-      const closing = io.tty && !a.quiet && !partial ? await loadsLine(sandbox, project, a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`, deadline) : "";
-      io.out(formatText(report, { quiet: a.quiet, notes, alerts: shownAlerts, ...(nothing ? { nothing } : {}), ...(checked ? { checked } : {}), ...(closing ? { closing } : {}) }));
+      const closing = io.tty && !a.quiet && !partial ? await loadsLine(sandbox, project, rootArg, deadline) : "";
+      const foldNotes = io.tty === true && !a.notes && !a.quiet && a.failOn !== "note";
+      io.out(formatText(report, { quiet: a.quiet, foldNotes, notes, alerts: shownAlerts, ...(nothing ? { nothing } : {}), ...(checked ? { checked } : {}), ...(closing ? { closing } : {}) }));
       if (a.badge) {
         // Clean means nothing a reader would call a problem: no error or warning left, nothing
         // hidden from security, and an exit code of 0. Notes are fine.
