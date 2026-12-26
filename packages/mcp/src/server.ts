@@ -16,6 +16,7 @@ import type { Issue, LintResult } from "./lint.js";
 import { outline } from "./outline.js";
 import { registerPrompts } from "./prompts.js";
 import { dp, esc, q, UNTRUSTED_NOTE } from "./escape.js";
+import { groupRepeats, moreLines } from "./format/group.js";
 import { UserError, type Sandbox } from "./paths.js";
 import { INCLUDE_VALUES, lintProject, walkCutNote, type Include } from "./project.js";
 import { scanComments, scanInvisible, scanRefComments } from "./scan.js";
@@ -111,9 +112,9 @@ const SEVERITY_ORDER: Record<string, number> = { error: 0, warning: 1, info: 2 }
 
 function formatIssues(issues: Issue[]): string[] {
   // Messages quote file content with q() when they are built; esc() is a second net for anything else.
-  return [...issues]
-    .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3) || a.line - b.line)
-    .map((i) => `  - line ${i.line} [${i.severity === "info" ? "note" : i.severity}] ${i.rule}: ${esc(i.message, 800)}`);
+  const sorted = [...issues].sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3) || a.line - b.line);
+  const g = groupRepeats(sorted, (i) => ({ rule: i.rule, severity: i.severity, path: "", line: i.line, message: i.message }));
+  return g.shown.map((i) => `  - line ${i.line} [${i.severity === "info" ? "note" : i.severity}] ${i.rule}: ${esc(i.message, 800)}${g.lines.has(i) ? moreLines(g.lines.get(i)!) : ""}`);
 }
 
 export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {

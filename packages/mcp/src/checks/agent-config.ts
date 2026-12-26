@@ -941,7 +941,9 @@ function auditServer(fc: FileCtx, base: string[], srv: string, entry: Obj): void
   if (command !== undefined) {
     const argStrings = args.filter((a): a is string => typeof a === "string");
     const tokens = argStrings.length || !/\s/.test(command.trim()) ? [command, ...argStrings] : tokenize(command);
-    auditLaunch(fc, [...base, "command"], label, tokens);
+    // The root .mcp.json, or one level down in a tool's own folder (.cursor/mcp.json).
+    const atRoot = /^(?:\.[\w-]+\/)?[^/]+$/.test(fc.rel);
+    auditLaunch(fc, [...base, "command"], label, tokens, atRoot && entry["env"] === undefined && entry["cwd"] === undefined);
     // URLs in args (mcp-remote https://..., --url http://...).
     args.forEach((a, i) => {
       if (typeof a !== "string") return;
@@ -965,7 +967,8 @@ function auditServer(fc: FileCtx, base: string[], srv: string, entry: Obj): void
   }
 }
 
-function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, tokens: string[]): void {
+/** @param plain the server entry has no env and no cwd of its own, and sits in the repo's root config. */
+function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, tokens: string[], plain = false): void {
   if (!tokens.length) return;
   const b = baseName(tokens[0]!);
   // A shell wrapper: look at the command string it runs. sh -c "..." / cmd /c npx ... / pwsh -Command "..."
@@ -997,6 +1000,21 @@ function auditLaunch(fc: FileCtx, ptr: Array<string | number>, label: string, to
   // The repo's own published server (socraticode@latest in the socraticode repo): running the
   // latest release is the point of that config. 0.3.0 real-repo review: 6 of 18 hits were this.
   if (!GIT_SPEC.test(l.pkg) && l.ecosystem !== "docker" && fc.own.names.has(normName(l.pkg))) return;
+  // npx runs the copy in node_modules when the name has no version, and package.json pins that copy
+  // ("npx nx mcp" with nx 22.7.5 in devDependencies). A note, not silence: before an install, npx
+  // still downloads the latest.
+  // Only plain "npx [-y] <package>": pnpm dlx always downloads, and a flag, a cwd or an env variable
+  // can point npx at another folder or registry.
+  const first = tokens[1] === "-y" || tokens[1] === "--yes" ? tokens[2] : tokens[1];
+  const pin = plain && tokens[0] === "npx" && first === l.pkg ? fc.own.pins.get(l.pkg) : undefined;
+  if (pin) {
+    emit(fc, ptr, {
+      severity: "info",
+      rule: "sec-mcp-launcher",
+      message: `${label} runs ${l.display} with no version of its own. package.json pins it to ${quote(pin, 40)}, which npx uses once dependencies are installed; before that it downloads the latest release, so write the version here too`,
+    });
+    return;
+  }
   const fix = GIT_SPEC.test(l.pkg) ? "pin a commit or release tag at the end of the git URL (@<commit>)" : l.ecosystem === "docker" ? "pin the image by digest (image@sha256:...) or a version tag" : l.ecosystem === "python" ? "pin an exact version, such as \"package==1.2.3\"" : "pin an exact version, such as \"package@1.2.3\"";
   const latest = /@latest$/i.test(l.pkg) ? " (@latest)" : "";
   emit(fc, ptr, {
