@@ -6,7 +6,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [0.4.18] - 2026-12-27
 
-Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, adds a check for "never" rules that nothing enforces, and removes the false alarms I could confirm on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
+Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, adds a check for "never" rules that nothing enforces, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
 
 ### Added
 - `rule-not-enforced`, with `--include config`: a line in CLAUDE.md or a Claude Code rules file that forbids a command or a path ("never force push", "don't edit `dist/`") gets a note when the project's `.claude/settings.json` has no deny or ask rule for it and no PreToolUse hook that could see it. The note has the exact rule to add and what that rule won't stop. It's a warning when an allow rule or `defaultMode: acceptEdits` pre-approves the thing. "Not without asking" is reported only when the settings take away the prompt. I tried the kinds of rule it suggests on Claude Code 2.1.357.
@@ -21,10 +21,10 @@ Newcomers were getting very little out of a first run, and one common folder lay
 
 ### Fixed
 - When `.claude/skills` and `.agents/skills` both link to one folder, `loads`, `budget` and the lint count it for every agent that reads either link, and never twice for one agent. 0.4.17 said Claude Code didn't load those skills. The same goes for linked commands, agents, rules, CLAUDE.md and AGENTS.md.
-- Fewer false alarms in the security rules: a scanner's own regexes, tables that list what a scanner looks for, `curl --netrc` logins, and MCP servers whose exact version is in `package.json`.
 - `duplicate-rule` skips table borders, bare JSON settings and HTTP headers shared by two endpoints.
-- `stale-path` skips paths the file says may not exist yet ("if available", "TBD", "should live in", "Check for:").
-- `description-truncated` is only reported for skills Claude Code loads. `agents-md-shadowed` is a note when AGENTS.md itself sends Claude to CLAUDE.md, and `plugin-claude-md-ignored` is a note for a plugin copied into a skills folder.
+- `duplicate-across-files` skips a line that only introduces a list, when the two files list different things under it.
+- `stale-path` skips a path to read "if available". `claude-tool-name-unknown` skips a Copilot tool name when the subagent also lists Claude Code's own name for it.
+- The security rules still flag a scanner's own pattern lists and `curl --netrc` notes, which are usually harmless. I tried lowering those and took it out: a line anywhere near them can turn them into a real theft.
 
 ## [0.4.17] - 2026-12-26
 

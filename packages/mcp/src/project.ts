@@ -294,7 +294,6 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   await demoteOtherPluginKeys(results, sandbox);
   demotePointedRules(results, docs);
   await demoteAppSkillNames(results, docs, sandbox);
-  await dropOtherToolTruncation(results, docs, sandbox);
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
   groupRepeatedKeys(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
@@ -690,28 +689,6 @@ async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: 
   }
 }
 
-/** A skill in the skills folder of a tool other than Claude Code: the folder above it. */
-const OTHER_TOOL_SKILL = /^(.*?\/|)\.(?:agents|codex|cursor|github|opencode|gemini|copilot)\/skills\//;
-
-/**
- * description-truncated is about Claude Code's skill listing, and Claude Code loads no skill from
- * .agents/skills or .gemini/skills. The finding goes only when the repo has no .claude/skills (which
- * may link there under any name, as in lobehub/lobehub) and no plugin manifest beside the folder or at the root.
- */
-async function dropOtherToolTruncation(results: LintResult[], docs: Doc[], sandbox: Sandbox): Promise<void> {
-  const at = new Map(docs.map((d) => [d.path, d]));
-  for (const r of results) {
-    if (!r.issues.some((i) => i.rule === "description-truncated")) continue;
-    const d = at.get(r.path);
-    const m = d && !d.file.root.extra ? OTHER_TOOL_SKILL.exec(d.file.rel) : null;
-    if (!m) continue;
-    const routes = [m[1]!, ""].flatMap((d) => [`${d}.claude/skills`, `${d}.claude-plugin`]);
-    let loads = false;
-    for (const p of routes) loads ||= (await sandbox.probe(p, sandbox.primary.real).catch(() => null))?.state !== "missing";
-    if (!loads) r.issues = r.issues.filter((i) => i.rule !== "description-truncated");
-  }
-}
-
 /**
  * unknown-key notes with the same message in several files ("version" in 18 SKILL.md files) become
  * one finding on the first file that names how many others have it. Warnings (a likely typo) stay
@@ -757,10 +734,27 @@ const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built
 
 /** A list item, a fence or a table row: what a lead-in line introduces. */
 const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\|)/;
-/** The next non-blank line within three lines, or "". */
-function nextLine(d: Doc, i: number): string {
-  for (let k = i + 1; k < d.lines.count && k <= i + 3; k++) if (d.lines.end(k) - d.lines.start(k) < 4000 && d.lines.line(k).trim()) return d.lines.line(k);
-  return "";
+/**
+ * What a lead-in line at i introduces, or null when it introduces nothing: the next non-blank line
+ * within three, and for a fence the first line inside it.
+ */
+function introduced(d: Doc, i: number): string | null {
+  const read = (k: number): string => (d.lines.end(k) - d.lines.start(k) < 4000 ? d.lines.line(k).trim().toLowerCase() : "");
+  for (let k = i + 1; k < d.lines.count && k <= i + 3; k++) {
+    const l = read(k);
+    if (l) return !INTRODUCES.test(l) ? null : /^(?:```|~~~)/.test(l) && k + 1 < d.lines.count ? `${l}\n${read(k + 1)}` : l;
+  }
+  return null;
+}
+/**
+ * A line that only introduces a list ("Configure in `settings.json`:") and introduces something else
+ * in the other file. A line that forbids or requires something is a rule either way, and so is
+ * "Use conventional commits: `feat:`", whose colon is in the code.
+ */
+function sharedLeadIn(norm: string, d: Doc, i: number, other: string | null): boolean {
+  if (!/[^*_]:$/.test(norm.replace(/`[^`]*`/g, "x")) || /\b(?:never|always|do not|don't|must|avoid|only)\b/.test(norm)) return false;
+  const mine = introduced(d, i);
+  return mine !== null && other !== null && mine !== other;
 }
 
 /** Cross-file heuristics when several files are linted together. */
@@ -782,16 +776,13 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       if (target && !groups.has(target)) groups.set(target, "claude-code");
     }
   }
-  const seenByTool = new Map<string, Map<string, { path: string; line: number }>>();
+  const seenByTool = new Map<string, Map<string, { path: string; line: number; next: string | null }>>();
   docs.forEach((d, idx) => {
     const tool = groups.get(d);
     if (!tool) return;
-    const seen = seenByTool.get(tool) ?? new Map<string, { path: string; line: number }>();
+    const seen = seenByTool.get(tool) ?? new Map<string, { path: string; line: number; next: string | null }>();
     seenByTool.set(tool, seen);
     const start = d.frontmatter.present ? d.frontmatter.endLine + 1 : 0;
-    // A line that introduces a list ("Before you open a pull request:") is a shared phrase unless
-    // what it introduces is copied too, so it waits for the next line.
-    let held: { issue: Issue; from: string } | null = null;
     for (let i = start; i < d.lines.count; i++) {
       if (d.fence[i]) continue;
       const len = d.lines.end(i) - d.lines.start(i);
@@ -805,17 +796,9 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       if (LINK_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
       const prev = seen.get(norm);
       if (prev && prev.path !== d.path) {
-        const issue: Issue = { severity: "warning", rule: "duplicate-across-files", message: `Same rule also in ${dp(prev.path)} line ${prev.line}; ${TOOL_NAME[tool] ?? tool} loads both files every session, so it is paid for twice. Keep it in one file`, line: i + 1 };
-        if (held && held.from === prev.path) results[idx]!.issues.push(held.issue);
-        held = null;
-        // Plain text only: "Use conventional commits: `feat:`" and a bold line written as a rule stand on their own.
-        // A line that forbids or requires something is a rule, with or without a list under it.
-        if (INTRODUCES.test(nextLine(d, i)) && !/\b(?:never|always|do not|don't|must|avoid|only)\b/.test(norm) && /[^*_]:$/.test(norm.replace(/`[^`]*`/g, "x"))) held = { issue, from: prev.path };
-        else results[idx]!.issues.push(issue);
-      } else {
-        held = null;
-        if (!prev) seen.set(norm, { path: d.path, line: i + 1 });
-      }
+        if (sharedLeadIn(norm, d, i, prev.next)) continue;
+        results[idx]!.issues.push({ severity: "warning", rule: "duplicate-across-files", message: `Same rule also in ${dp(prev.path)} line ${prev.line}; ${TOOL_NAME[tool] ?? tool} loads both files every session, so it is paid for twice. Keep it in one file`, line: i + 1 });
+      } else if (!prev) seen.set(norm, { path: d.path, line: i + 1, next: norm.endsWith(":") ? introduced(d, i) : null });
     }
   });
   // Memory topic files that no MEMORY.md in the same folder links to never load.

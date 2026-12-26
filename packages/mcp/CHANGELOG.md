@@ -16,8 +16,8 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ### Fixed
 - The walk follows a second link to a folder it has already read, and keeps every path to it, on disk and in a git tree (`budget --base`). Links that leave the root are still refused.
-- `scan-script.ts`: `sec-remote-exec` follows a pipe into `$(...)`, `<(...)`, `>(...)`, `=(...)` and backticks. `sec-secret-egress` is a note for one exact netrc login sentence and one exact scanner table; everything else stays an error.
-- False alarms in `sec-encoded-blob`, `sec-script-instruction`, `sec-script-invisible`, `sec-mcp-launcher`, `claude-tool-name-unknown`, `duplicate-rule`, `duplicate-across-files`, `stale-path`, `description-truncated`, `agents-md-shadowed` and `plugin-claude-md-ignored`. The cases are in `test/precision-1226.test.ts`, with the attempts to hide a real problem behind each one.
+- `scan-script.ts`: `sec-remote-exec` follows a pipe into `$(...)`, `<(...)`, `>(...)`, `=(...)` and backticks. Nothing in the security rules is reported less than in 0.4.17.
+- False alarms in `claude-tool-name-unknown`, `duplicate-rule`, `duplicate-across-files` and `stale-path`. The cases are in `test/precision-1226.test.ts`, with the attempts to hide a real problem behind each one, and the false alarms left in on purpose.
 
 ### Tests
 - CI fails when a version pinned in the docs or plugin configs isn't on npm (`.github/scripts/check-pins.mjs`).
