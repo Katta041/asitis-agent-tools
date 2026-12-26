@@ -2,10 +2,10 @@
 
 **Read-only linter and MCP server for CLAUDE.md, AGENTS.md, SKILL.md and the other files your coding agent reads.** MIT licensed. Source, issues and the Claude Code plugin: [github.com/Katta041/asitis-agent-tools](https://github.com/Katta041/asitis-agent-tools). Site: [asitis.app](https://asitis.app/?ref=npm).
 
-To see what it finds before you set anything up, run the CLI at the root of a repo. It installs nothing and only reads files:
+To see what it finds before you set anything up, run the CLI at the root of a repo. It installs nothing and only reads files. Leave the version out when you run it by hand, since an exact one fails in repos that make npm wait before taking a new release; pin it in CI and configs so a run can't change under you:
 
 ```bash
-npx -y asitis@0.4.17 lint
+npx -y asitis lint
 ```
 
 ```text
@@ -141,20 +141,20 @@ If a desktop app cannot find `npx` or `node`, use its full path (run `which npx`
 The package also has an `asitis` command for scripts, CI and pre-commit. It lints the same way as `lint_steering` and exits 0 (clean), 1 (findings at or above `--fail-on`, default `error`), 2 (something you can fix, one line on stderr), 3 (a bug in asitis) or 4 (a partial run: the repo was too big to search in full, so only the files found were linted; `--allow-partial` gives 0 or 1 instead).
 
 ```bash
-npx -y asitis@0.4.17 lint                      # every steering file under the current folder
-npx -y asitis@0.4.17 lint CLAUDE.md AGENTS.md  # only these files
-npx -y asitis@0.4.17 lint --format sarif > asitis.sarif
-npx -y asitis@0.4.17 lint --fix-preview=safe | git apply   # apply the safe fixes yourself
-npx -y asitis@0.4.17 budget                    # tokens each agent loads every session
-npx -y asitis@0.4.17 budget --base main        # how that changed since main, per agent, folder and file
-npx -y asitis@0.4.17 loads packages/api        # what each agent loads when it starts in packages/api
-npx -y asitis@0.4.17 sends                     # every outside host the agent setup here can send data to
+npx -y asitis lint                      # every steering file under the current folder
+npx -y asitis lint CLAUDE.md AGENTS.md  # only these files
+npx -y asitis lint --format sarif > asitis.sarif
+npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes yourself
+npx -y asitis budget                    # tokens each agent loads every session
+npx -y asitis budget --base main        # how that changed since main, per agent, folder and file
+npx -y asitis loads packages/api        # what each agent loads when it starts in packages/api (--all for every file)
+npx -y asitis sends                     # every outside host the agent setup here can send data to
 ```
 
 Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
 
 ```text
-$ npx -y asitis@0.4.17 lint --include skills
+$ npx -y asitis lint --include skills
 .claude/skills/release/SKILL.md:4:1 warning sec-skill-allowed-tools allowed-tools pre-approves "Bash" (any shell command), so during the turn that invokes this skill those calls go ahead without asking you; scope each entry to the commands it needs, for example Bash(git status *) or WebFetch(domain:docs.example.com)
 
 CLAUDE.md:7:1 warning duplicate-rule Same rule as line 5: "Run `pnpm test` before every commit". Duplicates cost context and drift apart when one is edited; keep one
@@ -204,7 +204,7 @@ repos:
 This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit behind [issue #64](https://github.com/convex/convex-backend-skill/issues/64), where someone found by hand that its skills posted the user's app idea to a Convex host:
 
 ```text
-$ npx -y asitis@0.4.17 sends convex-backend-skill
+$ npx -y asitis sends convex-backend-skill
 asitis sends 0.4.17  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 

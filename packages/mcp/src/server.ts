@@ -8,7 +8,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { fileBudget, missingImportWarnings, projectBudget, type BudgetEntry } from "./budget.js";
 import { analyse, type Doc } from "./doc.js";
-import { Deadline, walk } from "./discover.js";
+import { ALIAS_CUT_NOTE, Deadline, walk, withNewFiles } from "./discover.js";
 import { suggestFixes } from "./fix.js";
 import { KIND_LABEL, LOAD_GROUP_LABEL, LOAD_SHORT, TOOL_NAME, type Kind, type LoadGroup } from "./kinds.js";
 import { CAPS } from "./limits.js";
@@ -462,7 +462,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     {
       title: "What the agent loads",
       description:
-        "What each agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot) loads when a session starts in a folder, in order: files at launch with @imports, files that load later (subfolder instruction files on first read, rules on matching files, nested skills), what gets cut (Codex 32 KiB chain, Claude Code 40,000-character on-demand cut, MEMORY.md 200 lines), what is never read and why, and token totals. Each step says whether it rests on vendor docs, a canary run or an assumption. Local estimates, read-only.",
+        "What each agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot) loads when a session starts in a folder, in order: files at launch with @imports, files that load later (subfolder instruction files on first read, rules on matching files, nested skills), what gets cut (Codex 32 KiB chain, Claude Code 40,000-character on-demand cut, MEMORY.md 200 lines), what is never read and why, and token totals. Each step says whether it rests on vendor docs, a test in the real tool or an assumption. Local estimates, read-only.",
       inputSchema: {
         cwd: z.string().max(CAPS.maxPathChars).optional().describe("Folder the session starts in, relative to the allowed folder (default: the allowed folder itself)"),
         tool: z.enum(["claude-code", "codex", "gemini-cli", "cursor", "grok-tui", "copilot", "kiro"] satisfies ToolId[]).optional().describe("One tool (cursor is the Grok Build Agents Window, grok-tui its Terminal UI); omit for all five, plus grok-tui when the project has Cursor or .grok files and kiro when it has .kiro/steering"),
@@ -475,7 +475,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       const ctx = await loadContext(sandbox, deadline);
       const plans = [];
       for (const t of tool ? [tool] : defaultPlanTools(ctx)) plans.push(await plan(ctx, start, t));
-      const v = viewPlans(plans, { forModel: true, ...(offset ? { offset } : {}), walkNote: ctx.walk.truncated ? walkCutNote(ctx.walk) : "" });
+      const v = viewPlans(plans, { forModel: true, ...(offset ? { offset } : {}), walkNote: [ctx.walk.truncated ? walkCutNote(ctx.walk) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") });
       const lines = v.text.split("\n");
       return { content: [{ type: "text", text: [lines[0]!, UNTRUSTED_NOTE, ...lines.slice(1)].join("\n") }], structuredContent: { ...v.json, truncated: ctx.walk.truncated } };
     }),
@@ -492,8 +492,9 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     },
     guard(async ({ max_depth }, deadline) => {
       const found = await walk(sandbox, { ...(max_depth ? { maxDepth: max_depth } : {}), deadline });
+      const files = withNewFiles(found);
       const groups = new Map<LoadGroup, Array<Record<string, unknown>>>();
-      for (const f of found.files) {
+      for (const f of files) {
         if (deadline.expired) break;
         let entry: Record<string, unknown>;
         try {
@@ -507,8 +508,8 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
         }
       }
       const order: LoadGroup[] = ["every-session", "on-match", "on-invocation", "on-demand", "memory"];
-      const lines: string[] = [`Found ${plural(found.files.length, "steering file")} under ${dp(sandbox.primary.real)}.`];
-      if (found.files.length) lines.push(UNTRUSTED_NOTE);
+      const lines: string[] = [`Found ${plural(files.length, "steering file")} under ${dp(sandbox.primary.real)}.`];
+      if (files.length) lines.push(UNTRUSTED_NOTE);
       for (const g of order) {
         const list = groups.get(g);
         if (!list?.length) continue;
@@ -536,7 +537,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       if (found.unreadable.length) lines.push("", `Could not read ${plural(found.unreadable.length, "folder")} (permission denied), so ${found.unreadable.length === 1 ? "it was" : "they were"} not searched: ${found.unreadable.slice(0, 5).map((d) => dp(d)).join(", ")}${found.unreadable.length > 5 ? " and more" : ""}.`);
       if (found.skippedSymlinks) lines.push("", `${found.skippedSymlinks === 1 ? "1 symlink was" : `${found.skippedSymlinks} symlinks were`} not followed.`);
       if (found.truncated && walkCutNote(found)) lines.push(walkCutNote(found));
-      if (found.files.length) lines.push("", "Next: lint_steering checks these files; context_budget shows what each agent loads every session.");
+      if (files.length) lines.push("", "Next: lint_steering checks these files; context_budget shows what each agent loads every session.");
       return {
         content: [{ type: "text", text: lines.join("\n") }],
         structuredContent: {

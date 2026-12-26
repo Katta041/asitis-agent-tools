@@ -21,15 +21,30 @@ export interface LoadContext {
    * walk.skippedDirs, like node_modules.
    */
   names: string[] | null;
+  /** Only what loads when a session starts at the root is wanted: the planners skip the slow parts of the rest. */
+  launchOnly?: boolean;
 }
 
-/** `walked`: a walk done elsewhere (git/tree-sandbox.ts walkTree, for a commit's tree). */
-export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?: WalkResult): Promise<LoadContext> {
+/**
+ * `walked`: a walk done elsewhere (git/tree-sandbox.ts walkTree, for a commit's tree, or a lint's).
+ * `parsed`: files of that walk already opened and parsed (by a lint), so they are not read twice. The
+ * context is then for the launch total only: of the other files it opens those at the root or in a
+ * dot folder there, since nothing deeper loads when a session starts.
+ */
+export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?: WalkResult, parsed?: readonly Doc[]): Promise<LoadContext> {
   const found = walked ?? (await walk(sandbox, { collectNames: true, ...(deadline ? { deadline } : {}) }));
+  const have = new Map((parsed ?? []).map((d) => [`${d.file.root.real}\0${d.file.rel}`, d]));
   const docs: Doc[] = [];
   const skipped: string[] = [];
-  for (const f of found.files) {
+  // Every path counts here: which tool loads a file depends on the folder it is reached through.
+  for (const f of found.aliases.length ? [...found.files, ...found.aliases] : found.files) {
     if (deadline?.expired) break;
+    const known = have.get(`${f.root.real}\0${f.rel}`);
+    if (known) {
+      docs.push(known);
+      continue;
+    }
+    if (parsed && f.rel.includes("/") && !f.rel.startsWith(".")) continue;
     try {
       const opened = await sandbox.open(f.abs);
       docs.push(analyse(opened, sandbox.displayFile(opened)));
@@ -39,7 +54,7 @@ export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?
     }
   }
   const complete = !found.cut.size && !found.cut.time;
-  return { sandbox, ...(deadline ? { deadline } : {}), walk: found, docs, skippedFiles: skipped, files: new FileIndex(sandbox, docs), names: complete ? (found.names ?? []) : null };
+  return { sandbox, ...(deadline ? { deadline } : {}), walk: found, docs, skippedFiles: skipped, files: new FileIndex(sandbox, docs), names: complete ? (found.names ?? []) : null, ...(parsed ? { launchOnly: true } : {}) };
 }
 
 /** Walked docs under the primary root (not extra memory roots). */

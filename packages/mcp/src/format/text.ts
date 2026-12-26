@@ -1,11 +1,13 @@
 // asitis lint --format text. Owner: WP1.
-// One line per unsuppressed finding (repeats are grouped, see group.ts), "path:line:col severity rule-id message", in report order
-// (path, line, column, severity, rule id), with a blank line between files so each file reads as a
-// group. Then a blank line and the summary. Paths and messages go through esc(), so a control or
-// bidi character in a file name or a quoted line can never start a second line or reorder one.
+// One line per unsuppressed finding, "path:line:col severity rule-id message": errors first, then
+// warnings, then notes, each in report order (path, line, column, rule id), with a blank line between
+// files so each file reads as a group. Then a blank line and the summary. In a terminal, repeats of two
+// rules are grouped (group.ts) and a long list of notes is counted; a pipe always gets every line. Paths
+// and messages go through esc(), so a control or bidi character in a file name or a quoted line can
+// never start a second line or reorder one.
 
 import { esc, q } from "../escape.js";
-import type { LintReport, LintSummary } from "../findings.js";
+import { SEVERITY_RANK, type Finding, type LintReport, type LintSummary } from "../findings.js";
 import { groupRepeats, moreLines } from "./group.js";
 
 const n = (x: number): string => x.toLocaleString("en-US");
@@ -48,11 +50,38 @@ export function textPath(p: string): string {
   return /^[\s:#"]/.test(p) ? q(p, 400) : esc(p, 400);
 }
 
+/** More notes than this are folded into one line under errors and warnings, when foldNotes is set. */
+export const NOTES_LISTED = 10;
+/** Rules named in that line. */
+const NOTE_RULES = 4;
+
+/** "89 notes not listed: 15 length, 13 body-tokens, 13 xml-tag, 11 broken-link and 37 from 12 other rules. Add --notes to list them." */
+function foldedNotes(notes: readonly Finding[]): string {
+  const by = new Map<string, number>();
+  for (const f of notes) by.set(f.ruleId, (by.get(f.ruleId) ?? 0) + 1);
+  const ranked = [...by].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  // One rule left over is named too: "1 other rule" would be no shorter.
+  const shown = ranked.length <= NOTE_RULES + 1 ? ranked : ranked.slice(0, NOTE_RULES);
+  const rest = ranked.slice(shown.length);
+  const parts = shown.map(([rule, k]) => `${n(k)} ${rule}`);
+  if (rest.length) parts.push(`${n(rest.reduce((sum, [, k]) => sum + k, 0))} from ${rest.length} other rules`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]!;
+  return `${n(notes.length)} notes not listed: ${list}. Add --notes to list them.`;
+}
+
 export interface TextOptions {
+  /** Count the notes instead of listing them when there are more than NOTES_LISTED below errors or warnings. */
+  foldNotes?: boolean;
+  /** Group repeats of duplicate-across-files and sec-skill-allowed-tools (group.ts). */
+  group?: boolean;
   /** Printed in place of the summary line when nothing was linted (nothingLinted). */
   nothing?: string;
   /** No summary line and no notes. */
   quiet?: boolean;
+  /** The files a clean run checked, one line right after the summary. */
+  checked?: string;
+  /** What the repo's agents load at the start of a session, the last line. */
+  closing?: string;
   /** One-line notices printed after the summary. */
   notes?: readonly string[];
   /** Lines shown even with quiet: security findings the config or baseline hid. */
@@ -61,26 +90,34 @@ export interface TextOptions {
 
 export function formatText(report: LintReport, opts: TextOptions = {}): string {
   const lines: string[] = [];
-  let last: string | null = null;
-  const g = groupRepeats(
-    report.findings.filter((f) => !f.suppressed),
-    (f) => ({ rule: f.ruleId, severity: f.severity, path: f.path, line: f.line, message: f.message }),
-  );
+  // Array.prototype.sort is stable, so report order holds within a severity.
+  const open = report.findings.filter((f) => !f.suppressed).sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const notes = open.filter((f) => f.severity === "note");
+  const fold = opts.foldNotes && notes.length > NOTES_LISTED && notes.length < open.length;
+  const listed = fold ? open.slice(0, open.length - notes.length) : open;
+  const g = opts.group
+    ? groupRepeats(listed, (f) => ({ rule: f.ruleId, severity: f.severity, path: f.path, line: f.line, message: f.message }))
+    : { shown: listed, lines: new Map<Finding, number[]>(), grants: [] };
+  let last: Finding | null = null;
   for (const f of g.shown) {
-    if (last !== null && f.path !== last) lines.push("");
-    last = f.path;
-    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}${g.lines.has(f) ? moreLines(g.lines.get(f)!) : ""}`);
+    if (last && (f.path !== last.path || f.severity !== last.severity)) lines.push("");
+    last = f;
+    const more = g.lines.get(f);
+    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}${more ? moreLines(more) : ""}`);
   }
   // Every file is named, one per line, so a grant can't sit unseen in a list that was cut short.
   for (const { first, rest } of g.grants) {
     lines.push("", `${first.ruleId}: ${plural(rest.length, `more ${first.severity}`)} with the same message as ${textPath(first.path)}:${first.line}, in`);
     for (const f of rest) lines.push(`  ${textPath(f.path)}:${f.line}`);
   }
+  if (fold) lines.push("", foldedNotes(notes));
   if (!opts.quiet) {
     if (lines.length) lines.push("");
     lines.push(summaryLine(report.summary, opts.nothing));
+    if (opts.checked) lines.push(opts.checked);
   }
   for (const a of opts.alerts ?? []) lines.push(esc(a, 800));
   if (!opts.quiet) for (const note of opts.notes ?? []) lines.push(esc(note, 400));
+  if (!opts.quiet && opts.closing) lines.push("", opts.closing);
   return lines.length ? `${lines.join("\n")}\n` : "";
 }

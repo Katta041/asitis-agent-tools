@@ -263,7 +263,7 @@ describe("the Kiro load plan", () => {
     expect(r.out).toMatch(/\.kiro\/steering\/api\.md, about \d+ tokens, when Kiro works with a file matching src\/api\/\*\*\/\*\.ts \(1 file matches now\)/);
     expect(r.out).toMatch(/\.kiro\/steering\/legacy\.md, about \d+ tokens, .* \(no file matches now\)/);
     expect(r.out).toContain("only when you type #runbook or pick it from the / menu");
-    expect(r.out).toContain("How sure: 7 from vendor docs, 3 assumed.");
+    expect(r.out).toContain("Loading rules behind these steps: 7 from the vendor's docs, 3 assumed.");
     expect(r.out).not.toContain("Claude Code:");
   });
   test("with no --tool, Kiro is shown only for a project that has .kiro/steering", async () => {

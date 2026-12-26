@@ -77,7 +77,7 @@ function expectUserError(r: Ran, pattern: RegExp, ...absolute: string[]): void {
 describe("exit codes", () => {
   test("0: a clean file", () => {
     const r = cli(["lint", "--root", path.join(CLI_FIX, "clean")]);
-    expect(r).toEqual({ code: 0, out: "Linted 1 file: no issues found.\n", err: "" });
+    expect(r).toEqual({ code: 0, out: "Linted 1 file: no issues found.\nChecked CLAUDE.md.\n", err: "" });
   });
   test("1: errors at the default --fail-on error", () => {
     const r = cli(["lint", "--root", FIXTURE_REPO]);
@@ -245,7 +245,7 @@ describe("paths", () => {
     const dir = tmp({ "CLAUDE.md": "# Notes\n\nRun the tests before you push.\n", [`${deep}/README.md`]: "x\n" });
     const r = cli(["lint", "--root", dir]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toBe("Linted 1 file: no issues found.\nFolders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");
+    expect(r.out).toBe("Linted 1 file: no issues found.\nChecked CLAUDE.md.\nFolders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");
     expect(cli(["lint", "--root", dir, "--quiet"]).out).toBe("");
     const j = cli(["lint", "--root", dir, "--format", "json"]);
     expect(j.err).toBe("asitis: Folders more than 12 levels deep were not searched; pass their files as paths to lint them.\n");
@@ -260,7 +260,8 @@ describe("text format", () => {
     expect(findingLines.length).toBeGreaterThan(5);
     for (const l of findingLines) expect(l).toMatch(/^\S.*:\d+:\d+ (error|warning|note) [a-z][A-Za-z0-9-]* \S/);
   });
-  test("grouped by file: a blank line between files and never inside one", () => {
+  const severityOf = (l: string): string => /:\d+:\d+ (error|warning|note) /.exec(l)?.[1] ?? "";
+  test("errors, then warnings, then notes; within each, grouped by file with a blank line between", () => {
     const blocks = r.out.trimEnd().split("\n\n");
     const summary = blocks.pop();
     expect(summary).toMatch(/^Linted \d+ files: /);
@@ -268,18 +269,24 @@ describe("text format", () => {
     for (const b of blocks) {
       const paths = new Set(b.split("\n").map((l) => l.replace(/:\d+:\d+ .*$/, "")));
       expect(paths.size, b).toBe(1);
-      const p = [...paths][0]!;
+      expect(new Set(b.split("\n").map(severityOf)).size, b).toBe(1);
+      const p = `${severityOf(b)} ${[...paths][0]!}`;
       expect(seen.has(p), p).toBe(false);
       seen.add(p);
     }
   });
-  test("sorted by path, then line", () => {
+  test("sorted by severity, then path, then line; json keeps path order and has the same findings", () => {
+    const rank = { error: 0, warning: 1, note: 2 } as Record<string, number>;
     const keys = lines.filter((l) => /:\d+:\d+ /.test(l)).map((l) => {
       const m = /^(.*):(\d+):(\d+) /.exec(l)!;
-      return [m[1]!, Number(m[2])] as const;
+      return [rank[severityOf(l)]!, m[1]!, Number(m[2])] as const;
     });
-    const sorted = [...keys].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]));
+    expect(new Set(keys.map((k) => k[0])).size).toBe(3);
+    const sorted = [...keys].sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] - b[2]));
     expect(keys).toEqual(sorted);
+    const found = (JSON.parse(cli(["lint", "--root", FIXTURE_REPO, "--format", "json"]).out).findings as Array<{ path: string; line: number; suppressed?: unknown }>).filter((f) => !f.suppressed);
+    expect(found.length).toBe(keys.length);
+    expect(found.map((f) => f.path)).toEqual(found.map((f) => f.path).sort());
   });
   test("--quiet prints findings only", () => {
     const q = cli(["lint", "--root", FIXTURE_REPO, "--quiet"]);

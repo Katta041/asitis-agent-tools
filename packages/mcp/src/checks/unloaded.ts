@@ -142,10 +142,19 @@ async function reachable(ctx: CheckContext, f: Files, candidates: readonly strin
 
 async function looseSkills(ctx: CheckContext, f: Files): Promise<void> {
   const found: Array<{ rel: string; h: NonNullable<ReturnType<typeof skillHolder>> }> = [];
-  for (const rel of f.names) {
+  // Second links count only for a folder no first path already showed as a skills folder, so a file
+  // linked into .agents/skills and .claude/skills is reported once.
+  const links = [...new Set(ctx.walk?.aliasNames ?? [])].filter((rel) => skillHolder(rel)?.rest.length === 1);
+  const seen = new Set<string | null>();
+  for (const rel of [...f.names, ...links]) {
     if (!rel.toLowerCase().endsWith(".md") || skipPlace(rel)) continue;
     const h = skillHolder(rel);
     if (!h || h.rest.length !== 1) continue;
+    if (links.length) {
+      const real = await realRel(ctx, rel);
+      if (real !== null && seen.has(real)) continue;
+      seen.add(real);
+    }
     const name = h.rest[0]!;
     const stem = name.slice(0, -3);
     // FOLLOW-UPS.md, UPSTREAM.md: notes about the folder, not skills.

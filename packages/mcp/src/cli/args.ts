@@ -33,6 +33,8 @@ export interface LintArgs {
   failOnHiddenSecurity: boolean;
   /** Print the "checked with AsItIs" README badge after a clean run (text format only). */
   badge: boolean;
+  /** List every note, also in a terminal where many of them would be counted instead (text format only). */
+  notes: boolean;
   /** A walk cut by the file, entry or time limit exits 0 or 1 as usual instead of 4. */
   allowPartial: boolean;
 }
@@ -59,6 +61,8 @@ export interface LoadsArgs {
   dir: string | undefined;
   root: string | undefined;
   tools: string[];
+  /** Every file of every agent, where text output with no --tool is a summary. */
+  all: boolean;
   format: "text" | "json";
   maxFileBytes: number | undefined;
   allowBroadRoot: boolean;
@@ -171,6 +175,7 @@ export function parse(argv: string[]): Parsed {
         "fail-on-hidden-security": { type: "boolean" },
         tool: { type: "string", multiple: true },
         badge: { type: "boolean" },
+        notes: { type: "boolean" },
         "allow-partial": { type: "boolean" },
         json: { type: "boolean" },
         md: { type: "boolean" },
@@ -203,7 +208,8 @@ export function parse(argv: string[]): Parsed {
   if (command !== "budget" && v["if-contains"]?.length) throw new UserError("--if-contains only applies to asitis budget");
   if (command !== "budget" && (v.base?.length || v.head?.length)) throw new UserError(`--${v.base?.length ? "base" : "head"} only applies to asitis budget`);
   if (command !== "sends") {
-    for (const flag of ["json", "md", "all", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
+    for (const flag of ["json", "md", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
+    if (v.all && command !== "loads") throw new UserError("--all only applies to asitis loads and asitis sends");
   }
   if (command === "sends") return sendsArgs(v as Values, rest);
   if (command === "budget" || command === "loads") {
@@ -223,6 +229,7 @@ export function parse(argv: string[]): Parsed {
     if (v["fail-on-hidden-security"]) throw new UserError("--fail-on-hidden-security only applies to asitis lint");
     if (v["allow-partial"]) throw new UserError("--allow-partial only applies to asitis lint");
     if (v.badge) throw new UserError("--badge only applies to asitis lint");
+    if (v.notes) throw new UserError("--notes only applies to asitis lint");
     if (command === "loads") {
       if (rest.length > 1) throw new UserError("asitis loads takes at most one folder, the one a session starts in");
       const tools: string[] = [];
@@ -232,7 +239,9 @@ export function parse(argv: string[]): Parsed {
         if (!(LOADS_TOOLS as readonly string[]).includes(k)) throw new UserError(`--tool takes ${orList(LOADS_TOOLS)}, not ${shown(k)}`);
         if (!tools.includes(k)) tools.push(k);
       }
-      return { command: "loads", dir: rest[0], root, tools, format: pick("--format", single("--format", v.format), ["text", "json"] as const, "text"), maxFileBytes, allowBroadRoot };
+      const format = pick("--format", single("--format", v.format), ["text", "json"] as const, "text");
+      if (v.all && format !== "text") throw new UserError("--all only applies to --format text; json always has the full plan");
+      return { command: "loads", dir: rest[0], root, tools, all: !!v.all, format, maxFileBytes, allowBroadRoot };
     }
     if (rest.length > 1) throw new UserError("asitis budget takes at most one file; leave it out for the whole folder");
     const base = single("--base", v.base);
@@ -266,6 +275,8 @@ export function parse(argv: string[]): Parsed {
   if (fp !== undefined && fp !== "all" && fp !== "safe") throw new UserError(`--fix-preview takes no value or =safe, not ${shown(fp)}`);
   if (v.badge && format !== "text") throw new UserError("--badge only applies to --format text");
   if (v.badge && fp !== undefined) throw new UserError("--badge cannot be combined with --fix-preview");
+  if (v.notes && format !== "text") throw new UserError("--notes only applies to --format text; the other formats have every note already, and github takes --annotate-notes");
+  if (v.notes && fp !== undefined) throw new UserError("--notes cannot be combined with --fix-preview");
   if (v.badge && writeBaseline) throw new UserError("--badge cannot be combined with --write-baseline");
   return {
     command: "lint",
@@ -285,6 +296,7 @@ export function parse(argv: string[]): Parsed {
     allowBroadRoot,
     failOnHiddenSecurity: !!v["fail-on-hidden-security"],
     badge: !!v.badge,
+    notes: !!v.notes,
     allowPartial: !!v["allow-partial"],
   };
 }
@@ -295,7 +307,7 @@ function sendsArgs(v: Values, rest: string[]): SendsArgs {
   for (const flag of ["config", "baseline", "include", "fix-preview", "max-files", "max-file-mb"]) {
     if ((v[flag] as string[] | undefined)?.length) throw new UserError(`--${flag} does not apply to asitis sends`);
   }
-  for (const flag of ["write-baseline", "quiet", "annotate-notes", "fail-on-hidden-security", "badge"]) {
+  for (const flag of ["write-baseline", "quiet", "annotate-notes", "fail-on-hidden-security", "badge", "notes"]) {
     if (v[flag]) throw new UserError(`--${flag} does not apply to asitis sends`);
   }
   if (rest.length > 1) throw new UserError("asitis sends takes one folder at a time");

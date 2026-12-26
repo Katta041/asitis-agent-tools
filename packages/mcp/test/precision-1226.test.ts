@@ -298,7 +298,7 @@ describe("text output groups repeats and still names every place", () => {
   let n = 0;
   const finding = (ruleId: string, p: string, line: number, message: string, suppressed = false): Finding =>
     ({ ruleId, severity: "warning", path: p, line, column: 1, endLine: line, endColumn: 2, message, fingerprint: String(n++), suppressed, category: "format", docsUrl: "" }) as unknown as Finding;
-  const text = (findings: Finding[]): string => formatText({ findings, summary: { files: 9, errors: 0, warnings: findings.length, notes: 0, suppressed: 0 } } as unknown as LintReport);
+  const text = (findings: Finding[], group = true): string => formatText({ findings, summary: { files: 9, errors: 0, warnings: findings.length, notes: 0, suppressed: 0 } } as unknown as LintReport, { group });
   const dup = (p: string, l: number, other = "CLAUDE.md"): Finding => finding("duplicate-across-files", p, l, `Same rule also in ${other} line ${l + 1}; Claude Code loads both files every session`);
   const grant = (p: string, what = "Bash", hidden = false): Finding => finding("sec-skill-allowed-tools", p, 4, `allowed-tools pre-approves "${what}"`, hidden);
 
@@ -320,6 +320,12 @@ describe("text output groups repeats and still names every place", () => {
     const t = text([grant("skills/a/SKILL.md", "Bash", true), ...["b", "c", "d", "e"].map((x) => grant(`skills/${x}/SKILL.md`))]);
     expect(t).not.toContain("skills/a/");
     for (const x of ["b", "c", "d", "e"]) expect(t).toContain(`skills/${x}/SKILL.md:4`);
+  });
+  test("a pipe gets one line per finding", () => {
+    const all = ["a", "b", "c", "d", "e", "f"].map((x) => grant(`skills/${x}/SKILL.md`));
+    const t = text(all, false);
+    expect(t.match(/pre-approves/g)).toHaveLength(6);
+    expect(t).not.toContain("same message as");
   });
   test("three or fewer are listed in full, and other rules are never grouped", () => {
     expect(text(["a", "b", "c"].map((x) => grant(`${x}/SKILL.md`))).match(/pre-approves/g)).toHaveLength(3);

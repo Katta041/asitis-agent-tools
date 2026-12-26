@@ -51,7 +51,8 @@ describe("load_plan", () => {
       expect(r.text).toContain("Later, when the agent works in a folder or on matching files");
       expect(r.text).toContain("packages/web/CLAUDE.md: in packages/web, which is not the start folder");
       expect(r.text).toContain("Codex: about");
-      expect(r.text).toContain("How sure:");
+      expect(r.text).toMatch(/Loading rules behind these steps: \d+ .*tested in Claude Code on a test project \(not on yours\)/);
+      expect(r.text).not.toContain("canary");
     } finally {
       await c.close();
     }
@@ -117,6 +118,39 @@ describe("asitis loads", () => {
     const inside = await cli(["loads", ".", "--root", root], path.join(root, "packages/api"));
     expect(inside.code).toBe(0);
     expect(inside.out).toContain("starts in packages/api");
+  });
+  test("no --tool: a few lines per agent, then the command for all of it; --all and --tool list every file", async () => {
+    const rules = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`.claude/rules/r${String(i).padStart(2, "0")}.md`, `# Rule ${i}\n\n${"Keep it short. ".repeat(i + 1)}\n`]));
+    const nested = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`x${i}/.agents/notes${i}.md`, "# N\n"]));
+    const root = temp({ "my pkg/CLAUDE.md": "# P\n", "my pkg/AGENTS.md": "# A\n", ...Object.fromEntries(Object.entries({ ...rules, ...nested }).map(([k, v]) => [`my pkg/${k}`, v])) }, [".git"]);
+    const r = await cli(["loads", "my pkg", "--root", "."], root);
+    expect(r.code).toBe(0);
+    const lines = r.out.trimEnd().split("\n");
+    expect(lines.length).toBeLessThan(35);
+    expect(r.out).toMatch(/\nClaude Code: about .* tokens at launch from 71 files; .*\n  Largest: my pkg\/\.claude\/rules\/r69\.md \d+, my pkg\/\.claude\/rules\/r68\.md \d+, my pkg\/\.claude\/rules\/r67\.md \d+\n/);
+    expect(r.out).toContain("  Warning: Claude Code ignores my pkg/AGENTS.md");
+    expect(r.out).toContain("\nNothing here for Gemini CLI.\n");
+    expect(lines.at(-3)).toBe("Files in your home folder and settings asitis can't see aren't counted; --all says which.");
+    expect(lines.at(-2)).toBe('Every file, when it loads and why: npx -y asitis loads "my pkg" --root . --all');
+    expect(lines.at(-1)).toBe('For one agent: npx -y asitis loads "my pkg" --root . --tool claude-code');
+    for (const args of [["--all"], ["--tool", "claude-code"]]) {
+      const full = await cli(["loads", "my pkg", "--root", ".", ...args], root);
+      expect(full.out.match(/^ +\d+\. my pkg\/\.claude\/rules\/r\d+\.md/gm)!.length).toBeGreaterThanOrEqual(70);
+      expect(full.out).not.toMatch(/offset|and \d+ more files?$/m);
+    }
+    // The same totals in both views.
+    const head = (s: string): string => /^Claude Code: .*$/m.exec(s)![0];
+    expect(head(r.out)).toBe(head((await cli(["loads", "my pkg", "--root", ".", "--all"], root)).out));
+  });
+  test("an empty folder has no agents to list and no command to run", async () => {
+    const r = await cli(["loads"], temp({ "README.md": "x\n" }, [".git"]));
+    expect(r).toMatchObject({ code: 0, err: "" });
+    expect(r.out).toMatch(/Nothing here for Claude Code, Codex, Gemini CLI, Cursor, Copilot\.\n$/);
+  });
+  test("--all with json is refused, and still works for sends only elsewhere", async () => {
+    const root = temp(MONO, [".git"]);
+    expect(await cli(["loads", "--all", "--format", "json"], root)).toMatchObject({ code: 2, out: "", err: expect.stringMatching(/^asitis: --all only applies to --format text[^\n]*\n$/) });
+    expect(await cli(["lint", "--all"], root)).toMatchObject({ code: 2, err: expect.stringContaining("--all only applies to asitis loads and asitis sends") });
   });
   test("JSON has a schema version and every tool", async () => {
     const root = temp(MONO, [".git"]);

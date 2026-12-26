@@ -84,6 +84,8 @@ export interface LoadPlan {
   warnings: string[];
   /** Limits of the model for this tool: settings we cannot read, folders above the root. */
   notes: string[];
+  /** Steps for a file an earlier step already stands for (another path to it), left out of the totals. */
+  repeats?: ReadonlySet<LoadStep>;
 }
 
 export interface PlanTotals {
@@ -106,7 +108,7 @@ export function totals(p: LoadPlan): PlanTotals {
   let conditionalSteps = 0;
   for (const s of p.steps) {
     if (s.cut) cutSteps++;
-    if (s.kind === "missing" || s.kind === "overflow") continue;
+    if (s.kind === "missing" || s.kind === "overflow" || p.repeats?.has(s)) continue;
     if (s.trigger === "launch" && s.counted) {
       launchTokens += s.tokens;
       launchSteps++;

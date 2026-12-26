@@ -73,6 +73,8 @@ async function placesOf(ctx: CheckContext, doc: Doc): Promise<Place[]> {
   };
   add(placeOf(doc.file.rel));
   add(placeOf(real));
+  // Links the walk followed from any other folder: .agents/skills -> ../tools/prompts.
+  for (const a of ctx.walk ? [...ctx.walk.files, ...ctx.walk.aliases] : []) if (a.real === doc.file.real && a.root === doc.file.root) add(placeOf(a.rel));
   // skills/deploy/SKILL.md or .claude/skills/deploy/SKILL.md, with .agents/skills (or just
   // .agents/skills/deploy) a symlink to it.
   const parts = real.split("/");

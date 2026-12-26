@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import type { Stats } from "node:fs";
-import { AMBIGUOUS_SKIP, INSTRUCTION_FILES, SKIP_DIRS, type Deadline, type Found, type UnlintedLink, type WalkResult } from "../discover.js";
+import { ALIAS_MAX_ENTRIES, ALIAS_MAX_FILES, AMBIGUOUS_SKIP, followAgain, INSTRUCTION_FILES, SKIP_DIRS, type Deadline, type Found, type UnlintedLink, type WalkResult } from "../discover.js";
 import { dp } from "../escape.js";
 import { classify, inMemoryFolder, isSteering } from "../kinds.js";
 import { CAPS } from "../limits.js";
@@ -241,15 +241,21 @@ function unlinted(sb: TreeSandbox, rel: string): UnlintedLink | null {
 /** discover.ts walk() over a commit's tree: the same files, names, skipped folders and limits. */
 export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): WalkResult {
   const maxDepth = CAPS.walkMaxDepth;
-  const out: WalkResult = { files: [], skippedSymlinks: 0, truncated: false, cut: { depth: false, size: false, time: false }, entriesSeen: 0, unreadable: [], unlinted: [], names: [], skippedDirs: [] };
+  const out: WalkResult = { files: [], aliases: [], aliasCut: false, aliasNames: [], skippedSymlinks: 0, truncated: false, cut: { depth: false, size: false, time: false }, entriesSeen: 0, unreadable: [], unlinted: [], names: [], skippedDirs: [] };
   const names = out.names!;
   const skippedDirs = out.skippedDirs!;
   const root = sb.primary;
-  const queue: Array<{ sha: string | null; rel: string; depth: number }> = [{ sha: sb.rootTree, rel: "", depth: 0 }];
+  // real, trail, again: as in walk(), with root-relative paths.
+  interface Step { sha: string | null; real: string; rel: string; depth: number; trail: readonly string[] }
+  const queue: Step[] = [{ sha: sb.rootTree, real: "", rel: "", depth: 0, trail: [] }];
+  const again: Step[] = [];
   const visited = new Set<string>([""]);
+  const unlintedAt = new Set<string>();
+  let aliasEntries = 0;
   const holdsInstructions = (sha: string | null): boolean => !!sha && sb.repo.tree(sha).some((e) => INSTRUCTION_FILES.has(e.name));
-  while (queue.length) {
-    const { sha, rel, depth } = queue.shift()!;
+  while (queue.length || again.length) {
+    const second = !queue.length;
+    const { sha, real, rel, depth, trail } = (second ? again : queue).shift()!;
     if (opts.deadline?.expired) {
       out.truncated = true;
       out.cut.time = true;
@@ -257,8 +263,13 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
     }
     const entries = [...(sha ? sb.repo.tree(sha) : [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const e of entries) {
-      out.entriesSeen++;
-      if (out.entriesSeen > CAPS.walkMaxEntries || out.files.length >= CAPS.walkMaxFiles) {
+      if (second) {
+        if (++aliasEntries > ALIAS_MAX_ENTRIES || out.aliases.length >= ALIAS_MAX_FILES) {
+          out.aliasCut = true;
+          again.length = 0;
+          break;
+        }
+      } else if (++out.entriesSeen > CAPS.walkMaxEntries || out.files.length >= CAPS.walkMaxFiles) {
         out.truncated = true;
         out.cut.size = true;
         return out;
@@ -268,58 +279,71 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
       let isFile = e.type === "file";
       let dirSha: string | null = e.type === "dir" ? e.sha : null;
       let size = 0;
+      let childReal = real ? `${real}/${e.name}` : e.name;
+      let childTrail = trail;
+      let childSecond = second;
       if (e.type === "symlink") {
         const bad = out.unlinted.length < 1000 ? unlinted(sb, childRel) : null;
         if (bad) {
-          out.unlinted.push(bad);
-          out.skippedSymlinks++;
+          if (!unlintedAt.has(childReal)) {
+            unlintedAt.add(childReal);
+            out.unlinted.push(bad);
+            out.skippedSymlinks++;
+          }
           continue;
         }
         const l = sb.look(childRel);
         if (l.state !== "file" && l.state !== "dir") {
-          out.skippedSymlinks++;
+          if (!second) out.skippedSymlinks++;
           continue;
         }
         if (l.state === "file" && !l.sha) {
-          out.skippedSymlinks++;
+          if (!second) out.skippedSymlinks++;
           continue;
         }
         if (l.state === "dir") {
+          childTrail = [real, ...trail];
           if (visited.has(l.rel)) {
-            out.skippedSymlinks++;
-            continue;
+            if (!followAgain(childRel, l.rel, childTrail, "/")) {
+              if (!second) out.skippedSymlinks++;
+              continue;
+            }
+            childSecond = true;
           }
           visited.add(l.rel);
+          childReal = l.rel;
           isDir = true;
           dirSha = l.sha;
         } else {
           isFile = true;
+          childReal = l.rel;
           size = sb.repo.info(l.sha!).size;
         }
       } else if (isFile) size = -1;
       if (isDir) {
         if (SKIP_DIRS.has(e.name) && !(AMBIGUOUS_SKIP.has(e.name) && holdsInstructions(dirSha))) {
-          skippedDirs.push(childRel);
+          if (!childSecond) skippedDirs.push(childRel);
           continue;
         }
         if (depth + 1 > maxDepth) {
+          if (childSecond) continue;
           out.truncated = true;
           out.cut.depth = true;
           skippedDirs.push(childRel);
           continue;
         }
-        queue.push({ sha: dirSha, rel: childRel, depth: depth + 1 });
+        (childSecond ? again : queue).push({ sha: dirSha, real: childReal, rel: childRel, depth: depth + 1, trail: childTrail });
         continue;
       }
       if (!isFile) continue;
-      names.push(childRel);
+      (second ? out.aliasNames! : names).push(childRel);
       if (policyRefusal(childRel)) continue;
       const c = classify(childRel, inMemoryFolder(childRel, false));
       if (!isSteering(c.kind)) continue;
       if (size < 0) size = sb.repo.info(e.sha).size;
       const abs = path.join(root.real, ...childRel.split("/"));
-      const f: Found = { path: sb.display(abs), rel: childRel, root, abs, size };
-      out.files.push(f);
+      const f: Found = { path: sb.display(abs), rel: childRel, root, abs, real: path.join(root.real, ...childReal.split("/")), size };
+      (second ? out.aliases : out.files).push(f);
     }
   }
   return out;
