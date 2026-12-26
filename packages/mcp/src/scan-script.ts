@@ -722,7 +722,8 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
       let dl: { start: number; text: string } | null = null;
       let dec: { start: number } | null = null;
       for (const seg of segs) {
-        const interp = dl || dec ? (readsStdinCode(seg.text) ?? substitutedShell(seg.text, L.shell)) : null;
+        // Only after a download: with just a decoder before it, stopping here would miss a "curl ... | bash" later on.
+        const interp = dl || dec ? (readsStdinCode(seg.text) ?? (dl ? substitutedShell(seg.text, L.shell) : null)) : null;
         if (interp) {
           if (dl) {
             if (full("sec-remote-exec", li) || classifyNegation(scanText, dl.start)) break;

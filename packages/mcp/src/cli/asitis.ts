@@ -299,7 +299,7 @@ async function namedFile(sandbox: Sandbox, given: string, io: CliIO, flag = ""):
     if (/symlink that resolves outside/.test(e.message)) throw usage(`${label}: a symlink that points outside the root folder`);
     throw usage(`${label}: ${userLine(e)}`);
   }
-  if (await sandbox.listDir(abs).then(() => true, () => false)) throw usage(`${label}: a folder; pass files, or lint the folder with --root ${shown(display)}`);
+  if (await sandbox.listDir(abs).then(() => true, () => false)) throw usage(`${label}: a folder; pass files, or lint the folder ${pasteable(display) ? `with --root ${display}` : "by passing it to --root"}`);
   // Root-relative, so messages from shared code name the file the way the report does.
   return lex.rel || ".";
 }

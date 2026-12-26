@@ -67,6 +67,12 @@ describe.skipIf(process.platform === "win32")("printed commands", () => {
     expect(existsSync(path.join(cwd, "PWNED"))).toBe(false);
   });
 
+  test.each(HOSTILE.filter((h) => !/^(?:-|@)/.test(h)))("a folder given as a file: %j", async (name) => {
+    const cwd = path.join(t.dir, `f${k++}`);
+    file(cwd, `${name}/CLAUDE.md`, "Use tabs.\n");
+    expect(await cli(cwd, ["lint", name])).toMatch(/a folder; pass files, or lint the folder by passing it to --root$/m);
+  });
+
   test("a hostile ref is not put in the git fetch hint", async () => {
     const cwd = path.join(t.dir, "refs");
     file(cwd, "CLAUDE.md", "Use tabs.\n");
