@@ -98,7 +98,7 @@ export function viewSummary(plans: LoadPlan[], opts: { notes: readonly string[];
   if (idle.length) lines.push("", `Nothing here for ${idle.map((p) => toolName(p.tool)).join(", ")}.`);
   for (const x of opts.notes) lines.push("", esc(x, 400));
   const first = plans.find((p) => !idle.includes(p))?.tool;
-  if (first) lines.push("", `Every file, when it loads and why: npx -y asitis loads${opts.args} --all`, `For one agent: npx -y asitis loads${opts.args} --tool ${first}`);
+  if (first) lines.push("", "Files in your home folder and settings asitis can't see aren't counted; --all says which.", `Every file, when it loads and why: npx -y asitis loads${opts.args} --all`, `For one agent: npx -y asitis loads${opts.args} --tool ${first}`);
   return lines.join("\n");
 }
 
