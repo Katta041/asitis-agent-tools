@@ -3,7 +3,7 @@
 // plan(ctx, "") (load/index.ts). Only the wording lives here.
 
 import type { Doc } from "./doc.js";
-import type { Deadline } from "./discover.js";
+import { ALIAS_CUT_NOTE, type Deadline } from "./discover.js";
 import { KIND_LABEL, LOAD_SHORT } from "./kinds.js";
 import { CAPS, VENDOR } from "./limits.js";
 import { analyse } from "./doc.js";
@@ -87,7 +87,7 @@ export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget
     if (b) tools.push(b);
   }
   const files = ctx.docs.map((d) => ({ path: d.path, tokens: approxTokens(d.text), note: `${KIND_LABEL[d.kind.kind]}, ${LOAD_SHORT[d.kind.load]}` })).sort((a, b) => b.tokens - a.tokens);
-  return { tools, files, skippedFiles: ctx.skippedFiles, truncated: ctx.walk.truncated, walkNote: ctx.walk.truncated ? walkNote(ctx.walk.cut) : "" };
+  return { tools, files, skippedFiles: ctx.skippedFiles, truncated: ctx.walk.truncated, walkNote: [ctx.walk.truncated ? walkNote(ctx.walk.cut) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") };
 }
 
 export async function projectBudget(sandbox: Sandbox, deadline?: Deadline): Promise<ProjectBudget> {

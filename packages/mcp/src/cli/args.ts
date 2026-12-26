@@ -61,6 +61,8 @@ export interface LoadsArgs {
   dir: string | undefined;
   root: string | undefined;
   tools: string[];
+  /** Every file of every agent, where text output with no --tool is a summary. */
+  all: boolean;
   format: "text" | "json";
   maxFileBytes: number | undefined;
   allowBroadRoot: boolean;
@@ -206,7 +208,8 @@ export function parse(argv: string[]): Parsed {
   if (command !== "budget" && v["if-contains"]?.length) throw new UserError("--if-contains only applies to asitis budget");
   if (command !== "budget" && (v.base?.length || v.head?.length)) throw new UserError(`--${v.base?.length ? "base" : "head"} only applies to asitis budget`);
   if (command !== "sends") {
-    for (const flag of ["json", "md", "all", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
+    for (const flag of ["json", "md", "home"] as const) if (v[flag]) throw new UserError(`--${flag} only applies to asitis sends`);
+    if (v.all && command !== "loads") throw new UserError("--all only applies to asitis loads and asitis sends");
   }
   if (command === "sends") return sendsArgs(v as Values, rest);
   if (command === "budget" || command === "loads") {
@@ -236,7 +239,9 @@ export function parse(argv: string[]): Parsed {
         if (!(LOADS_TOOLS as readonly string[]).includes(k)) throw new UserError(`--tool takes ${orList(LOADS_TOOLS)}, not ${shown(k)}`);
         if (!tools.includes(k)) tools.push(k);
       }
-      return { command: "loads", dir: rest[0], root, tools, format: pick("--format", single("--format", v.format), ["text", "json"] as const, "text"), maxFileBytes, allowBroadRoot };
+      const format = pick("--format", single("--format", v.format), ["text", "json"] as const, "text");
+      if (v.all && format !== "text") throw new UserError("--all only applies to --format text; json always has the full plan");
+      return { command: "loads", dir: rest[0], root, tools, all: !!v.all, format, maxFileBytes, allowBroadRoot };
     }
     if (rest.length > 1) throw new UserError("asitis budget takes at most one file; leave it out for the whole folder");
     const base = single("--base", v.base);

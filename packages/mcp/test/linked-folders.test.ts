@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
+import { run } from "../src/cli/asitis.js";
 import { budgetFromContext, projectBudget } from "../src/budget.js";
 import { Deadline, followAgain, walk } from "../src/discover.js";
 import { GitRepo } from "../src/git/repo.js";
@@ -202,6 +203,13 @@ describe("links that must not be followed", () => {
     expect(Date.now() - t0).toBeLessThan(30_000);
     const project1 = await lintProject(await Sandbox.create([root]), { deadline: new Deadline(60_000) });
     expect(project1.notes.join("\n")).toMatch(/too many symlinks/);
+    let out = "";
+    const io = { out: (t: string) => void (out += t), err: (t: string) => void (out += t), cwd: root, nodeVersion: process.versions.node, debug: false };
+    for (const args of [["loads"], ["loads", "--all"], ["budget"]]) {
+      out = "";
+      expect(await run(args, io)).toBe(0);
+      expect(out, args.join(" ")).toMatch(/too many symlinks/);
+    }
   });
 
   test("followAgain: agent folders only, never into its own parents, with either separator", () => {

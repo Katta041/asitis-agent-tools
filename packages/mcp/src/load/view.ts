@@ -7,9 +7,12 @@ import { UserError, type Sandbox } from "../paths.js";
 import { fmtTokens } from "../tokens.js";
 import { totals, type LoadPlan, type LoadStep } from "./types.js";
 
-/** Steps listed per tool per call; totals still count all of them. */
+/** Steps listed per tool per call (MCP and JSON); totals still count all of them. */
 export const MAX_STEPS = 60;
-/** Skipped files listed per tool. */
+/** Launch files and warnings shown per tool in the summary. */
+const SUMMARY_FILES = 3;
+const SUMMARY_WARNINGS = 2;
+/** Skipped files listed per tool (MCP and JSON; the CLI has no paging, so its text lists them all). */
 const MAX_SKIPPED_TEXT = 15;
 const MAX_SKIPPED_JSON = 60;
 
@@ -61,15 +64,55 @@ function stepLine(s: LoadStep, i: number, name: (p: string) => string, depth = s
   return `    ${i}. ${indent}${label}, ${size}${tail ? `, ${tail}` : ""}${mark}`;
 }
 
+/** "Claude Code: about 26k tokens at launch from 43 files; 6 more files can load later; ..." */
+function headLine(p: LoadPlan): string {
+  const t = totals(p);
+  return `${toolName(p.tool)}: ${t.launchSteps ? `${fmtTokens(t.launchTokens)} at launch from ${plural(t.launchSteps, "file")}` : "nothing counted at launch"}${t.laterSteps ? `; ${plural(t.laterSteps, "more file")} can load later (${fmtTokens(t.laterTokens).replace(/^about /, "up to about ")})` : ""}${t.conditionalSteps ? `; ${plural(t.conditionalSteps, "file")} depending on ${p.steps.some((s) => s.trigger === "on-approval") ? "settings or your approval," : "settings"} or not counted` : ""}${t.cutSteps ? `; ${plural(t.cutSteps, "file")} cut` : ""}${t.skipped ? `; ${n(t.skipped)} not loaded` : ""}`;
+}
+
+/** One tool in the CLI's summary: the head line, the largest launch files and the first warnings. */
+function summaryView(p: LoadPlan): string[] {
+  const lines = ["", headLine(p)];
+  const files = p.steps.filter((s) => s.trigger === "launch" && s.counted && s.tokens > 0).sort((a, b) => b.tokens - a.tokens);
+  if (files.length) {
+    // The path alone: where a symlink points is in the full list.
+    const top = files.slice(0, SUMMARY_FILES).map((s) => `${esc(s.path.replace(/ \(symlink to .*\)$/, ""), 200)}${files.length > 1 ? ` ${fmtTokens(s.tokens).replace(/^about | tokens$/g, "")}` : ""}${s.cut ? " (cut)" : ""}`);
+    lines.push(`  ${files.length > top.length ? "Largest: " : ""}${top.join(", ")}`);
+  }
+  for (const w of p.warnings.slice(0, SUMMARY_WARNINGS)) lines.push(`  Warning: ${esc(w, 400)}`);
+  if (p.warnings.length > SUMMARY_WARNINGS) lines.push(`  and ${plural(p.warnings.length - SUMMARY_WARNINGS, "more warning")}`);
+  const assumed = p.steps.filter((s) => s.basis === "assumed" && s.kind !== "missing" && s.kind !== "overflow").length;
+  if (assumed) lines.push(`  What happens to ${plural(assumed, "file")} is assumed: the vendor's docs don't say`);
+  return lines;
+}
+
+/**
+ * asitis loads with no --tool: a few lines per agent, then how to see every file. `args` is the
+ * folder and --root the user gave, so the command can be pasted.
+ */
+export function viewSummary(plans: LoadPlan[], opts: { notes: readonly string[]; args: string }): string {
+  const cwd = plans[0]?.cwd ?? "";
+  const lines = [`What loads when a session starts in ${cwd ? esc(cwd, 400) : "the project root"} (local estimates, about 4 characters per token):`];
+  const idle = plans.filter((p) => !p.steps.length && !p.skipped.length && !p.warnings.length);
+  for (const p of plans) if (!idle.includes(p)) lines.push(...summaryView(p));
+  if (idle.length) lines.push("", `Nothing here for ${idle.map((p) => toolName(p.tool)).join(", ")}.`);
+  for (const x of opts.notes) lines.push("", esc(x, 400));
+  const first = plans.find((p) => !idle.includes(p))?.tool;
+  if (first) lines.push("", `Every file, when it loads and why: npx -y asitis loads${opts.args} --all`, `For one agent: npx -y asitis loads${opts.args} --tool ${first}`);
+  return lines.join("\n");
+}
+
 /** One tool's section of the text view, and its JSON. */
 function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Record<string, unknown>; next: number | null } {
   const name = (x: string): string => (opts.forModel ? dp(x) : esc(x, 400));
   const t = totals(p);
   const offset = Math.min(opts.offset ?? 0, p.steps.length);
   const page = p.steps.slice(offset, offset + MAX_STEPS);
+  // The CLI has no way to ask for the next page, so its text lists every step.
+  const listed = opts.forModel ? page : p.steps;
+  const maxSkipped = opts.forModel ? MAX_SKIPPED_TEXT : Infinity;
   const next = offset + page.length < p.steps.length ? offset + page.length : null;
-  const head = `${toolName(p.tool)}: ${t.launchSteps ? `${fmtTokens(t.launchTokens)} at launch from ${plural(t.launchSteps, "file")}` : "nothing counted at launch"}${t.laterSteps ? `; ${plural(t.laterSteps, "more file")} can load later (${fmtTokens(t.laterTokens).replace(/^about /, "up to about ")})` : ""}${t.conditionalSteps ? `; ${plural(t.conditionalSteps, "file")} depending on ${p.steps.some((s) => s.trigger === "on-approval") ? "settings or your approval," : "settings"} or not counted` : ""}${t.cutSteps ? `; ${plural(t.cutSteps, "file")} cut` : ""}${t.skipped ? `; ${n(t.skipped)} not loaded` : ""}`;
-  const lines: string[] = ["", head];
+  const lines: string[] = ["", headLine(p)];
   const groups: Array<[string, (s: LoadStep) => boolean]> = [
     ["At launch", (s) => s.trigger === "launch" && s.counted],
     ["At launch, but not counted in the total", (s) => s.trigger === "launch" && !s.counted],
@@ -84,7 +127,7 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
     // file is listed in another group (an external import of a CLAUDE.md that loads at launch)
     // starts at the group's margin instead of hanging under nothing.
     let prev: { raw: number; shown: number } | null = null;
-    page.forEach((s, k) => {
+    listed.forEach((s, k) => {
       if (!pick(s)) return;
       const raw = s.depth ?? 0;
       const shown: number = prev ? Math.max(0, prev.shown + raw - prev.raw) : 0;
@@ -94,7 +137,7 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
     if (!rows.length) continue;
     lines.push(`  ${title}`, ...rows);
   }
-  if (offset > 0 || next !== null) lines.push(`  Showing steps ${n(offset + 1)} to ${n(offset + page.length)} of ${n(p.steps.length)}.${next !== null ? ` Call again with offset=${next} for the rest.` : ""}`);
+  if (opts.forModel && (offset > 0 || next !== null)) lines.push(`  Showing steps ${n(offset + 1)} to ${n(offset + page.length)} of ${n(p.steps.length)}.${next !== null ? ` Call again with offset=${next} for the rest.` : ""}`);
   const cut = p.steps.filter((s) => s.cut);
   if (cut.length) {
     lines.push("  Cut");
@@ -103,8 +146,8 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
   }
   if (p.skipped.length) {
     lines.push("  Not loaded");
-    for (const s of p.skipped.slice(0, MAX_SKIPPED_TEXT)) lines.push(`    - ${name(s.path)}: ${esc(s.reason, 300)}${MARK[s.basis] ?? ""}`);
-    if (p.skipped.length > MAX_SKIPPED_TEXT) lines.push(`    - and ${plural(p.skipped.length - MAX_SKIPPED_TEXT, "more file")}`);
+    for (const s of p.skipped.slice(0, maxSkipped)) lines.push(`    - ${name(s.path)}: ${esc(s.reason, 300)}${MARK[s.basis] ?? ""}`);
+    if (p.skipped.length > maxSkipped) lines.push(`    - and ${plural(p.skipped.length - MAX_SKIPPED_TEXT, "more file")}`);
   }
   if (p.warnings.length) {
     lines.push("  Warnings");
@@ -113,8 +156,8 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
   }
   const basis = { documented: 0, canary: 0, assumed: 0 };
   for (const s of p.steps) if (s.kind === "file" || s.kind === "import" || s.kind === "listing") basis[s.basis]++;
-  const parts = [basis.documented ? `${n(basis.documented)} from vendor docs` : "", basis.canary ? `${n(basis.canary)} confirmed with a canary run` : "", basis.assumed ? `${n(basis.assumed)} assumed` : ""].filter(Boolean);
-  if (parts.length) lines.push(`  How sure: ${parts.join(", ")}.`);
+  const parts = [basis.documented ? `${n(basis.documented)} from the vendor's docs` : "", basis.canary ? `${n(basis.canary)} tested in ${toolName(p.tool)} on a test project (not on yours)` : "", basis.assumed ? `${n(basis.assumed)} assumed` : ""].filter(Boolean);
+  if (parts.length) lines.push(`  Loading rules behind these steps: ${parts.join(", ")}.`);
   const json = {
     tool: p.tool,
     cwd: p.cwd,

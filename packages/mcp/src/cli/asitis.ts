@@ -12,7 +12,7 @@
 import path from "node:path";
 import { baselineOf } from "../baseline.js";
 import { hiddenTotal } from "../config.js";
-import { Deadline } from "../discover.js";
+import { ALIAS_CUT_NOTE, Deadline } from "../discover.js";
 import { esc } from "../escape.js";
 import { CAPS } from "../limits.js";
 import { SEVERITY_RANK, buildReport, type Finding } from "../findings.js";
@@ -26,7 +26,7 @@ import { lintProject } from "../project.js";
 import { VERSION } from "../version.js";
 import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, type SendsArgs } from "./args.js";
 import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
-import { resolveCwd, viewPlans } from "../load/view.js";
+import { resolveCwd, viewPlans, viewSummary } from "../load/view.js";
 import { walkCutNote } from "../project.js";
 import { checkedLine, configHint, loadsLine } from "./closing.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
@@ -55,7 +55,7 @@ Read-only: it never writes a file and makes no network calls.
 Usage:
   asitis lint [paths...] [options]   lint the given files, or every steering file under the root
   asitis budget [file] [options]     tokens each agent loads at the start of every session
-  asitis loads [dir] [options]       what each agent loads when a session starts in dir, in order
+  asitis loads [dir] [options]       what each agent loads when a session starts in dir
   asitis sends [dir] [options]       every outside host the agent setup in dir can send data to
   asitis --version | --help
 
@@ -81,7 +81,7 @@ Options for lint:
   --allow-partial          exit 0 or 1 as usual when the walk stops at a limit (default: exit 4)
 
 Options for budget: --root, --format text|json, --base <ref>, --head <ref>, --max-file-mb, --allow-broad-root.
-Options for loads: --root, --tool <list>, --format text|json, --max-file-mb, --allow-broad-root.
+Options for loads: --root, --tool <list>, --all, --format text|json, --max-file-mb, --allow-broad-root.
 Options for sends: --home, --json, --md, --all, --fail-on high|medium|info|never, --allow-partial.
 
 Exit codes: 0 no findings at or above --fail-on, 1 findings, 2 usage or input error, 3 internal error,
@@ -142,10 +142,11 @@ estimates. Exits 0 when the count ran, 2 on a usage or input error.
 
 export const HELP_LOADS = `asitis loads [dir] [options]
 
-Shows what each agent loads when a session starts in dir (default: the root), in order: files at
-launch with their @imports, files that load later (subfolder instruction files, rules on matching
-files, nested skills), what gets cut, what is never read and why, and token totals. Steps marked
-(assumed) are not backed by vendor docs or a canary run yet. Exits 0 when it ran, 2 on a usage error.
+Shows what each agent loads when a session starts in dir (default: the root): token totals, the
+largest files and any warnings. With --all or --tool it lists every file in order: files at launch
+with their @imports, files that load later (subfolder instruction files, rules on matching files,
+nested skills), what gets cut, and what is never read and why. Steps marked (assumed) are backed by
+neither the vendor's docs nor a test in the real tool. Exits 0 when it ran, 2 on a usage error.
 
   --root <dir>             the one folder asitis may read (default: the current folder); pass the
                            repository root so files above dir count
@@ -153,6 +154,7 @@ files, nested skills), what gets cut, what is never read and why, and token tota
                            (comma-separated; cursor is the Grok Build Agents Window, grok-tui its
                            Terminal UI; default: claude-code, codex, gemini-cli, cursor and copilot,
                            plus grok-tui with Cursor or .grok files and kiro with .kiro/steering)
+  --all                    text: every file for every agent, not the summary
   --format <f>             text (default) or json
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
@@ -494,8 +496,14 @@ async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
   const plans = [];
   for (const t of (a.tools.length ? a.tools : defaultPlanTools(ctx)) as ToolId[]) plans.push(await plan(ctx, start, t));
-  const v = viewPlans(plans, { forModel: false, walkNote: ctx.walk.truncated ? walkCutNote(ctx.walk) : "" });
-  io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: ctx.walk.truncated }, null, 2)}\n` : `${v.text}\n`);
+  const walkNotes = [...(ctx.walk.truncated ? [walkCutNote(ctx.walk)] : []), ...(ctx.walk.aliasCut ? [ALIAS_CUT_NOTE] : [])];
+  if (a.format === "text" && !a.all && !a.tools.length) {
+    const args = [...(a.dir === undefined ? [] : [a.dir]), ...(a.root === undefined ? [] : ["--root", a.root])].map((x) => ` ${esc(shown(x), 400)}`).join("");
+    io.out(`${viewSummary(plans, { notes: walkNotes, args })}\n`);
+  } else {
+    const v = viewPlans(plans, { forModel: false, walkNote: walkNotes.join(" ") });
+    io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: ctx.walk.truncated }, null, 2)}\n` : `${v.text}\n`);
+  }
   if (a.format === "text" && !(await sandbox.listDir(sandbox.primary.real).then((l) => l.entries.some((e) => e.name === ".git"), () => true))) {
     io.err("asitis: no .git folder in the root; if this is inside a repository, pass --root <repository root> so files above it count\n");
   }

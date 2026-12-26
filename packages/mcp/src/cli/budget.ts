@@ -82,6 +82,6 @@ export async function projectBudgetReport(sandbox: Sandbox, root: string, deadli
       fileCount: b.files.length,
       approximate: true,
     },
-    cut: b.truncated ? b.walkNote : "",
+    cut: b.walkNote,
   };
 }
