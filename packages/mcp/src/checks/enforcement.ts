@@ -33,9 +33,9 @@ import type { Sandbox } from "../paths.js";
 import { AGENT_CONFIG_LOCAL_FILE } from "../policy/agent-config.js";
 import { inTestTree, notProjectInstructions } from "../places.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
-import { findProhibitions, judge, pathAction, quoteRules, settingsView, type Action, type SettingsView, type Verdict } from "../enforce.js";
+import { findProhibitions, judge, pathAction, quoteRules, settingsView, type Action, type JudgeBudget, type SettingsView, type Verdict } from "../enforce.js";
 
-/** Up to this many findings per file are reported one by one; above it one finding lists them. */
+/** Up to this many findings per file are reported one by one; above it they are listed six to a finding. */
 const GROUP_AT = 3;
 const LISTED = 6;
 const MAX_DOCS = 400;
@@ -59,7 +59,10 @@ const chain = (dir: string): string[] => {
 /** The steering files Claude Code loads as instructions in a session in this project. */
 export function claudeLoaded(docs: readonly Doc[], sandbox: Sandbox): Doc[] {
   const own = docs.filter((d) => d.file.root === sandbox.primary && !notProjectInstructions(d.file.rel) && !inTestTree(d.file.rel) && !NOT_OURS.test(d.file.rel));
-  const claude = own.filter((d) => (d.kind.kind === "claude-md" && d.kind.load !== "other") || d.kind.kind === "claude-rule");
+  // A rules file with paths: applies only while Claude works on matching files, so a project-wide
+  // permission rule would be wider than it. Those are left out.
+  const scoped = (d: Doc): boolean => d.frontmatter.data !== null && d.frontmatter.data !== undefined && d.frontmatter.data["paths"] !== undefined;
+  const claude = own.filter((d) => (d.kind.kind === "claude-md" && d.kind.load !== "other") || (d.kind.kind === "claude-rule" && !scoped(d)));
   const claudeDirs = new Set(claude.filter((d) => d.kind.kind === "claude-md").map((d) => holderOf(d.file.rel)));
   const imported = new Set<string>();
   for (const d of claude) for (const t of importTargets(d)) imported.add(t);
@@ -108,7 +111,13 @@ export interface Surveyed {
 }
 
 /** Every prohibition in the loaded files, with what the project's settings do about it. */
-export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: readonly string[] | null, include: ReadonlySet<string>, expired: () => boolean = () => false): Promise<Surveyed[]> {
+export interface Survey {
+  items: Surveyed[];
+  /** Display paths of loaded files the time limit left unread or half read. Nothing is claimed for them. */
+  notJudged: string[];
+}
+
+export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: readonly string[] | null, include: ReadonlySet<string>, expired: () => boolean = () => false): Promise<Survey> {
   const views = new Map<string, Promise<SettingsView | "broken" | null>>();
   const read = (rel: string): Promise<SettingsView | "broken" | null> => {
     let v = views.get(rel);
@@ -139,12 +148,25 @@ export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: read
   };
 
   const out: Surveyed[] = [];
+  const notJudged: string[] = [];
   const verdicts = new Map<string, Verdict>();
+  const budget: JudgeBudget = { expired, steps: 0 };
   let n = 0;
+  let over = false;
   for (const doc of claudeLoaded(docs, sandbox)) {
-    if (expired() || n++ >= MAX_DOCS) break;
-    const raw = findProhibitions(doc.text, (i) => doc.lines.start(i), (i) => doc.lines.end(i), doc.lines.count, skipMask(doc));
+    if (over || (over = expired()) || n++ >= MAX_DOCS) {
+      notJudged.push(doc.path);
+      continue;
+    }
+    const state = { cut: false };
+    const raw = findProhibitions(doc.text, (i) => doc.lines.start(i), (i) => doc.lines.end(i), doc.lines.count, skipMask(doc), expired, state);
+    if (state.cut) {
+      over = true;
+      notJudged.push(doc.path);
+      continue;
+    }
     if (!raw.length) continue;
+    const mine: Surveyed[] = [];
     const holder = holderOf(doc.file.rel);
     const settings: SettingsView[] = [];
     let broken = "";
@@ -160,6 +182,7 @@ export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: read
     const seen = new Set<string>();
     const chainKey = settings.map((s) => s.file).join("|");
     for (const r of raw) {
+      if (over) break;
       const actions = [...r.actions];
       for (const p of r.paths) {
         if (p.ref.path.includes("*")) {
@@ -174,22 +197,35 @@ export async function survey(sandbox: Sandbox, docs: readonly Doc[], names: read
           // A path that is nowhere in the tree gets no rule; stale-path reports those.
           if (hit) actions.push(pathAction(p.tool, { ...p.ref, dir: hit.kind === "dir" }, hit.c));
         } else if (hit?.kind === "dir") actions.push(pathAction(p.tool, { ...p.ref, dir: true }, hit.c));
+        // A folder that is not in the tree (build output) is anchored next to the file that names
+        // it: "dist/**" on its own would cover every dist folder in the repo.
+        else if (!hit && p.ref.dir) actions.push(pathAction(p.tool, p.ref, path.posix.join(holder, p.ref.path)));
         else actions.push(pathAction(p.tool, hit ? { ...p.ref, dir: false } : p.ref, null));
       }
       for (const action of actions) {
-        const key = action.rules.join("|");
+        const key = action.rules.join("|") || `${action.tool}:${action.label}`;
         if (seen.has(key)) continue;
         seen.add(key);
         const ck = `${chainKey}\0${key}\0${action.probes.join("|")}`;
         let verdict = verdicts.get(ck);
         // A settings file we could not read or parse: its rules are unknown, so nothing is claimed.
         if (broken) verdict = { state: "cant-tell", why: "unreadable", file: broken };
-        else if (!verdict) verdicts.set(ck, (verdict = judge(action, settings)));
-        out.push({ doc, line: r.line, col: r.col, text: r.text, mode: r.mode, action, verdict, settings: settings.map((s) => s.file) });
+        else if (!verdict) {
+          verdict = judge(action, settings, budget);
+          if (verdict.state === "cant-tell" && verdict.why === "time") {
+            over = true;
+            break;
+          }
+          verdicts.set(ck, verdict);
+        }
+        mine.push({ doc, line: r.line, col: r.col, text: r.text, mode: r.mode, action, verdict, settings: settings.map((s) => s.file) });
       }
     }
+    // A file the clock stopped half way through is left out whole: a partial list would read as complete.
+    if (over) notJudged.push(doc.path);
+    else out.push(...mine);
   }
-  return out;
+  return { items: out, notJudged };
 }
 
 const NOT_VISIBLE = "Settings outside the repo (personal, local, managed) aren't checked";
@@ -210,27 +246,37 @@ function fixOf(s: Surveyed): string {
   return `add ${quoteRules(s.action.rules)} to ${list}`;
 }
 
+/** The closing part of a message: the rule to add, or why there is none. */
+function advice(s: Surveyed, lead: string, extra: string): string {
+  const a = s.action;
+  if (!a.rules.length) return `No rule is suggested: ${a.noRule ?? "it can't be written safely"}. Write a ${s.mode === "ask" ? "permissions.ask" : "permissions.deny"} rule for it by hand`;
+  const target = s.settings.length ? "" : " in .claude/settings.json";
+  return `${lead}, ${fixOf(s)}${target} (${extra}${a.gap})`;
+}
+
 function single(s: Surveyed): string {
   const a = s.action;
-  const hook = `no PreToolUse hook runs on ${a.tool === "Edit" ? "Edit or Write" : a.tool}`;
-  const target = s.settings.length ? "" : " in .claude/settings.json";
+  const hook = `no PreToolUse hook ${a.tool === "Edit" ? "covers both Edit and Write" : `runs on ${a.tool}`}`;
   const v = s.verdict;
   if (v.state === "none" && v.allowedBy) {
-    const by = v.allowedBy.mode
-      ? `permissions.defaultMode ${q(v.allowedBy.mode, 30)} in ${dp(v.allowedBy.file)} lets ${a.tool === "Edit" ? "file edits" : "this command"} through without a prompt`
-      : `${q(v.allowedBy.rule, 60)} in permissions.allow (${dp(v.allowedBy.file)}) pre-approves what this line ${s.mode === "ask" ? "wants asked first" : "forbids"}`;
+    const by =
+      v.allowedBy.mode === "sandbox"
+        ? `sandbox.autoAllowBashIfSandboxed in ${dp(v.allowedBy.file)} runs sandboxed commands without a prompt`
+        : v.allowedBy.mode
+          ? `permissions.defaultMode ${q(v.allowedBy.mode, 30)} in ${dp(v.allowedBy.file)} lets ${a.tool === "Edit" ? "file edits" : "this command"} through without a prompt`
+          : `${q(v.allowedBy.rule, 60)} in permissions.allow (${dp(v.allowedBy.file)}) pre-approves what this line ${s.mode === "ask" ? "wants asked first" : "forbids"}`;
     const does = a.tool === "Edit" ? `makes ${what(s)}` : `runs ${what(s)}`;
-    return `${by}, so Claude Code ${does} without asking; no deny or ask rule matches it and ${hook}. To back the text, ${fixOf(s)} (deny and ask win over allow and over the mode; ${a.gap}). ${NOT_VISIBLE}`;
+    return `${by}, so Claude Code ${does} without asking; no deny or ask rule matches it and ${hook}. ${advice(s, "To back the text", "deny and ask rules with a command or path in them win over allow, the mode and the sandbox; ")}. ${NOT_VISIBLE}`;
   }
   if (s.mode === "ask") {
     // Only reads get here: the default mode never asks before one.
-    return `Nothing in ${where(s)} makes Claude Code ask before ${what(s)}: reads in the project need no approval, no ask or deny rule matches it and ${hook}. To get the prompt, ${fixOf(s)}${target} (${a.gap}). ${NOT_VISIBLE}`;
+    return `Nothing in ${where(s)} makes Claude Code ask before ${what(s)}: reads in the project need no approval, no ask or deny rule matches it and ${hook}. ${advice(s, "To get the prompt", "")}. ${NOT_VISIBLE}`;
   }
-  return `Nothing in ${where(s)} stops ${what(s)}: no deny or ask rule matches it and ${hook}, so this line holds only while Claude follows it. To block it, ${fixOf(s)}${target} (${a.gap}). ${NOT_VISIBLE}`;
+  return `Nothing in ${where(s)} stops ${what(s)}: no deny or ask rule matches it and ${hook}, so this line holds only while Claude follows it. ${advice(s, "To block it", "")}. ${NOT_VISIBLE}`;
 }
 
 async function check(ctx: CheckContext): Promise<void> {
-  const all = await survey(ctx.sandbox, ctx.docs, ctx.walk?.names ?? null, ctx.include, () => ctx.deadline.expired);
+  const { items: all, notJudged } = await survey(ctx.sandbox, ctx.docs, ctx.walk?.names ?? null, ctx.include, () => ctx.deadline.expired);
   const byDoc = new Map<Doc, Surveyed[]>();
   let unjudged = 0;
   const unjudgedFiles = new Set<string>();
@@ -240,7 +286,7 @@ async function check(ctx: CheckContext): Promise<void> {
     if (s.verdict.state === "cant-tell") {
       unjudged++;
       unjudgedFiles.add(s.doc.path);
-      reasons.add(`${dp(s.verdict.file)} ${s.verdict.why === "hook" ? "has a PreToolUse hook that sees the tool call, and hook scripts are not read" : s.verdict.why === "plugins" ? "turns on plugins, which can bring hooks that are not in the repo" : "could not be read as JSON"}`);
+      reasons.add(`${dp(s.verdict.file)} ${s.verdict.why === "hook" ? "has a PreToolUse hook that sees the tool call, and hook scripts are not read" : s.verdict.why === "plugins" ? "turns on plugins, which can bring hooks that are not in the repo" : "could not be read (too large, or not valid JSON)"}`);
       continue;
     }
     const g = byDoc.get(s.doc);
@@ -257,19 +303,28 @@ async function check(ctx: CheckContext): Promise<void> {
       for (const s of notes) emit(ctx, doc, s, "info", single(s), [s]);
       continue;
     }
-    const first = notes[0]!;
-    const asks = notes.some((s) => s.mode === "ask");
-    const shown = notes.slice(0, LISTED).map((s) => `line ${s.line + 1} ${quoteRules(s.action.rules)}${s.mode === "ask" ? " (ask)" : ""}`);
-    const more = notes.length > LISTED ? `; and ${notes.length - LISTED} more` : "";
-    const target = first.settings.length ? "" : " in .claude/settings.json";
-    emit(
-      ctx,
-      doc,
-      first,
-      "info",
-      `${notes.length} rules in this file forbid a command or a path that nothing in ${where(first)} stops: no deny or ask rule matches and no PreToolUse hook runs on the tool, so they hold only while Claude follows them. To back them, add these to permissions.deny${target}${asks ? ', or to permissions.ask where marked "ask"' : ""}: ${shown.join("; ")}${more}. A Bash rule matches the command as written, not sh -c or a script. ${NOT_VISIBLE}`,
-      notes,
-    );
+    // One finding per LISTED rules, each on the line of its first rule, so every rule is printed
+    // somewhere and no message grows with the file.
+    for (let at = 0; at < notes.length; at += LISTED) {
+      const part = notes.slice(at, at + LISTED);
+      const first = part[0]!;
+      const asks = part.some((s) => s.mode === "ask");
+      const shown = part.map((s) => `line ${s.line + 1} ${s.action.rules.length ? quoteRules(s.action.rules) : "(no rule: the folder name has characters a rule can't hold safely)"}${s.mode === "ask" ? " (ask)" : ""}`);
+      const target = first.settings.length ? "" : " in .claude/settings.json";
+      const count = notes.length > LISTED ? `${part.length} of the ${notes.length} rules` : `${notes.length} rules`;
+      emit(
+        ctx,
+        doc,
+        first,
+        "info",
+        `${count} in this file that forbid a command or a path and that nothing in ${where(first)} stops: no deny or ask rule matches and no PreToolUse hook runs on the tool, so they hold only while Claude follows them. To back them, add these to permissions.deny${target}${asks ? ', or to permissions.ask where marked "ask"' : ""}: ${shown.join("; ")}. A Bash rule matches the command as written, not sh -c or a script. ${NOT_VISIBLE}`,
+        part,
+      );
+    }
+  }
+  if (notJudged.length) {
+    const files = [...notJudged].sort();
+    ctx.note(`rule-not-enforced: the time or work limit for this check was reached, so ${files.length} ${files.length === 1 ? "file was" : "files were"} not checked for rules nothing enforces: ${files.slice(0, 3).map(dp).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}. No finding there does not mean the rules are backed.`);
   }
   if (unjudged) {
     const files = [...unjudgedFiles].sort();
@@ -288,7 +343,7 @@ function emit(ctx: CheckContext, doc: Doc, s: Surveyed, severity: "warning" | "i
     line: s.line + 1,
     column: s.col + 1,
     // The rules are in the fingerprint, so a baseline does not cover a prohibition added later.
-    fingerprintText: `rule-not-enforced:${group.map((x) => x.action.rules.join(",")).join("|")}`,
+    fingerprintText: `rule-not-enforced:${group.map((x) => x.action.rules.join(",") || x.action.label).join("|")}`,
   });
 }
 
