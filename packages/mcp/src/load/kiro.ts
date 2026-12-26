@@ -14,9 +14,8 @@
 // - a custom agent loads steering only when its resources list it.
 // Nothing here has been checked with a canary run yet.
 
-import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { dirOf, within } from "./files.js";
+import { dirOf, within, docTokens } from "./files.js";
 import { kiroFileRefs, kiroPatterns, kiroWorkspace } from "./kiro-refs.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
@@ -38,7 +37,7 @@ export async function planKiro(ctx: LoadContext, cwd: string): Promise<LoadPlan>
       skipped.push({ path: d.path, reason: `steering for ${scope || "the project root"}; Kiro reads .kiro/steering/ from the folder it opens as the workspace`, ...behaviour(TOOL, "workspace-steering", "documented", DOC.kiroSteering) });
       continue;
     }
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     const data = d.frontmatter.present ? d.frontmatter.data : null;
     const mode = data ? data["inclusion"] : undefined;
     if (d.frontmatter.problems.some((p) => p.rule === "frontmatter-yaml" || p.rule === "frontmatter-unclosed" || p.rule === "frontmatter-too-large")) {
@@ -70,7 +69,7 @@ export async function planKiro(ctx: LoadContext, cwd: string): Promise<LoadPlan>
   for (const d of primary) {
     if (!d.file.rel.endsWith("AGENTS.md") || d.kind.kind !== "agents-md") continue;
     const dir = dirOf(d.file.rel);
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     if (dir === cwd) {
       refs += kiroFileRefs(d).length;
       steps.push({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens, scope: dir, counted: true, ...behaviour(TOOL, "agents-root", "documented", DOC.kiroSteering), note: "AGENTS.md, always included" });

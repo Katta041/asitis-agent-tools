@@ -27,6 +27,18 @@ export type NameSource = Pick<LoadContext, "names" | "walk" | "launchOnly">;
  */
 export function countMatches(ctx: NameSource, patterns: readonly string[], baseOrBases: string | readonly string[]): MatchCount {
   const bases = [...new Set(typeof baseOrBases === "string" ? [baseOrBases] : baseOrBases)];
+  // Every path to one rule file, and every tool, asks the same question.
+  let seen = counted.get(ctx);
+  if (!seen) counted.set(ctx, (seen = new Map()));
+  const key = JSON.stringify([patterns, bases]);
+  let out = seen.get(key);
+  if (!out) seen.set(key, (out = count(ctx, patterns, bases)));
+  return out;
+}
+
+const counted = new WeakMap<NameSource, Map<string, MatchCount>>();
+
+function count(ctx: NameSource, patterns: readonly string[], bases: readonly string[]): MatchCount {
   const compiled: CompiledGlob[] = [];
   const unreadable: string[] = [];
   for (const p of patterns) {
@@ -54,7 +66,7 @@ export function countMatches(ctx: NameSource, patterns: readonly string[], baseO
     if (!complete) break;
   }
   const budget = new Budget(STEPS_PER_RULE);
-  let count = 0;
+  let hits = 0;
   for (const n of names) {
     let hit = false;
     for (const g of compiled) {
@@ -65,7 +77,7 @@ export function countMatches(ctx: NameSource, patterns: readonly string[], baseO
       }
       if (hit) break;
     }
-    if (hit) count++;
+    if (hit) hits++;
   }
-  return { count, compiled, unreadable, complete };
+  return { count: hits, compiled, unreadable, complete };
 }

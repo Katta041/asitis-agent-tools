@@ -36,7 +36,7 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { analyse, type Doc } from "../doc.js";
-import { q } from "../escape.js";
+import { pasteable, q } from "../escape.js";
 import { nodeAt, parseJsonMap, pointerKey, type JsonLocation, type JsonNode } from "../jsonmap.js";
 import type { Issue } from "../lint.js";
 import { UserError } from "../paths.js";
@@ -702,6 +702,6 @@ async function checkScript(fc: FileCtx, ptr: Array<string | number>, h: Obj): Pr
   emit(fc, [...ptr, "command"], {
     severity: block ? "error" : "warning",
     rule: "hook-script-not-executable",
-    message: `${q(ref.shown, 80)} is run directly but is not executable, so the hook fails with "permission denied" and does nothing; run git update-index --chmod=+x on it (and chmod +x), or call it through its interpreter, as in "bash ${ref.rel}"`,
+    message: `${q(ref.shown, 80)} is run directly but is not executable, so the hook fails with "permission denied" and does nothing; run git update-index --chmod=+x on it (and chmod +x), or call it through its interpreter, as in ${pasteable(ref.rel) ? `"bash ${ref.rel}"` : "bash followed by its path"}`,
   }, false);
 }

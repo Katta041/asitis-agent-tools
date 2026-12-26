@@ -70,13 +70,16 @@ function headLine(p: LoadPlan): string {
   return `${toolName(p.tool)}: ${t.launchSteps ? `${fmtTokens(t.launchTokens)} at launch from ${plural(t.launchSteps, "file")}` : "nothing counted at launch"}${t.laterSteps ? `; ${plural(t.laterSteps, "more file")} can load later (${fmtTokens(t.laterTokens).replace(/^about /, "up to about ")})` : ""}${t.conditionalSteps ? `; ${plural(t.conditionalSteps, "file")} depending on ${p.steps.some((s) => s.trigger === "on-approval") ? "settings or your approval," : "settings"} or not counted` : ""}${t.cutSteps ? `; ${plural(t.cutSteps, "file")} cut` : ""}${t.skipped ? `; ${n(t.skipped)} not loaded` : ""}`;
 }
 
+/** A display path without where its symlink points, quoted when it holds anything unusual (dp). */
+export const fileName = (shown: string): string => dp(shown.replace(/ \(symlink to [^\n]*\)$/, ""));
+
 /** One tool in the CLI's summary: the head line, the largest launch files and the first warnings. */
 function summaryView(p: LoadPlan): string[] {
   const lines = ["", headLine(p)];
   const files = p.steps.filter((s) => s.trigger === "launch" && s.counted && s.tokens > 0).sort((a, b) => b.tokens - a.tokens);
   if (files.length) {
     // The path alone: where a symlink points is in the full list.
-    const top = files.slice(0, SUMMARY_FILES).map((s) => `${esc(s.path.replace(/ \(symlink to .*\)$/, ""), 200)}${files.length > 1 ? ` ${fmtTokens(s.tokens).replace(/^about | tokens$/g, "")}` : ""}${s.cut ? " (cut)" : ""}`);
+    const top = files.slice(0, SUMMARY_FILES).map((s) => `${s.kind === "listing" ? esc(s.path, 200) : fileName(s.path)}${files.length > 1 ? ` ${fmtTokens(s.tokens).replace(/^about | tokens$/g, "")}` : ""}${s.cut ? " (cut)" : ""}`);
     lines.push(`  ${files.length > top.length ? "Largest: " : ""}${top.join(", ")}`);
   }
   for (const w of p.warnings.slice(0, SUMMARY_WARNINGS)) lines.push(`  Warning: ${esc(w, 400)}`);
@@ -88,17 +91,19 @@ function summaryView(p: LoadPlan): string[] {
 
 /**
  * asitis loads with no --tool: a few lines per agent, then how to see every file. `args` is the
- * folder and --root the user gave, so the command can be pasted.
+ * folder and --root the user gave, or null when they can't go in a command (see pasteArgs in cli).
  */
-export function viewSummary(plans: LoadPlan[], opts: { notes: readonly string[]; args: string }): string {
+export function viewSummary(plans: LoadPlan[], opts: { notes: readonly string[]; args: string | null }): string {
   const cwd = plans[0]?.cwd ?? "";
-  const lines = [`What loads when a session starts in ${cwd ? esc(cwd, 400) : "the project root"} (local estimates, about 4 characters per token):`];
+  const lines = [`What loads when a session starts in ${cwd ? dp(cwd) : "the project root"} (local estimates, about 4 characters per token):`];
   const idle = plans.filter((p) => !p.steps.length && !p.skipped.length && !p.warnings.length);
   for (const p of plans) if (!idle.includes(p)) lines.push(...summaryView(p));
   if (idle.length) lines.push("", `Nothing here for ${idle.map((p) => toolName(p.tool)).join(", ")}.`);
   for (const x of opts.notes) lines.push("", esc(x, 400));
   const first = plans.find((p) => !idle.includes(p))?.tool;
-  if (first) lines.push("", "Files in your home folder and settings asitis can't see aren't counted; --all says which.", `Every file, when it loads and why: npx -y asitis loads${opts.args} --all`, `For one agent: npx -y asitis loads${opts.args} --tool ${first}`);
+  if (first) lines.push("", "Files in your home folder and settings asitis can't see aren't counted; --all says which.", ...(opts.args === null
+    ? ["Every file, when it loads and why: add --all to this command", `For one agent: add --tool ${first}`]
+    : [`Every file, when it loads and why: npx -y asitis loads${opts.args} --all`, `For one agent: npx -y asitis loads${opts.args} --tool ${first}`]));
   return lines.join("\n");
 }
 

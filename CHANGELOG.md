@@ -14,13 +14,15 @@ Newcomers were getting very little out of a first run, and one common folder lay
 - `sec-remote-exec` finds a shell inside a substitution after a download, such as `curl ... | echo $(bash|cat)`.
 
 ### Changed
-- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
+- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes and `rule-not-enforced`, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
 - `asitis loads` prints a short summary per agent. `--all` or `--tool` lists every file, without the old 60-step cut.
 - With no steering files but a `.claude/settings.json`, `.mcp.json` or similar, `asitis lint` says so and gives the command that checks them.
+- Commands that asitis prints for you to paste leave out any folder, ref or skill name a shell could read as something else, and say in words where to run them.
+- `budget --format json` has `truncated`, like `loads`.
 - The README's try-it commands don't pin a version anymore, so they work in repos that make npm wait before taking a new release. Keep the pin in CI, hooks and configs.
 
 ### Fixed
-- When `.claude/skills` and `.agents/skills` both link to one folder, `loads`, `budget` and the lint count it for every agent that reads either link, and never twice for one agent. 0.4.17 said Claude Code didn't load those skills. The same goes for linked commands, agents, rules, CLAUDE.md and AGENTS.md.
+- When `.claude/skills` and `.agents/skills` both link to one folder, `loads` and `budget` now count those skills for Claude Code. 0.4.17 said it didn't load them. Linked rules, commands and agents are found through each link too. A file counts once per agent, except in Codex, which loads a linked AGENTS.md once per folder.
 - `duplicate-rule` skips table borders, bare JSON settings and HTTP headers shared by two endpoints.
 - `duplicate-across-files` skips a line that only introduces a list, when the two files list different things under it.
 - `stale-path` skips a path to read "if available". `claude-tool-name-unknown` skips a Copilot tool name when the subagent also lists Claude Code's own name for it.

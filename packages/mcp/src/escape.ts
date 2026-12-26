@@ -66,6 +66,15 @@ export function dp(path: string): string {
 
 const PLAIN_PATH = /^[A-Za-z0-9._/@+~-]{1,400}$/;
 
+/**
+ * Whether a path or git ref can go into a command someone may paste. sh, PowerShell and cmd quote
+ * differently, so nothing is quoted: only characters that mean nothing in any of them pass, and no
+ * leading "-" (an option), "@" (a PowerShell splat) or "~". Otherwise leave it out and say it in words.
+ */
+export function pasteable(word: string): boolean {
+  return /^[A-Za-z0-9._/][A-Za-z0-9._/@+-]{0,399}$/.test(word);
+}
+
 /** True when a name contains characters a report line must escape. */
 export function hasUnsafe(text: string): boolean {
   for (const ch of text) if (unsafeCodePoint(ch.codePointAt(0)!)) return true;

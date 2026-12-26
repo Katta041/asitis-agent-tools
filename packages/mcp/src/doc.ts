@@ -28,3 +28,28 @@ export function analyse(file: OpenedFile, displayPath: string): Doc {
   const kind = refineLoad(classified, frontmatter.present ? frontmatter.data : null, file.rel);
   return { file, path: displayPath, text, lines, profile: prof, frontmatter, fence, kind };
 }
+
+/** The parts of a parsed file that depend on its kind, per file and kind. */
+const byKind = new WeakMap<LineIndex, Map<string, Pick<Doc, "frontmatter" | "fence">>>();
+
+/**
+ * The same file under another path, sharing the buffer, the text and the parse: only the path and what
+ * follows from it (kind, when it loads) are new. A repo can link one big file from thousands of places.
+ */
+export function docAt(doc: Doc, rel: string, abs: string, display: (f: OpenedFile) => string): Doc {
+  const { linkTarget, lexical: _, ...rest } = doc.file;
+  const realRel = linkTarget ?? doc.file.rel;
+  const file: OpenedFile = { ...rest, rel, ...(rel.toLowerCase() === realRel.toLowerCase() ? { rel: realRel } : { linkTarget: realRel, lexical: abs }) };
+  const classified = classify(rel, inMemoryFolder(rel, !!file.root.extra));
+  let kinds = byKind.get(doc.lines);
+  if (!kinds) byKind.set(doc.lines, (kinds = new Map([[doc.kind.kind, { frontmatter: doc.frontmatter, fence: doc.fence }]])));
+  let part = kinds.get(classified.kind);
+  if (!part) {
+    const frontmatter = readFrontmatter(doc.lines, classified.kind);
+    const end = (f: Frontmatter): number => (f.present ? f.endLine : -1);
+    part = { frontmatter, fence: end(frontmatter) === end(doc.frontmatter) ? doc.fence : fenceMask(doc.lines, end(frontmatter)) };
+    kinds.set(classified.kind, part);
+  }
+  const kind = refineLoad(classified, part.frontmatter.present ? part.frontmatter.data : null, rel);
+  return { ...doc, ...part, file, path: display(file), kind };
+}

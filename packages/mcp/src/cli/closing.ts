@@ -4,9 +4,10 @@
 // the text format get the same lines on every run.
 
 import type { Deadline } from "../discover.js";
-import { esc } from "../escape.js";
+import { dp } from "../escape.js";
 import { TOOL_NAME } from "../kinds.js";
 import { loadContext, plan, totals, type LoadContext, type ToolId } from "../load/index.js";
+import { fileName } from "../load/view.js";
 import type { Sandbox } from "../paths.js";
 import { AGENT_CONFIG_FILES, UNREAD_MCP_FILES } from "../policy/agent-config.js";
 import type { ProjectResult } from "../project.js";
@@ -21,19 +22,18 @@ const AGENTS = 2;
 /** "Checked CLAUDE.md, AGENTS.md and 3 more." or "" when the user named the files or there is something to report. */
 export function checkedLine(p: Pick<ProjectResult, "discovered" | "results">, open: number): string {
   if (!p.discovered || open || !p.results.length) return "";
-  const paths = p.results.map((r) => esc(r.path, 120));
-  const more = paths.length - NAMES;
-  if (more > 0) return `Checked ${paths.slice(0, NAMES).join(", ")} and ${n(more)} more.`;
+  const paths = p.results.slice(0, NAMES).map((r) => fileName(r.path));
+  const more = p.results.length - NAMES;
+  if (more > 0) return `Checked ${paths.join(", ")} and ${n(more)} more.`;
   return `Checked ${paths.length > 1 ? `${paths.slice(0, -1).join(", ")} and ${paths[paths.length - 1]}` : paths[0]}.`;
 }
 
 /**
  * For a run that found no steering files: the agent settings and MCP files here that asitis reads only
  * when asked, and the command that reads them. "" when there are none. Looks at names and sizes, and
- * opens nothing. `rootArg` undefined: the root is an absolute path, which stays out of CI logs, so the
- * line says what to add instead of giving the command.
+ * opens nothing. `rootArg` null: the root can't go in a command, so the line says what to add instead.
  */
-export async function configHint(sandbox: Sandbox, project: Pick<ProjectResult, "walk">, rootArg: string | undefined): Promise<string> {
+export async function configHint(sandbox: Sandbox, project: Pick<ProjectResult, "walk">, rootArg: string | null): Promise<string> {
   const here: string[] = [];
   for (const rel of [...AGENT_CONFIG_FILES, ...UNREAD_MCP_FILES]) {
     const p = await sandbox.probe(rel, sandbox.primary.real);
@@ -42,10 +42,10 @@ export async function configHint(sandbox: Sandbox, project: Pick<ProjectResult, 
   // Settings of a project in a subfolder, which the scan reads too.
   for (const rel of project.walk?.names ?? []) if (/\/\.claude\/settings\.json$/.test(rel)) here.push(rel);
   if (!here.length) return "";
-  const names = here.slice(0, 3).map((x) => esc(x, 120));
+  const names = here.slice(0, 3).map(dp);
   const more = here.length - names.length;
   const list = more ? `${names.join(", ")} and ${n(more)} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
-  return `There ${here.length === 1 ? "is" : "are"} ${list}, which asitis reads only when you ask: ${rootArg === undefined ? "add --include config to this command" : `npx -y asitis lint --include config${rootArg}`}`;
+  return `There ${here.length === 1 ? "is" : "are"} ${list}, which asitis reads only when you ask: ${rootArg === null ? "add --include config to this command" : `npx -y asitis lint --include config${rootArg}`}`;
 }
 
 /**
@@ -73,8 +73,9 @@ export function agentsUsed(ctx: LoadContext): ToolId[] {
  * See which: npx -y asitis loads". Empty when nothing loads at the start. Reuses the lint's walk and
  * parsed files, so it opens only files the lint didn't.
  */
-export async function loadsLine(sandbox: Sandbox, project: ProjectResult, rootArg: string, deadline: Deadline): Promise<string> {
-  if (!project.walk) return "";
+export async function loadsLine(sandbox: Sandbox, project: ProjectResult, rootArg: string | null, deadline: Deadline): Promise<string> {
+  // A partial walk would give a wrong total.
+  if (!project.walk || project.walk.aliasCut) return "";
   const ctx = await loadContext(sandbox, deadline, project.walk, project.docs);
   const loading: Array<{ tool: ToolId; tokens: number; files: number }> = [];
   for (const tool of agentsUsed(ctx)) {
@@ -87,5 +88,5 @@ export async function loadsLine(sandbox: Sandbox, project: ProjectResult, rootAr
   const [first, ...rest] = loading.slice(0, AGENTS);
   const files = `${n(first!.files)} ${first!.files === 1 ? "file" : "files"}`;
   const others = rest.map((x) => `, ${name(x.tool)} ${fmtTokens(x.tokens).replace(/ tokens$/, "")} from ${n(x.files)}`).join("");
-  return `${name(first!.tool)} loads ${fmtTokens(first!.tokens)} from ${files} when a session starts${others}. See which: npx -y asitis loads${rootArg}`;
+  return `${name(first!.tool)} loads ${fmtTokens(first!.tokens)} from ${files} when a session starts${others}. See which: ${rootArg === null ? "run npx -y asitis loads in that folder" : `npx -y asitis loads${rootArg}`}`;
 }

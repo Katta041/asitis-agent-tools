@@ -63,8 +63,11 @@ describe("what loads, as the last line in a terminal", () => {
   });
   test("the command keeps the --root the user gave", async () => {
     const root = repo({ "my pkg/CLAUDE.md": TEXT });
-    expect((await lint(root, ["--root", "my pkg"])).out).toContain('npx -y asitis loads --root "my pkg"\n');
-    expect((await lint(root, ["--root", "my pkg", "--allow-broad-root"])).out).toContain('npx -y asitis loads --root "my pkg" --allow-broad-root\n');
+    const plain = repo({ "pkg/CLAUDE.md": TEXT });
+    expect((await lint(plain, ["--root", "pkg"])).out).toContain("npx -y asitis loads --root pkg\n");
+    expect((await lint(plain, ["--root", "pkg", "--allow-broad-root"])).out).toContain("npx -y asitis loads --root pkg --allow-broad-root\n");
+    // A space needs quotes, and those differ between shells.
+    expect((await lint(root, ["--root", "my pkg"])).out).toContain("See which: run npx -y asitis loads in that folder\n");
   });
   test("nothing when nothing loads at the start, or there are no files", async () => {
     expect((await lint(repo({ "pkg/CLAUDE.md": TEXT }))).out).not.toMatch(HINT);
@@ -109,7 +112,9 @@ describe("order, and many notes", () => {
     const c = (s: FindingSeverity): number => findings.filter((f) => !f.suppressed && f.severity === s).length;
     return { schemaVersion: 1, root: ".", summary: { files: 2, errors: c("error"), warnings: c("warning"), notes: c("note"), suppressed: 0 }, findings } as unknown as LintReport;
   };
-  const notes = (k: number, rule = (i: number): string => `r${i % 2}`): Finding[] => Array.from({ length: k }, (_, i) => finding("b.md", i + 1, "note", rule(i)));
+  const notes = (k: number, rule = (i: number): string => RULE[i % 7]!): Finding[] => Array.from({ length: k }, (_, i) => finding("b.md", i + 1, "note", rule(i)));
+
+  const RULE = ["length", "body-tokens", "xml-tag", "broken-link", "broken-import", "agents-md-shadowed", "skill-not-in-folder"];
 
   test("errors, warnings, notes, whatever the path order", () => {
     const out = formatText(report([finding("a.md", 1, "note", "n"), finding("a.md", 2, "error", "e"), finding("b.md", 1, "warning", "w"), finding("b.md", 3, "error", "e")]));
@@ -120,13 +125,24 @@ describe("order, and many notes", () => {
     const at = (f: Finding[]): string => formatText(report(f), { foldNotes: true });
     expect(at([warn, ...notes(NOTES_LISTED)])).not.toContain("not listed");
     expect(at(notes(50))).not.toContain("not listed");
-    expect(at([warn, ...notes(11)])).toBe("a.md:1:1 warning w m\n\n11 notes not listed: 6 r0 and 5 r1. Add --notes to list them.\n\nLinted 2 files: 0 errors, 1 warning, 11 notes.\n");
-    expect(at([warn, ...notes(21, (i) => `r${i % 7}`)])).toContain("21 notes not listed: 3 r0, 3 r1, 3 r2, 3 r3 and 9 from 3 other rules.");
+    expect(at([warn, ...notes(11, (i) => RULE[i % 2]!)])).toBe("a.md:1:1 warning w m\n\n11 notes not listed: 6 length and 5 body-tokens. Add --notes to list them.\n\nLinted 2 files: 0 errors, 1 warning, 11 notes.\n");
+    expect(at([warn, ...notes(21)])).toContain("21 notes not listed: 3 agents-md-shadowed, 3 body-tokens, 3 broken-import, 3 broken-link and 9 from 3 other rules.");
     expect(at([warn, ...notes(10), finding("b.md", 99, "note", "x", true)])).not.toContain("not listed");
     expect(formatText(report([warn, ...notes(50)]))).not.toContain("not listed");
   });
+  test("security notes and rule-not-enforced are never folded", () => {
+    const warn = finding("a.md", 1, "warning", "w");
+    const kept = [finding("s/SKILL.md", 3, "note", "sec-script-instruction"), finding("c/CLAUDE.md", 4, "note", "rule-not-enforced"), finding("c/CLAUDE.md", 9, "note", "not-a-rule-we-know")];
+    const out = formatText(report([warn, ...notes(30), ...kept]), { foldNotes: true });
+    for (const k of kept) expect(out).toContain(`${k.path}:${k.line}:1 note ${k.ruleId} m`);
+    expect(out).toContain("\n30 notes not listed: ");
+    expect(out).not.toMatch(/not listed:.*(?:sec-|rule-not-enforced)/);
+    expect(out).toContain("1 warning, 33 notes.");
+    // The kept ones don't count towards the limit.
+    expect(formatText(report([warn, ...notes(NOTES_LISTED), ...kept]), { foldNotes: true })).not.toContain("not listed");
+  });
   test("a pipe, --notes, --quiet and --fail-on note list them all", async () => {
-    const many = repo({ "CLAUDE.md": `# P\n\nRead [the guide](docs/none.md) first.\n`, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}/CLAUDE.md`, `# P${i}\n\nBuild with \`make p${i}\`. <!-- see issue ${i} -->\n`])) });
+    const many = repo({ "CLAUDE.md": `# P\n\nRead [the guide](docs/none.md) first.\n`, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}/CLAUDE.md`, `# P${i}\n\nBuild with \`make p${i}\`.  \n\n- Tag p${i}\n`])) });
     const folded = await lint(many);
     const count = Number(/ (\d+) notes?\./.exec(folded.out)![1]);
     expect(count).toBeGreaterThan(NOTES_LISTED);

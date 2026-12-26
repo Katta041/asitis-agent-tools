@@ -11,9 +11,8 @@
 // The default context.fileName is GEMINI.md; a setting can add AGENTS.md and others (not read here).
 
 import { VENDOR } from "../limits.js";
-import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, dirOf, expandImports, gitRootOf, missingImportWarnings, within, type ImportHit } from "./files.js";
+import { chainTo, dirOf, expandImports, gitRootOf, missingImportWarnings, within, type ImportHit, docTokens } from "./files.js";
 import { behaviour, DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
 
@@ -42,7 +41,7 @@ export async function planGemini(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (!doc || seen.has(doc.file.real)) continue;
     seen.add(doc.file.real);
     const b = d === top ? behaviour(TOOL, git === null ? "root-assumed" : "launch-chain", git === null ? "assumed" : "documented", DOC.geminiDiscovery) : behaviour(TOOL, "launch-chain", "documented", DOC.geminiDiscovery);
-    steps.push({ path: doc.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(doc.text), scope: d, counted: true, ...b, note: d === "" ? "root GEMINI.md" : `GEMINI.md for ${d}` });
+    steps.push({ path: doc.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(doc), scope: d, counted: true, ...b, note: d === "" ? "root GEMINI.md" : `GEMINI.md for ${d}` });
     const hits = await expandImports(sandbox, doc, new Set([...seen]), 1, deadline, VENDOR.geminiImportMaxDepth, "gemini");
     for (const h of hits) if (h.doc) seen.add(h.doc.file.real);
     push(hits, "launch", "at launch", d, true);
@@ -65,7 +64,7 @@ export async function planGemini(ctx: LoadContext, cwd: string): Promise<LoadPla
     }
     seen.add(doc.file.real);
     const when = `when Gemini CLI reads a file in ${dir}`;
-    steps.push({ path: doc.path, kind: "file", trigger: "on-read", when, tokens: approxTokens(doc.text), scope: dir, counted: false, ...behaviour(TOOL, "jit", "documented", DOC.geminiMd), note: "subfolder GEMINI.md, loaded just in time" });
+    steps.push({ path: doc.path, kind: "file", trigger: "on-read", when, tokens: docTokens(doc), scope: dir, counted: false, ...behaviour(TOOL, "jit", "documented", DOC.geminiMd), note: "subfolder GEMINI.md, loaded just in time" });
     const hits = await expandImports(sandbox, doc, new Set([...seen]), 1, deadline, VENDOR.geminiImportMaxDepth, "gemini");
     push(hits, "on-read", when, dir, false);
     warnings.push(...missingImportWarnings(hits));

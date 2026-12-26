@@ -21,6 +21,8 @@ On a repo with a CLAUDE.md next to an AGENTS.md, that prints this. It took about
 AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that
 
 Linted 2 files: 0 errors, 1 warning, 0 notes.
+
+Codex loads about 7 tokens from 1 file when a session starts, Claude Code about 4 from 1. See which: npx -y asitis loads
 ```
 
 There's no version in that command on purpose: some repos make npm wait a few days before it installs a new release (express waits 7), and an exact version published this week fails there. In CI, hooks and MCP configs do pin one, so a run can't change under you.
@@ -45,9 +47,11 @@ packages/api/AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGE
 packages/api/AGENTS.md:79:1 warning codex-chain-over-budget Codex cuts this file at this line when started in this folder or below: the AGENTS.md files above it (AGENTS.md) use 26,536 of its 32,768-byte (32 KiB) budget, which is shared from the project root down, and this file adds 9,135. Shorten the chain or raise project_doc_max_bytes
 
 Linted 6 files: 1 error, 4 warnings, 1 note.
+
+Codex loads about 6.6k tokens from 1 file when a session starts, Claude Code about 37 from 2. See which: npx -y asitis loads
 ```
 
-`asitis loads` shows what each agent actually reads when a session starts: a few lines per agent, or every file with `--all` or `--tool`. Here it is on the same repo without the added comment. The footer about settings it can't see is trimmed:
+`asitis loads` shows what each agent actually reads when a session starts: a few lines per agent, or every file with `--all` or `--tool`. Here it is on the same repo without the added comment, copied out and with `git init` run in it, since Codex looks for the `.git` folder. The footer about settings it can't see is trimmed:
 
 ```text
 $ npx -y asitis loads --tool claude-code

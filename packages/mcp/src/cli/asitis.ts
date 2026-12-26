@@ -12,8 +12,8 @@
 import path from "node:path";
 import { baselineOf } from "../baseline.js";
 import { hiddenTotal } from "../config.js";
-import { ALIAS_CUT_NOTE, Deadline } from "../discover.js";
-import { esc } from "../escape.js";
+import { ALIAS_CUT_NOTE, Deadline, incomplete } from "../discover.js";
+import { esc, pasteable } from "../escape.js";
 import { CAPS } from "../limits.js";
 import { SEVERITY_RANK, buildReport, type Finding } from "../findings.js";
 import { attachFixes, fixPreview } from "../fix.js";
@@ -200,7 +200,8 @@ export function processIO(): CliIO {
     err: (t) => void process.stderr.write(t),
     cwd: logicalCwd(),
     nodeVersion: process.versions.node,
-    tty: process.stdout.isTTY === true,
+    // docker run -t in a CI job has a terminal too, but nobody is reading along.
+    tty: process.stdout.isTTY === true && !process.env["CI"],
     debug: process.env["ASITIS_DEBUG"] === "1",
   };
 }
@@ -314,9 +315,14 @@ function optInHint(p: string, include: readonly string[]): string {
   return "";
 }
 
-/** The root options of this run, for a command the user can paste: " --root pkg --allow-broad-root". */
-function pasteArgs(a: { root: string | undefined; allowBroadRoot: boolean }): string {
-  return `${a.root === undefined ? "" : ` --root ${esc(shown(a.root), 400)}`}${a.allowBroadRoot ? " --allow-broad-root" : ""}`;
+/**
+ * The folder options of this run, for a command the user can paste: " --root pkg --allow-broad-root".
+ * Null when a folder can't go in one: a name a shell could run part of (pasteable), or an absolute
+ * path, which stays out of logs. The caller then says it in words.
+ */
+function pasteArgs(a: { root: string | undefined; allowBroadRoot: boolean }, dir?: string): string | null {
+  for (const p of [dir, a.root]) if (p !== undefined && (path.isAbsolute(p) || !pasteable(p))) return null;
+  return `${dir === undefined ? "" : ` ${dir}`}${a.root === undefined ? "" : ` --root ${a.root}`}${a.allowBroadRoot ? " --allow-broad-root" : ""}`;
 }
 
 function failsOn(f: Finding, failOn: FailOn): boolean {
@@ -410,7 +416,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
   const nothing = nothingLinted(project, rootShown);
   const rootArg = pasteArgs(a);
   if (nothing && !project.foundCount && !project.failures.length && !project.include.has("config")) {
-    const hint = await configHint(sandbox, project, a.root !== undefined && path.isAbsolute(a.root) ? undefined : rootArg);
+    const hint = await configHint(sandbox, project, rootArg);
     if (hint) notes.unshift(hint);
   }
   switch (a.format) {
@@ -503,11 +509,10 @@ async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   for (const t of (a.tools.length ? a.tools : defaultPlanTools(ctx)) as ToolId[]) plans.push(await plan(ctx, start, t));
   const walkNotes = [...(ctx.walk.truncated ? [walkCutNote(ctx.walk)] : []), ...(ctx.walk.aliasCut ? [ALIAS_CUT_NOTE] : [])];
   if (a.format === "text" && !a.all && !a.tools.length) {
-    const args = `${a.dir === undefined ? "" : ` ${esc(shown(a.dir), 400)}`}${pasteArgs(a)}`;
-    io.out(`${viewSummary(plans, { notes: walkNotes, args })}\n`);
+    io.out(`${viewSummary(plans, { notes: walkNotes, args: pasteArgs(a, a.dir) })}\n`);
   } else {
     const v = viewPlans(plans, { forModel: false, walkNote: walkNotes.join(" ") });
-    io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: ctx.walk.truncated }, null, 2)}\n` : `${v.text}\n`);
+    io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: incomplete(ctx.walk) }, null, 2)}\n` : `${v.text}\n`);
   }
   if (a.format === "text" && !(await sandbox.listDir(sandbox.primary.real).then((l) => l.entries.some((e) => e.name === ".git"), () => true))) {
     io.err("asitis: no .git folder in the root; if this is inside a repository, pass --root <repository root> so files above it count\n");

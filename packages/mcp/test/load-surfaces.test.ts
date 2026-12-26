@@ -127,12 +127,12 @@ describe("asitis loads", () => {
     expect(r.code).toBe(0);
     const lines = r.out.trimEnd().split("\n");
     expect(lines.length).toBeLessThan(35);
-    expect(r.out).toMatch(/\nClaude Code: about .* tokens at launch from 71 files; .*\n  Largest: my pkg\/\.claude\/rules\/r69\.md \d+, my pkg\/\.claude\/rules\/r68\.md \d+, my pkg\/\.claude\/rules\/r67\.md \d+\n/);
+    expect(r.out).toMatch(/\nClaude Code: about .* tokens at launch from 71 files; .*\n  Largest: "my pkg\/\.claude\/rules\/r69\.md" \d+, "my pkg\/\.claude\/rules\/r68\.md" \d+, "my pkg\/\.claude\/rules\/r67\.md" \d+\n/);
     expect(r.out).toContain("  Warning: Claude Code ignores my pkg/AGENTS.md");
     expect(r.out).toContain("\nNothing here for Gemini CLI.\n");
     expect(lines.at(-3)).toBe("Files in your home folder and settings asitis can't see aren't counted; --all says which.");
-    expect(lines.at(-2)).toBe('Every file, when it loads and why: npx -y asitis loads "my pkg" --root . --all');
-    expect(lines.at(-1)).toBe('For one agent: npx -y asitis loads "my pkg" --root . --tool claude-code');
+    expect(lines.at(-2)).toBe("Every file, when it loads and why: add --all to this command");
+    expect(lines.at(-1)).toBe("For one agent: add --tool claude-code");
     for (const args of [["--all"], ["--tool", "claude-code"]]) {
       const full = await cli(["loads", "my pkg", "--root", ".", ...args], root);
       expect(full.out.match(/^ +\d+\. my pkg\/\.claude\/rules\/r\d+\.md/gm)!.length).toBeGreaterThanOrEqual(70);
