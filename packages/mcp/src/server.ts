@@ -8,7 +8,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { fileBudget, missingImportWarnings, projectBudget, type BudgetEntry } from "./budget.js";
 import { analyse, type Doc } from "./doc.js";
-import { ALIAS_CUT_NOTE, Deadline, walk, withNewFiles } from "./discover.js";
+import { ALIAS_CUT_NOTE, Deadline, incomplete, walk, withNewFiles } from "./discover.js";
 import { suggestFixes } from "./fix.js";
 import { KIND_LABEL, LOAD_GROUP_LABEL, LOAD_SHORT, TOOL_NAME, type Kind, type LoadGroup } from "./kinds.js";
 import { CAPS } from "./limits.js";
@@ -477,7 +477,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
       for (const t of tool ? [tool] : defaultPlanTools(ctx)) plans.push(await plan(ctx, start, t));
       const v = viewPlans(plans, { forModel: true, ...(offset ? { offset } : {}), walkNote: [ctx.walk.truncated ? walkCutNote(ctx.walk) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") });
       const lines = v.text.split("\n");
-      return { content: [{ type: "text", text: [lines[0]!, UNTRUSTED_NOTE, ...lines.slice(1)].join("\n") }], structuredContent: { ...v.json, truncated: ctx.walk.truncated } };
+      return { content: [{ type: "text", text: [lines[0]!, UNTRUSTED_NOTE, ...lines.slice(1)].join("\n") }], structuredContent: { ...v.json, truncated: incomplete(ctx.walk) } };
     }),
   );
 

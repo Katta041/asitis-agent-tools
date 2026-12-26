@@ -17,9 +17,8 @@
 // alwaysApply frontmatter setting". So the root CLAUDE.md is counted at launch; a nested one is listed
 // like a nested AGENTS.md.
 
-import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { dirOf, scopeOf, within } from "./files.js";
+import { dirOf, scopeOf, within, docTokens } from "./files.js";
 import { patternList } from "./glob.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
@@ -36,7 +35,7 @@ export async function planCursor(ctx: LoadContext, cwd: string): Promise<LoadPla
   const later: LoadStep[] = [];
   for (const d of rules) {
     const scope = d.kind.kind === "cursor-legacy" ? dirOf(d.file.rel) : scopeOf(d.file.rel);
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     if (!within(scope, cwd)) {
       skipped.push({ path: d.path, reason: within(cwd, scope) ? `rules in ${scope || "the project root"} apply when that folder is the workspace; this assumes Cursor reads rules from the opened folder and below` : `in ${scope}, which is not the opened folder or below it`, ...behaviour(TOOL, "outside-workspace", "assumed", DOC.cursorRules) });
       continue;
@@ -73,7 +72,7 @@ export async function planCursor(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (d.kind.kind !== "claude-md" || !d.file.rel.endsWith("CLAUDE.md") || d.file.rel.endsWith("CLAUDE.local.md")) continue;
     const dir = dirOf(d.file.rel);
     if (dir === ".claude" || dir.endsWith("/.claude")) continue;
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     if (dir === cwd) steps.push({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens, scope: dir, counted: true, ...behaviour(TOOL, "claude-md-root", "documented", DOC.cursorRulesHelp), note: "CLAUDE.md, always applied to every conversation" });
     else if (within(dir, cwd)) later.push({ path: d.path, kind: "file", trigger: "on-read", when: `when Cursor works with files in ${dir}`, tokens, scope: dir, counted: false, ...behaviour(TOOL, "claude-md-nested", "documented", DOC.cursorRulesHelp), note: "nested CLAUDE.md, read like a nested AGENTS.md" });
     else skipped.push({ path: d.path, reason: `in ${dir || "the project root"}, outside the opened folder`, ...behaviour(TOOL, "outside-workspace", "assumed", DOC.cursorRules) });
@@ -81,7 +80,7 @@ export async function planCursor(ctx: LoadContext, cwd: string): Promise<LoadPla
   for (const d of primary) {
     if (!d.file.rel.endsWith("AGENTS.md") || d.file.rel.endsWith("/.claude/AGENTS.md") || d.file.rel === ".claude/AGENTS.md") continue;
     const dir = dirOf(d.file.rel);
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     if (dir === cwd) {
       // Listed, not counted: the docs say AGENTS.md in the root is supported, not that it is always in context.
       steps.push({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens, scope: dir, counted: false, ...behaviour(TOOL, "agents-root", "assumed", DOC.cursorRules), note: "AGENTS.md in the workspace root; the docs do not say it is always in context, so it is not in the total" });

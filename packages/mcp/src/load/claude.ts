@@ -54,8 +54,7 @@ import {
   skillListingTokens,
   stripBlockComments,
   within,
-  type ImportHit,
-} from "./files.js";
+  type ImportHit, docTokens } from "./files.js";
 import { patternList } from "./glob.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
@@ -167,7 +166,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (seen.has(d.file.real)) continue;
     seen.add(d.file.real);
     const t = bodyTokens(d, true);
-    const raw = approxTokens(d.text);
+    const raw = docTokens(d);
     const stripped = raw > t ? `; the file is about ${fmt(raw)} tokens, but Claude Code strips block HTML comments before loading` : "";
     const id = usingClaude ? (it.dir === "" ? "root-claude-md" : "ancestor-claude-md") : it.dir === "" ? "agents-md-fallback" : "ancestor-agents-md";
     const b = behaviour(TOOL, id, "documented", usingClaude ? DOC.claudeMemoryLoad : DOC.claudeAgentsMd);
@@ -259,7 +258,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (d.kind.kind === "memory-index" && inMemoryFolder(d.file.rel, !!d.file.root.extra)) {
       const m = memoryIndexLoad(d);
       const tokens = approxTokens(m.text ? `${m.text}\n` : "");
-      const cut: Cut | undefined = m.cutBy ? { at: m.cutBy === "lines" ? VENDOR.memoryIndexLines : VENDOR.memoryIndexChars, unit: m.cutBy, reason: `Claude Code loads the first ${MEMORY_LIMIT} of MEMORY.md`, tokensWhole: approxTokens(d.text) } : undefined;
+      const cut: Cut | undefined = m.cutBy ? { at: m.cutBy === "lines" ? VENDOR.memoryIndexLines : VENDOR.memoryIndexChars, unit: m.cutBy, reason: `Claude Code loads the first ${MEMORY_LIMIT} of MEMORY.md`, tokensWhole: docTokens(d) } : undefined;
       steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens, ...(cut ? { cut } : {}), scope: "", counted: true, ...behaviour(TOOL, "memory-index", "documented", DOC.claudeMemory), note: `auto memory index, first ${MEMORY_LIMIT}` });
     }
   }
@@ -328,7 +327,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   }
   if (nested) warnings.push(`${nested === 1 ? "1 skill sits" : `${nested} skills sit`} in a nested .claude/skills folder and ${nested === 1 ? "loads" : "load"} only once Claude works in that folder; not counted`);
   if (nestedOther) warnings.push(`${nestedOther === 1 ? "1 command or subagent sits" : `${nestedOther} commands or subagents sit`} in a nested .claude folder; Claude Code does not load ${nestedOther === 1 ? "it" : "them"} in a session started at ${atRoot ? "the project root" : "this folder"}; not counted`);
-  if (notLoaded) warnings.push(`${notLoaded === 1 ? "1 SKILL.md is" : `${notLoaded} SKILL.md files are`} outside .claude/skills/, so Claude Code does not load ${notLoaded === 1 ? "it" : "them"} from here (for example a plugin or an Agent Skills repository); not counted`);
+  if (notLoaded && !ctx.walk.aliasCut) warnings.push(`${notLoaded === 1 ? "1 SKILL.md is" : `${notLoaded} SKILL.md files are`} outside .claude/skills/, so Claude Code does not load ${notLoaded === 1 ? "it" : "them"} from here (for example a plugin or an Agent Skills repository); not counted`);
   if (listed) {
     const b = behaviour(TOOL, chain.length > 1 ? "ancestor-skills" : "skills-launch", "documented", DOC.claudeSkills);
     steps.push({ path: `Skill listing (${listed} ${listed === 1 ? "entry" : "entries"})`, kind: "listing", trigger: "launch", when: launchWhen, tokens: listing, scope: cwd, counted: true, ...b, note: "names and descriptions of skills, commands and subagents; bodies load on use" });
@@ -413,7 +412,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (d.kind.kind !== "review-md") continue;
     const rootFile = d.file.rel === "REVIEW.md";
     const scope = rootFile ? "" : dirOf(d.file.rel);
-    steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: approxTokens(d.text), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
+    steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: docTokens(d), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
   }
 
   if (external.length) {

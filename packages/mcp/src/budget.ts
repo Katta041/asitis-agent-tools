@@ -3,14 +3,13 @@
 // plan(ctx, "") (load/index.ts). Only the wording lives here.
 
 import type { Doc } from "./doc.js";
-import { ALIAS_CUT_NOTE, type Deadline } from "./discover.js";
+import { ALIAS_CUT_NOTE, incomplete, type Deadline } from "./discover.js";
 import { KIND_LABEL, LOAD_SHORT } from "./kinds.js";
 import { CAPS, VENDOR } from "./limits.js";
 import { analyse } from "./doc.js";
 import type { Sandbox } from "./paths.js";
-import { approxTokens } from "./tokens.js";
 import { BUDGET_TOOLS, loadContext, plan, usesGrok, usesKiro, type LoadContext, type LoadPlan, type ToolId } from "./load/index.js";
-import { bodyTokens, expandImports as expand, missingImportWarnings as missing, type ImportHit } from "./load/files.js";
+import { bodyTokens, expandImports as expand, missingImportWarnings as missing, type ImportHit, docTokens } from "./load/files.js";
 
 export { stripBlockComments } from "./load/files.js";
 export { claudeCodeLoads } from "./load/claude.js";
@@ -86,8 +85,15 @@ export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget
     const b = budgetOf(await plan(ctx, "", t));
     if (b) tools.push(b);
   }
-  const files = ctx.docs.map((d) => ({ path: d.path, tokens: approxTokens(d.text), note: `${KIND_LABEL[d.kind.kind]}, ${LOAD_SHORT[d.kind.load]}` })).sort((a, b) => b.tokens - a.tokens);
-  return { tools, files, skippedFiles: ctx.skippedFiles, truncated: ctx.walk.truncated, walkNote: [ctx.walk.truncated ? walkNote(ctx.walk.cut) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") };
+  // A second link to a folder shows its files again; list those once.
+  const first = new Set<string>(ctx.walk.files.map((f) => f.real));
+  const again = new Set<string>();
+  for (const f of ctx.walk.aliases) {
+    if (first.has(f.real)) again.add(`${f.root.real}\0${f.rel}`);
+    first.add(f.real);
+  }
+  const files = ctx.docs.filter((d) => !again.has(`${d.file.root.real}\0${d.file.rel}`)).map((d) => ({ path: d.path, tokens: docTokens(d), note: `${KIND_LABEL[d.kind.kind]}, ${LOAD_SHORT[d.kind.load]}` })).sort((a, b) => b.tokens - a.tokens);
+  return { tools, files, skippedFiles: ctx.skippedFiles, truncated: incomplete(ctx.walk), walkNote: [ctx.walk.truncated ? walkNote(ctx.walk.cut) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") };
 }
 
 export async function projectBudget(sandbox: Sandbox, deadline?: Deadline): Promise<ProjectBudget> {

@@ -16,7 +16,7 @@
 
 import path from "node:path";
 import type { Doc } from "../doc.js";
-import { dp, q } from "../escape.js";
+import { dp, pasteable, q } from "../escape.js";
 import type { Issue } from "../lint.js";
 import { inNotProjectFolder, inTestTree, notProjectInstructions } from "../places.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
@@ -69,6 +69,12 @@ const base = (rel: string): string => rel.slice(rel.lastIndexOf("/") + 1);
 const dir = (rel: string): string => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
 const join = (d: string, n: string): string => (d ? `${d}/${n}` : n);
 const skipPlace = (rel: string): boolean => inNotProjectFolder(rel) || inTestTree(rel);
+
+/** With some second links not followed, a file may load through one of them, so say nothing about it. */
+const sure = (ctx: CheckContext): boolean => !ctx.walk?.aliasCut;
+
+/** The git mv command, or the same in words when a name could mean something to a shell. */
+const renameTo = (from: string, to: string, verb = "Rename"): string => (pasteable(from) && pasteable(to) ? `${verb} it: git mv ${from} ${to}` : `${verb} it to ${dp(to)} with git mv`);
 
 interface Files {
   /** Every file name known: the walk's list plus the linted docs, root-relative. */
@@ -141,6 +147,7 @@ async function reachable(ctx: CheckContext, f: Files, candidates: readonly strin
 }
 
 async function looseSkills(ctx: CheckContext, f: Files): Promise<void> {
+  if (!sure(ctx)) return;
   const found: Array<{ rel: string; h: NonNullable<ReturnType<typeof skillHolder>> }> = [];
   // Second links count only for a folder no first path already showed as a skills folder, so a file
   // linked into .agents/skills and .claude/skills is reported once.
@@ -186,7 +193,7 @@ function skillFileCase(ctx: CheckContext, f: Files): void {
     reportAt(ctx, f, rel, fileIssue(rel, {
       severity: "warning",
       rule: "skill-filename-case",
-      message: `${dp(rel)} must be named SKILL.md. Tools look the file up by its exact name: in a test with ${TESTED} a skill.md loaded on macOS, where file names ignore case, and didn't load on a case-sensitive disk like Linux, CI or a cloud sandbox. Rename it: git mv ${dp(rel)} ${dp(join(dir(rel), "SKILL.md"))}`,
+      message: `${dp(rel)} must be named SKILL.md. Tools look the file up by its exact name: in a test with ${TESTED} a skill.md loaded on macOS, where file names ignore case, and didn't load on a case-sensitive disk like Linux, CI or a cloud sandbox. ${renameTo(rel, join(dir(rel), "SKILL.md"))}`,
     }));
   }
 }
@@ -216,12 +223,24 @@ async function linkedIntoRules(ctx: CheckContext, folder: string, cache: Map<str
 }
 
 async function strayMdc(ctx: CheckContext, f: Files): Promise<void> {
+  if (!sure(ctx)) return;
+  // Files Grok Build reads through a path in .cursor/rules, by where they really are.
+  const read = new Set([...(ctx.walk?.files ?? []), ...(ctx.walk?.aliases ?? [])].filter((x) => x.root === ctx.sandbox.primary && /(?:^|\/)\.cursor\/rules\//.test(x.rel)).map((x) => x.real));
   const byFolder = new Map<string, string[]>();
   for (const rel of f.names) {
     if (!rel.toLowerCase().endsWith(".mdc") || skipPlace(rel)) continue;
     // .cursor/commands takes .md commands; whether Grok Build reads a .mdc there isn't documented, so leave it.
     if (/(?:^|\/)\.cursor\/(?:rules|commands)\//.test(rel)) continue;
     if (!/(?:^|\/)\.cursor\//.test(rel) && !AGENT_DIR.test(rel)) continue;
+    if (read.size) {
+      const p = await ctx.sandbox.probe(path.join(ctx.sandbox.primary.real, rel), ctx.sandbox.primary.real).catch(() => null);
+      if (p?.real !== undefined && read.has(p.real)) continue;
+    } else if (!ctx.walk) {
+      // Named files only, so no list of links: look where the same file would be under .cursor/rules.
+      const real = await realRel(ctx, rel);
+      const at = /^(.*?)(?:^|\/)\.[a-z]+\/(?:rules\/)?(.+)$/.exec(rel);
+      if (real !== null && at && (await realRel(ctx, join(at[1]!, `.cursor/rules/${at[2]!}`))) === real) continue;
+    }
     const d = dir(rel);
     const list = byFolder.get(d);
     if (list) list.push(rel);
@@ -296,7 +315,7 @@ async function copilotSuffix(ctx: CheckContext, f: Files): Promise<void> {
       reportAt(ctx, f, rel, fileIssue(rel, {
         severity: "warning",
         rule: "instructions-suffix-missing",
-        message: `${dp(rel)} is in .github/instructions but its name doesn't end with .instructions.md, so Copilot skips it (GitHub's docs: "The file name must end with .instructions.md"), and no loaded file links to it. Rename it: git mv ${dp(rel)} ${dp(fixed)}, and give it an applyTo glob in its frontmatter`,
+        message: `${dp(rel)} is in .github/instructions but its name doesn't end with .instructions.md, so Copilot skips it (GitHub's docs: "The file name must end with .instructions.md"), and no loaded file links to it. ${renameTo(rel, fixed)}, and give it an applyTo glob in its frontmatter`,
       }));
     } else {
       if (!(await looksLikeVsCodePrompt(ctx, rel))) continue;
@@ -326,7 +345,7 @@ function rootCase(ctx: CheckContext, f: Files): void {
     reportAt(ctx, f, rel, fileIssue(rel, {
       severity: "warning",
       rule: "steering-file-case",
-      message: `${dp(rel)}: ${want.who} looks for ${want.want} by its exact name. ${how}, so CI and cloud agents running on Linux never load it. Rename it: git mv ${dp(rel)} ${dp(fixed)}`,
+      message: `${dp(rel)}: ${want.who} looks for ${want.want} by its exact name. ${how}, so CI and cloud agents running on Linux never load it. ${renameTo(rel, fixed)}`,
     }));
   }
 }
@@ -395,7 +414,7 @@ function legacyFormats(ctx: CheckContext, f: Files): void {
       ctx.report(d.path, fileIssue(rel, {
         severity: "info",
         rule: "chatmode-renamed",
-        message: `Chat modes are now custom agents, and VS Code's docs say to rename .chatmode.md files to .agent.md. VS Code only finds .github/chatmodes through a deprecated setting of its Local harness, which goes away in February 2027. Move it: git mv ${dp(rel)} ${dp(`.github/agents/${stem}.agent.md`)}`,
+        message: `Chat modes are now custom agents, and VS Code's docs say to rename .chatmode.md files to .agent.md. VS Code only finds .github/chatmodes through a deprecated setting of its Local harness, which goes away in February 2027. ${renameTo(rel, `.github/agents/${stem}.agent.md`, "Move")}`,
       }));
     }
   }

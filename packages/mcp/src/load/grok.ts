@@ -17,9 +17,8 @@
 // Global rules in ~/.grok/ and --rules text are not visible here. Nothing here has been checked
 // with a canary run yet.
 
-import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, dirOf, gitRootOf, join, within } from "./files.js";
+import { chainTo, dirOf, gitRootOf, join, within, docTokens } from "./files.js";
 import { patternList } from "./glob.js";
 import { behaviour, DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile } from "./types.js";
@@ -61,7 +60,7 @@ export async function planGrokTui(ctx: LoadContext, cwd: string): Promise<LoadPl
         kind: "file",
         trigger: "launch",
         when: "at launch",
-        tokens: approxTokens(doc.text),
+        tokens: docTokens(doc),
         scope: d,
         counted: !local,
         ...behaviour(TOOL, "instruction-files", rootBasis, DOC.grokProjectRules),
@@ -91,7 +90,7 @@ export async function planGrokTui(ctx: LoadContext, cwd: string): Promise<LoadPl
             kind: "file",
             trigger: "launch",
             when: "at launch",
-            tokens: approxTokens(doc.text),
+            tokens: docTokens(doc),
             scope: d,
             counted: true,
             ...behaviour(TOOL, "plain-md-rules", rootBasis, DOC.grokProjectRules),
@@ -104,7 +103,7 @@ export async function planGrokTui(ctx: LoadContext, cwd: string): Promise<LoadPl
         if (!doc || seen.has(doc.file.real)) continue;
         seen.add(doc.file.real);
         const data = doc.frontmatter.present ? doc.frontmatter.data : null;
-        const tokens = approxTokens(doc.text);
+        const tokens = docTokens(doc);
         if (data && truthy(data["alwaysApply"])) {
           steps.push({ path: doc.path, kind: "file", trigger: "launch", when: "at launch", tokens, scope: d, counted: true, ...behaviour(TOOL, "mdc-always", rootBasis, DOC.grokProjectRules), note: "always-applied .mdc rule, loaded in full" });
           continue;

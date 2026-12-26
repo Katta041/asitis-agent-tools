@@ -8,6 +8,7 @@
 
 import { esc, q } from "../escape.js";
 import { SEVERITY_RANK, type Finding, type LintReport, type LintSummary } from "../findings.js";
+import { getRule } from "../rules/registry.js";
 import { groupRepeats, moreLines } from "./group.js";
 
 const n = (x: number): string => x.toLocaleString("en-US");
@@ -52,6 +53,8 @@ export function textPath(p: string): string {
 
 /** More notes than this are folded into one line under errors and warnings, when foldNotes is set. */
 export const NOTES_LISTED = 10;
+/** Notes never folded: security ones, and the one whose message is the rule to add. An unknown id counts as security. */
+const alwaysListed = (id: string): boolean => (getRule(id)?.category ?? "security") === "security" || id === "rule-not-enforced";
 /** Rules named in that line. */
 const NOTE_RULES = 4;
 
@@ -92,9 +95,9 @@ export function formatText(report: LintReport, opts: TextOptions = {}): string {
   const lines: string[] = [];
   // Array.prototype.sort is stable, so report order holds within a severity.
   const open = report.findings.filter((f) => !f.suppressed).sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const notes = open.filter((f) => f.severity === "note");
-  const fold = opts.foldNotes && notes.length > NOTES_LISTED && notes.length < open.length;
-  const listed = fold ? open.slice(0, open.length - notes.length) : open;
+  const notes = open.filter((f) => f.severity === "note" && !alwaysListed(f.ruleId));
+  const fold = opts.foldNotes && notes.length > NOTES_LISTED && open.some((f) => f.severity !== "note");
+  const listed = fold ? open.filter((f) => f.severity !== "note" || alwaysListed(f.ruleId)) : open;
   const g = opts.group
     ? groupRepeats(listed, (f) => ({ rule: f.ruleId, severity: f.severity, path: f.path, line: f.line, message: f.message }))
     : { shown: listed, lines: new Map<Finding, number[]>(), grants: [] };

@@ -1,7 +1,7 @@
 // The inputs every load model shares for one call: the folder walk (steering files plus every file
 // name, names only), the parsed steering files, and per-call file access.
 
-import { analyse, type Doc } from "../doc.js";
+import { analyse, docAt, type Doc } from "../doc.js";
 import { walk, type Deadline, type WalkResult } from "../discover.js";
 import { UserError, type Sandbox } from "../paths.js";
 import { FileIndex } from "./files.js";
@@ -36,18 +36,33 @@ export async function loadContext(sandbox: Sandbox, deadline?: Deadline, walked?
   const have = new Map((parsed ?? []).map((d) => [`${d.file.root.real}\0${d.file.rel}`, d]));
   const docs: Doc[] = [];
   const skipped: string[] = [];
+  // Each real file is read and parsed once, whatever the number of links to it.
+  const byReal = new Map<string, Doc>();
+  for (const d of parsed ?? []) if (!byReal.has(d.file.real)) byReal.set(d.file.real, d);
   // Every path counts here: which tool loads a file depends on the folder it is reached through.
   for (const f of found.aliases.length ? [...found.files, ...found.aliases] : found.files) {
-    if (deadline?.expired) break;
+    if (deadline?.expired) {
+      // Whatever is counted from here on is a part, so every caller must say so.
+      found.truncated = true;
+      found.cut.time = true;
+      break;
+    }
     const known = have.get(`${f.root.real}\0${f.rel}`);
     if (known) {
       docs.push(known);
       continue;
     }
     if (parsed && f.rel.includes("/") && !f.rel.startsWith(".")) continue;
+    const same = byReal.get(f.real);
+    if (same && same.file.root === f.root) {
+      docs.push(docAt(same, f.rel, f.abs, (x) => sandbox.displayFile(x)));
+      continue;
+    }
     try {
       const opened = await sandbox.open(f.abs);
-      docs.push(analyse(opened, sandbox.displayFile(opened)));
+      const doc = analyse(opened, sandbox.displayFile(opened));
+      byReal.set(f.real, doc);
+      docs.push(doc);
     } catch (e) {
       // The sandbox names the file as it was opened (absolute); show the project-relative path instead.
       skipped.push(`${f.path}: ${e instanceof UserError ? e.message.split(f.abs).join(f.path) : "could not be read"}`);

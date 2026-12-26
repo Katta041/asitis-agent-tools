@@ -17,7 +17,7 @@
 import path from "node:path";
 import { matchesAny } from "../config.js";
 import type { Doc } from "../doc.js";
-import { dp } from "../escape.js";
+import { dp, pasteable } from "../escape.js";
 import { inNotProjectFolder, inTestTree } from "../places.js";
 import { CODEX_SKILL_FILE, setsImplicitInvocation } from "../policy/codex-skill.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
@@ -205,7 +205,7 @@ function report(ctx: CheckContext, g: readonly Hit[]): void {
   } else if (h.kind === "cline") {
     what = `Cline also loads skills from ${dp(h.folder)} and doesn't read ${FIELD}, so it can still run this skill without being asked (tested with @cline/core 0.2.3). Cline has no manual-only setting; to keep it from using the skill at all, turn the skill off in Cline, which writes disabled: true here`;
   } else {
-    what = `Gemini CLI doesn't read ${FIELD}, so it still offers this skill to the model, though it asks you before activating it. It has no manual-only setting; to turn the skill off there, run gemini skills disable ${dp(h.name)} --scope workspace`;
+    what = `Gemini CLI doesn't read ${FIELD}, so it still offers this skill to the model, though it asks you before activating it. It has no manual-only setting; to turn the skill off there, run gemini skills disable${pasteable(h.name) ? ` ${h.name}` : ""} --scope workspace${pasteable(h.name) ? "" : " with its name"}`;
   }
   const names = rest.slice(0, NAMES_SHOWN).map((x) => dp(x.name)).join(", ");
   const more = rest.length ? `. ${rest.length} more skills in ${dp(h.folder)} have the same problem, listed here once: ${names}${rest.length > NAMES_SHOWN ? ` and ${rest.length - NAMES_SHOWN} more` : ""}` : "";

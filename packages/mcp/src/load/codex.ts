@@ -13,7 +13,7 @@
 import { VENDOR } from "../limits.js";
 import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, codexFile, dirOf, gitRootOf, within } from "./files.js";
+import { chainTo, codexFile, dirOf, gitRootOf, within, docTokens } from "./files.js";
 import { behaviour, DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile } from "./types.js";
 
@@ -58,7 +58,7 @@ export async function planCodex(ctx: LoadContext, cwd: string): Promise<LoadPlan
     }
     const left = cap - used;
     const isRoot = d === "" && f.rel === "AGENTS.md";
-    const whole = approxTokens(f.doc.text);
+    const whole = docTokens(f.doc);
     const over = f.bytes > left;
     const tokens = over ? approxTokens(f.doc.file.buf.subarray(0, left).toString("utf8")) : approxTokens(f.doc.file.buf.subarray(0, cap).toString("utf8"));
     const label = f.rel.endsWith("AGENTS.override.md") ? `${d === "" ? "root " : ""}AGENTS.override.md, read instead of AGENTS.md` : d === "" ? "root AGENTS.md" : `AGENTS.md for ${d}`;

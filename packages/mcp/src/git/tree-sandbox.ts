@@ -5,8 +5,8 @@
 // test/budget-diff.test.ts checks the two agree on real checkouts.
 
 import path from "node:path";
-import type { Stats } from "node:fs";
-import { ALIAS_MAX_ENTRIES, ALIAS_MAX_FILES, AMBIGUOUS_SKIP, followAgain, INSTRUCTION_FILES, SKIP_DIRS, type Deadline, type Found, type UnlintedLink, type WalkResult } from "../discover.js";
+import { statSync, type Stats } from "node:fs";
+import { ALIAS_MAX_ENTRIES, ALIAS_MAX_FILES, AMBIGUOUS_SKIP, followAgain, INSTRUCTION_FILES, linkKey, SKIP_DIRS, type Deadline, type Found, type UnlintedLink, type WalkResult } from "../discover.js";
 import { dp } from "../escape.js";
 import { classify, inMemoryFolder, isSteering } from "../kinds.js";
 import { CAPS } from "../limits.js";
@@ -25,7 +25,27 @@ function fakeStats(size: number, dir = false): Stats {
   return s as unknown as Stats;
 }
 
+/**
+ * Whether this disk finds a name written in another case (macOS and Windows by default). Told from the
+ * folder's own name; one without letters counts as no.
+ */
+function ignoresCase(dir: string): boolean {
+  const name = path.basename(dir);
+  const other = name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase();
+  if (other === name) return false;
+  try {
+    const a = statSync(dir);
+    const b = statSync(path.join(path.dirname(dir), other));
+    return a.ino === b.ino && a.dev === b.dev;
+  } catch {
+    return false;
+  }
+}
+
 export class TreeSandbox extends Sandbox {
+  /** A link to ../skills finds the folder Skills on such a disk, so it has to in the commit too. */
+  private readonly anyCase = ignoresCase(this.primary.real);
+
   private constructor(
     roots: Root[],
     opts: SandboxOptions,
@@ -66,7 +86,8 @@ export class TreeSandbox extends Sandbox {
           for (const d of done) tree = this.entries(tree).find((e) => e.name === d)?.sha ?? null;
           continue;
         }
-        const e = this.entries(tree).find((x) => x.name === part);
+        const here = this.entries(tree);
+        const e = here.find((x) => x.name === part) ?? (symlink && this.anyCase ? here.find((x) => x.name.toLowerCase() === part.toLowerCase()) : undefined);
         if (!e) return { state: "missing" };
         const last = i === pending.length - 1;
         if (e.type === "symlink" && (!last || followLast)) {
@@ -81,10 +102,10 @@ export class TreeSandbox extends Sandbox {
         if (!last) {
           if (e.type !== "dir" && e.type !== "submodule") return { state: "missing" };
           tree = e.type === "dir" ? e.sha : null;
-          done.push(part);
+          done.push(e.name);
           continue;
         }
-        done.push(part);
+        done.push(e.name);
         if (e.type === "dir" || e.type === "submodule") return { state: "dir", rel: done.join("/"), sha: e.type === "dir" ? e.sha : null, symlink };
         if (e.type === "symlink") return { state: "file", rel: done.join("/"), sha: null, symlink };
         return { state: "file", rel: done.join("/"), sha: e.sha, symlink };
@@ -249,6 +270,7 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
   interface Step { sha: string | null; real: string; rel: string; depth: number; trail: readonly string[] }
   const queue: Step[] = [{ sha: sb.rootTree, real: "", rel: "", depth: 0, trail: [] }];
   const again: Step[] = [];
+  const linked = new Set<string>();
   const visited = new Set<string>([""]);
   const unlintedAt = new Set<string>();
   let aliasEntries = 0;
@@ -262,11 +284,13 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
       return out;
     }
     const entries = [...(sha ? sb.repo.tree(sha) : [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const below: Step[] = [];
     for (const e of entries) {
       if (second) {
         if (++aliasEntries > ALIAS_MAX_ENTRIES || out.aliases.length >= ALIAS_MAX_FILES) {
           out.aliasCut = true;
           again.length = 0;
+          below.length = 0;
           break;
         }
       } else if (++out.entriesSeen > CAPS.walkMaxEntries || out.files.length >= CAPS.walkMaxFiles) {
@@ -303,13 +327,15 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
         }
         if (l.state === "dir") {
           childTrail = [real, ...trail];
+          const key = linkKey(childRel, l.rel);
           if (visited.has(l.rel)) {
-            if (!followAgain(childRel, l.rel, childTrail, "/")) {
+            if (key === null || linked.has(key) || !followAgain(childRel, l.rel, childTrail, "/")) {
               if (!second) out.skippedSymlinks++;
               continue;
             }
             childSecond = true;
           }
+          if (key !== null) linked.add(key);
           visited.add(l.rel);
           childReal = l.rel;
           isDir = true;
@@ -332,7 +358,7 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
           skippedDirs.push(childRel);
           continue;
         }
-        (childSecond ? again : queue).push({ sha: dirSha, real: childReal, rel: childRel, depth: depth + 1, trail: childTrail });
+        (second ? below : childSecond ? again : queue).push({ sha: dirSha, real: childReal, rel: childRel, depth: depth + 1, trail: childTrail });
         continue;
       }
       if (!isFile) continue;
@@ -345,6 +371,7 @@ export function walkTree(sb: TreeSandbox, opts: { deadline?: Deadline } = {}): W
       const f: Found = { path: sb.display(abs), rel: childRel, root, abs, real: path.join(root.real, ...childReal.split("/")), size };
       (second ? out.aliases : out.files).push(f);
     }
+    if (below.length) again.unshift(...below);
   }
   return out;
 }

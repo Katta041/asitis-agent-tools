@@ -10,7 +10,7 @@ import { planCursor } from "./cursor.js";
 import { planGemini } from "./gemini.js";
 import { planGrokTui } from "./grok.js";
 import { planKiro } from "./kiro.js";
-import { approxTokens } from "../tokens.js";
+import { docTokens } from "./files.js";
 import { DOC } from "./sources.js";
 import { PLAN_TOOLS, type LoadPlan, type LoadStep, type ToolId } from "./types.js";
 
@@ -27,7 +27,7 @@ function planSimple(ctx: LoadContext, tool: "windsurf" | "cline", cwd: string): 
   const devinGlobal = ctx.docs.some((d) => d.file.rel === ".devin/global_rules.md");
   const steps: LoadStep[] = ctx.docs
     .filter((d) => pick(d.kind.kind, d.kind.load) && !(tool === "windsurf" && devinGlobal && d.file.rel === ".windsurf/global_rules.md"))
-    .map((d) => ({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(d.text), scope: "", counted: true, basis: "documented", source: tool === "windsurf" ? DOC.windsurf : DOC.cline, note: tool === "windsurf" ? "always-on rule" : "rule" }) as LoadStep);
+    .map((d) => ({ path: d.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(d), scope: "", counted: true, basis: "documented", source: tool === "windsurf" ? DOC.windsurf : DOC.cline, note: tool === "windsurf" ? "always-on rule" : "rule" }) as LoadStep);
   return { tool, cwd, steps, skipped: [], warnings: [], notes: [] };
 }
 
@@ -40,13 +40,22 @@ function ordered(p: LoadPlan): LoadPlan {
   return { ...p, steps };
 }
 
+/** Files a tool looks for by name in a folder, which a link to another folder cannot move. */
+const BY_NAME = new Set(["claude-md", "agents-md", "agents-override", "gemini-md"]);
+
 /**
- * One file reached through two paths (.cursor/rules/a and b linked to one folder, or
- * copilot-instructions.md linked to AGENTS.md) counts once for a tool: the first launch step is
- * counted, the later steps are listed but left out of the totals, and a path the tool does not read is
- * not listed as "not loaded" when the same file loads through another one.
+ * One file reached through two paths (.cursor/rules/a and b linked to one folder). What the tools do:
+ * - Claude Code lists a skill linked twice once (load/claude.ts). For its rules and CLAUDE.md files, and for
+ *   the other tools, once is assumed: the first launch step counts and the later ones are only listed.
+ * - Codex loads it once per path: with pkg/AGENTS.md linked to ../AGENTS.md, `codex debug prompt-input`
+ *   (0.179.0, 26 December 2026) prints the text twice, and three times one folder further down.
+ * - Copilot CLI's changelog says it avoids "sending duplicate custom instruction files", and the reporter of
+ *   github/copilot-cli issue 5762 counted a symlinked file once on 1.0.125. The docs don't say, and I
+ *   haven't run it, so once is marked as assumed.
+ * A path a tool does not read is not listed as "not loaded" when the same file loads through another one.
  */
-function oncePerFile(ctx: LoadContext, p: LoadPlan): LoadPlan {
+function repeatedFiles(ctx: LoadContext, p: LoadPlan): LoadPlan {
+  if (p.tool === "codex") return p;
   const reals = new Map<string, string>();
   for (const d of ctx.docs) {
     reals.set(d.path, d.file.real);
@@ -63,13 +72,16 @@ function oncePerFile(ctx: LoadContext, p: LoadPlan): LoadPlan {
       if (s.counted || s.trigger !== "launch") first.set(key, s.path);
       return s;
     }
-    const out = s.trigger === "launch" && s.counted ? { ...s, counted: false, note: `the same file as ${before}, counted once` } : s;
+    const out = s.trigger === "launch" && s.counted ? { ...s, basis: "assumed" as const, counted: false, note: `the same file as ${before}, counted once` } : s;
     repeats.add(out);
     return out;
   });
   const loaded = new Set(p.steps.filter((s) => s.kind === "file" || s.kind === "import").map((s) => fileOf(s.path)));
   const seen = new Set<string>();
+  // With some links not followed, a rule or skill may load through one of those.
+  const unsure = new Set(ctx.walk.aliasCut ? ctx.docs.filter((d) => !BY_NAME.has(d.kind.kind)).flatMap((d) => [d.path, d.file.rel]) : []);
   const skipped = p.skipped.filter((s) => {
+    if (unsure.has(s.path)) return false;
     const key = fileOf(s.path);
     if (reals.has(s.path) && (loaded.has(key) || seen.has(key))) return false;
     seen.add(key);
@@ -79,7 +91,7 @@ function oncePerFile(ctx: LoadContext, p: LoadPlan): LoadPlan {
 }
 
 export async function plan(ctx: LoadContext, cwd: string, tool: ToolId): Promise<LoadPlan> {
-  return oncePerFile(ctx, ordered(await planOne(ctx, cwd, tool)));
+  return repeatedFiles(ctx, ordered(await planOne(ctx, cwd, tool)));
 }
 
 async function planOne(ctx: LoadContext, cwd: string, tool: ToolId): Promise<LoadPlan> {

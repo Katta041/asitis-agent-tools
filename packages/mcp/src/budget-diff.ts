@@ -6,6 +6,8 @@
 import path from "node:path";
 import { budgetFromContext, budgetOf, type ProjectBudget } from "./budget.js";
 import type { Deadline } from "./discover.js";
+import type { Doc } from "./doc.js";
+import { pasteable } from "./escape.js";
 import { TOOL_NAME } from "./kinds.js";
 import { scopeOf } from "./load/files.js";
 import { loadContext, plan, type LoadContext, type ToolId } from "./load/index.js";
@@ -63,7 +65,9 @@ const name = (t: string): string => TOOL_NAME[t] ?? t;
 const short = (sha: string): string => sha.slice(0, 7);
 
 /** "git fetch origin main" for a name or SHA; a rev with ~ or ^ steps cannot be fetched by name. */
-const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow (or git fetch origin ${rev})`);
+const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow${pasteable(rev) ? ` (or git fetch origin ${rev})` : ""}`);
+/** "git fetch origin main", or without the name when a shell could read something else in it. */
+const fetchRef = (ref: string): string => (pasteable(ref) ? `git fetch origin ${ref}` : "git fetch origin");
 
 function missingMessage(repo: GitRepo, flag: string, rev: string): string {
   if (repo.skippedAlternates) return `${flag} ${rev}: this clone borrows objects from another repository (objects/info/alternates), which asitis does not read; run git repack -a -d to copy them in, then try again`;
@@ -90,8 +94,8 @@ function resolveRev(repo: GitRepo, flag: string, rev: string): string {
   const ref = side.replace(/[~^].*$/, "") || "HEAD";
   if (ref === "HEAD" || ref === "@") throw new UserError(`${flag} ${rev}: HEAD does not point at a commit here; make a first commit, or check out a branch that has one`);
   const which = ref === rev ? "" : `${ref} is `;
-  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run git fetch origin ${ref}`);
-  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run git fetch origin ${ref} first`);
+  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchRef(ref)}`);
+  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run ${fetchRef(ref)} first`);
 }
 
 /**
@@ -193,13 +197,23 @@ function toolIds(...budgets: ProjectBudget[]): string[] {
 
 /** Subfolders whose steering files differ between the two sides: where a session start can change. */
 function changedFolders(base: LoadContext, head: LoadContext): string[] {
-  const texts = new Map<string, string>();
-  for (const d of base.docs) texts.set(d.file.rel, d.text);
+  const texts = new Map<string, Doc>();
+  for (const d of base.docs) texts.set(d.file.rel, d);
+  // One comparison per pair of files, however many paths lead to them.
+  const known = new Map<object, Map<object, boolean>>();
+  const sameText = (a: Doc, b: Doc): boolean => {
+    let row = known.get(a.lines);
+    if (!row) known.set(a.lines, (row = new Map()));
+    let same = row.get(b.lines);
+    if (same === undefined) row.set(b.lines, (same = a.text === b.text));
+    return same;
+  };
   const dirs = new Set<string>();
   const seen = new Set<string>();
   for (const d of head.docs) {
     seen.add(d.file.rel);
-    if (texts.get(d.file.rel) !== d.text) dirs.add(scopeOf(d.file.rel));
+    const was = texts.get(d.file.rel);
+    if (!was || !sameText(was, d)) dirs.add(scopeOf(d.file.rel));
   }
   for (const d of base.docs) if (!seen.has(d.file.rel)) dirs.add(scopeOf(d.file.rel));
   dirs.delete("");

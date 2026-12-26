@@ -26,9 +26,8 @@
 //   folders between, and along the paths of files they work with. CLAUDE.md, .claude/CLAUDE.md and
 //   CLAUDE.local.md are read when chat.useClaudeMdFile is on.
 
-import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, dirOf, join, scopeOf, within } from "./files.js";
+import { chainTo, dirOf, join, scopeOf, within, docTokens } from "./files.js";
 import { patternList } from "./glob.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
@@ -44,7 +43,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   const primary = ctx.docs.filter((d) => d.file.root === ctx.sandbox.primary);
 
   const repo = await files.docIn(join(cwd, ".github"), "copilot-instructions.md");
-  if (repo) steps.push({ path: repo.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(repo.text), scope: cwd, counted: true, ...behaviour(TOOL, "repo-instructions", "documented", DOC.githubRepoInstructions), note: "repository instructions" });
+  if (repo) steps.push({ path: repo.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(repo), scope: cwd, counted: true, ...behaviour(TOOL, "repo-instructions", "documented", DOC.githubRepoInstructions), note: "repository instructions" });
   for (const rel of ctx.names ?? []) {
     if (!rel.endsWith(".github/copilot-instructions.md") || rel === join(cwd, ".github/copilot-instructions.md")) continue;
     skipped.push({ path: rel, reason: "Copilot reads .github/copilot-instructions.md only at the workspace root", ...behaviour(TOOL, "repo-instructions", "documented", DOC.githubRepoInstructions) });
@@ -53,18 +52,18 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   // Copilot harness: AGENTS.md from the root down to the start folder, no setting needed.
   for (const d of chainTo(cwd)) {
     const a = await files.docIn(d, "AGENTS.md");
-    if (a) steps.push({ path: a.path, kind: "file", trigger: "launch", when: "at launch", tokens: approxTokens(a.text), scope: d, counted: true, ...behaviour(TOOL, "agents-md-harness", "documented", DOC.vscodeInstructionsRef), note: d === cwd ? "AGENTS.md (the deprecated Local harness needs chat.useAgentsMdFile)" : `AGENTS.md in ${d || "the repository root"}, above the start folder` });
+    if (a) steps.push({ path: a.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(a), scope: d, counted: true, ...behaviour(TOOL, "agents-md-harness", "documented", DOC.vscodeInstructionsRef), note: d === cwd ? "AGENTS.md (the deprecated Local harness needs chat.useAgentsMdFile)" : `AGENTS.md in ${d || "the repository root"}, above the start folder` });
   }
   // Not a Copilot harness format: only the deprecated Local harness reads these, with a setting.
   for (const [dir, name] of [[cwd, "CLAUDE.md"], [join(cwd, ".claude"), "CLAUDE.md"], [cwd, "CLAUDE.local.md"]] as const) {
     const c = await files.docIn(dir, name);
-    if (c) steps.push({ path: c.path, kind: "file", trigger: "setting", when: "only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness does not read it", tokens: approxTokens(c.text), scope: cwd, counted: false, ...behaviour(TOOL, "claude-md-local", "documented", DOC.vscodeInstructionsRef), note: "Claude instruction file" });
+    if (c) steps.push({ path: c.path, kind: "file", trigger: "setting", when: "only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness does not read it", tokens: docTokens(c), scope: cwd, counted: false, ...behaviour(TOOL, "claude-md-local", "documented", DOC.vscodeInstructionsRef), note: "Claude instruction file" });
   }
   for (const d of primary) {
     if (!d.file.rel.endsWith("AGENTS.md") || d.file.rel.includes(".claude/")) continue;
     const dir = dirOf(d.file.rel);
     if (within(cwd, dir)) continue;
-    if (within(dir, cwd)) later.push({ path: d.path, kind: "file", trigger: "on-read", when: `when the agent works with a file in ${dir}`, tokens: approxTokens(d.text), scope: dir, counted: false, ...behaviour(TOOL, "agents-nested", "documented", DOC.vscodeInstructionsRef), note: "nested AGENTS.md (the deprecated Local harness also needs chat.useNestedAgentsMdFiles)" });
+    if (within(dir, cwd)) later.push({ path: d.path, kind: "file", trigger: "on-read", when: `when the agent works with a file in ${dir}`, tokens: docTokens(d), scope: dir, counted: false, ...behaviour(TOOL, "agents-nested", "documented", DOC.vscodeInstructionsRef), note: "nested AGENTS.md (the deprecated Local harness also needs chat.useNestedAgentsMdFiles)" });
     else skipped.push({ path: d.path, reason: `in ${dir}, which is not the workspace folder, above it or below it`, ...behaviour(TOOL, "agents-nested", "documented", DOC.vscodeInstructionsRef) });
   }
 
@@ -77,7 +76,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     }
     const data = d.frontmatter.present ? d.frontmatter.data : null;
     const applyTo = data ? patternList(data["applyTo"]) : [];
-    const tokens = approxTokens(d.text);
+    const tokens = docTokens(d);
     if (applyTo.length) {
       const m = countMatches(ctx, applyTo, [cwd, scopeOf(d.file.rel)]);
       later.push({ path: d.path, kind: "file", trigger: "on-match", when: `when the agent works with a file matching ${applyTo.slice(0, 5).join(", ")}${applyTo.length > 5 ? ", ..." : ""}`, patterns: applyTo, matches: m.count, tokens, scope: cwd, counted: false, ...behaviour(TOOL, "applyTo", "documented", DOC.vscodeInstructionsRef), note: "instructions with applyTo" });

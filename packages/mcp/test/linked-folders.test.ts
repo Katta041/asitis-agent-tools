@@ -148,6 +148,31 @@ describe("one file counts once for one tool", () => {
     expect(p.steps.find((s) => !s.counted && s.trigger === "launch")!.note).toMatch(/the same file as/);
   });
 
+  // codex debug prompt-input 0.179.0 prints the text once per path here, so twice in pkg and three times in pkg/deep.
+  test("Codex loads a linked AGENTS.md once per path, and the 32 KiB limit counts each", async () => {
+    const small = project({ "AGENTS.md": "Use tabs everywhere.\n" }, { "pkg/AGENTS.md": "../AGENTS.md", "pkg/deep/AGENTS.md": "../../AGENTS.md" });
+    expect(totals(await plans(small, "codex", "pkg")).launchSteps).toBe(2);
+    expect(totals(await plans(small, "codex", "pkg/deep")).launchSteps).toBe(3);
+    const big = await plans(project({ "AGENTS.md": "Use tabs here.\n".repeat(1400) }, { "pkg/AGENTS.md": "../AGENTS.md" }), "codex", "pkg");
+    expect(totals(big).cutSteps).toBe(1);
+  });
+
+  test("a rule file Cursor loads through its other path is not called stray", async () => {
+    const rule = "---\nalwaysApply: true\n---\n\nUse tabs.\n";
+    const lint = async (root: string): Promise<string[]> => (await lintProject(await Sandbox.create([root]), { deadline: new Deadline(60_000) })).results.flatMap((r) => r.issues.filter((i) => i.rule === "mdc-outside-rules").map(() => r.path));
+    expect(await lint(project({ "shared/r.mdc": rule }, { ".claude/rules/a": "../../shared", ".cursor/rules/a": "../../shared" }))).toEqual([]);
+    expect(await lint(project({ ".claude/rules/r.mdc": rule }, { ".cursor/rules/r.mdc": "../../.claude/rules/r.mdc" }))).toEqual([]);
+    expect(await lint(project({ ".claude/rules/r.mdc": rule }))).toHaveLength(1);
+    // Named on the command line, as pre-commit does.
+    const named = async (links: Record<string, string>): Promise<string> => {
+      let out = "";
+      await run(["lint", ".claude/rules/a/r.mdc"], { out: (x) => void (out += x), err: () => {}, cwd: project({ "shared/r.mdc": rule }, links), nodeVersion: process.versions.node, debug: false });
+      return out;
+    };
+    expect(await named({ ".claude/rules/a": "../../shared", ".cursor/rules/a": "../../shared" })).not.toContain("mdc-outside-rules");
+    expect(await named({ ".claude/rules/a": "../../shared" })).toContain("mdc-outside-rules");
+  });
+
   test("CLAUDE.md and .claude/CLAUDE.md linked to AGENTS.md", async () => {
     const root = project({ "AGENTS.md": "Use tabs everywhere.\n" }, { "CLAUDE.md": "AGENTS.md", ".claude/CLAUDE.md": "../AGENTS.md" });
     const p = await plans(root, "claude-code");
@@ -197,6 +222,19 @@ describe("links that must not be followed", () => {
     }
     const root = project(files, { ...links, ".claude/skills": "../pool", ".agents/skills": "../pool" });
     const t0 = Date.now();
+    const small = await walk(await Sandbox.create([root]), { deadline: new Deadline(60_000) });
+    expect(small.aliasCut).toBe(false);
+    expect(small.aliases.length).toBeLessThan(500);
+    expect(Date.now() - t0).toBeLessThan(30_000);
+  });
+
+  test("when there are too many second links, every output says it was cut and nothing is called not loaded", async () => {
+    const files: Record<string, string> = { "docs/.cursor/notes.mdc": "Use tabs.\n" };
+    const links: Record<string, string> = {};
+    for (let i = 0; i < 110; i++) files[`big/s${i}/SKILL.md`] = skill(`s${i}`);
+    for (let i = 0; i < 120; i++) links[`packages/p${i}/.claude/skills`] = "../../../big";
+    const root = project(files, links);
+    const t0 = Date.now();
     const w = await walk(await Sandbox.create([root]), { deadline: new Deadline(60_000) });
     expect(w.aliasCut).toBe(true);
     expect(w.truncated).toBe(false); // the main walk was complete, so a lint is not partial
@@ -208,8 +246,41 @@ describe("links that must not be followed", () => {
     for (const args of [["loads"], ["loads", "--all"], ["budget"]]) {
       out = "";
       expect(await run(args, io)).toBe(0);
-      expect(out, args.join(" ")).toMatch(/too many symlinks/);
+      expect(out, args.join(" ")).toMatch(/Truncated: .*too many symlinks/i);
+      expect(out, args.join(" ")).not.toMatch(/are outside \.claude\/skills/);
     }
+    for (const args of [["loads", "--format", "json"], ["budget", "--format", "json"]]) {
+      let json = "";
+      expect(await run(args, { ...io, out: (t) => void (json += t), err: () => {} })).toBe(0);
+      expect((JSON.parse(json) as { truncated: boolean }).truncated, args.join(" ")).toBe(true);
+    }
+    out = "";
+    await run(["lint"], { ...io, tty: true });
+    expect(out).toMatch(/too many symlinks/);
+    expect(out).not.toMatch(/See which:|mdc-outside-rules/);
+  });
+
+  test("junk links leave the places a tool reads alone", async () => {
+    const files: Record<string, string> = {};
+    const links: Record<string, string> = { ".claude/skills": "../big" };
+    for (let i = 0; i < 60; i++) files[`big/s${i}/SKILL.md`] = skill(`s${i}`);
+    for (let i = 0; i < 400; i++) { links[`.claude/a${i}`] = "../big"; links[`.agents/rules/r${i}`] = "../../big"; }
+    const root = project(files, links);
+    const w = await walk(await Sandbox.create([root]));
+    expect(w.aliasCut).toBe(false);
+    expect(w.aliases.length).toBeLessThan(200);
+    const p = await plans(root, "claude-code");
+    expect(launch(p)).toEqual(["Skill listing (60 entries)"]);
+    expect(p.warnings.join("\n")).not.toMatch(/does not load/);
+  });
+
+  test("seven tool folders linked to 350 skills fit", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 350; i++) files[`skills/s${i}/SKILL.md`] = skill(`s${i}`);
+    const root = project(files, Object.fromEntries(["agents", "claude", "codex", "cursor", "gemini", "github", "kiro"].map((t) => [`.${t}/skills`, "../skills"])));
+    const w = await walk(await Sandbox.create([root]));
+    expect([w.aliasCut, w.files.length + w.aliases.length]).toEqual([false, 8 * 350]);
+    expect(launch(await plans(root, "claude-code"))).toEqual(["Skill listing (350 entries)"]);
   });
 
   test("followAgain: agent folders only, never into its own parents, with either separator", () => {
@@ -278,6 +349,15 @@ describe.skipIf(!hasGit || process.platform === "win32")("budget --base reads a 
     expect(tree.skippedSymlinks).toBe(real.skippedSymlinks);
     expect(await budgetFromContext(await loadContext(sb, undefined, tree))).toEqual(await budgetFromContext(await loadContext(disk)));
     repo.close();
+  });
+
+  test("a link written in another case finds the folder in the commit too, if the disk does", async () => {
+    const root = project({ "Skills/a/SKILL.md": skill("a") }, { ".claude/skills": "../skills" });
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "c");
+    const r = spawnSync(process.execPath, [CLI, "budget", "--base", "HEAD", "--format", "json"], { cwd: root, encoding: "utf8" });
+    expect((JSON.parse(r.stdout) as { changed: boolean }).changed).toBe(false);
   });
 
   test("adding the .agents/skills link next to .claude/skills changes nothing for Claude Code", async () => {
