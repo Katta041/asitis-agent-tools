@@ -4,6 +4,18 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-27
+
+### Added
+- `/asitis:md-lint config` finds "never" rules in CLAUDE.md that no permission rule or hook backs up, and gives the exact rule to add.
+
+### Fixed
+- Skills reached through two links to the same folder are counted as loaded.
+- Fewer false alarms, and repeated findings are grouped.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.18. The MCP tools are the same as in 0.4.17.
+
 ## [0.4.17] - 2026-12-26
 
 ### Fixed

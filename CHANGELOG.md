@@ -4,6 +4,28 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-27
+
+Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, adds a check for "never" rules that nothing enforces, and removes the false alarms I could confirm on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
+
+### Added
+- `rule-not-enforced`, with `--include config`: a line in CLAUDE.md or a Claude Code rules file that forbids a command or a path ("never force push", "don't edit `dist/`") gets a note when the project's `.claude/settings.json` has no deny or ask rule for it and no PreToolUse hook that could see it. The note has the exact rule to add and what that rule won't stop. It's a warning when an allow rule or `defaultMode: acceptEdits` pre-approves the thing. "Not without asking" is reported only when the settings take away the prompt. I tried the kinds of rule it suggests on Claude Code 2.1.357.
+- In a terminal, `asitis lint` ends with what your agents load at the start of a session, and a clean run names the files it checked, up to five.
+- `sec-remote-exec` finds a shell inside a substitution after a download, such as `curl ... | echo $(bash|cat)`.
+
+### Changed
+- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
+- `asitis loads` prints a short summary per agent. `--all` or `--tool` lists every file, without the old 60-step cut.
+- With no steering files but a `.claude/settings.json`, `.mcp.json` or similar, `asitis lint` says so and gives the command that checks them.
+- The README's try-it commands don't pin a version anymore, so they work in repos that make npm wait before taking a new release. Keep the pin in CI, hooks and configs.
+
+### Fixed
+- When `.claude/skills` and `.agents/skills` both link to one folder, `loads`, `budget` and the lint count it for every agent that reads either link, and never twice for one agent. 0.4.17 said Claude Code didn't load those skills. The same goes for linked commands, agents, rules, CLAUDE.md and AGENTS.md.
+- Fewer false alarms in the security rules: a scanner's own regexes, tables that list what a scanner looks for, `curl --netrc` logins, and MCP servers whose exact version is in `package.json`.
+- `duplicate-rule` skips table borders, bare JSON settings and HTTP headers shared by two endpoints.
+- `stale-path` skips paths the file says may not exist yet ("if available", "TBD", "should live in", "Check for:").
+- `description-truncated` is only reported for skills Claude Code loads. `agents-md-shadowed` is a note when AGENTS.md itself sends Claude to CLAUDE.md, and `plugin-claude-md-ignored` is a note for a plugin copied into a skills folder.
+
 ## [0.4.17] - 2026-12-26
 
 I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm.

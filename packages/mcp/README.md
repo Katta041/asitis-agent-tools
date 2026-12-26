@@ -29,7 +29,7 @@ Requires Node 22.13 or later. Always pin the version; never use `@latest` in an 
 Check that it runs:
 
 ```bash
-npx -y @asitis/mcp@0.4.17 --version
+npx -y @asitis/mcp@0.4.18 --version
 ```
 
 ### Claude Code
@@ -37,7 +37,7 @@ npx -y @asitis/mcp@0.4.17 --version
 Run this in your project folder:
 
 ```bash
-claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.4.17 --root "$PWD"
+claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.4.18 --root "$PWD"
 ```
 
 Or install the [Claude Code plugin](https://github.com/Katta041/asitis-agent-tools/blob/main/plugins/asitis/README.md), which adds a byte-clean editing skill, `/asitis:md-lint`, `/asitis:md-budget` and an optional guard hook, and runs this server under Node's permission model:
@@ -56,7 +56,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -71,7 +71,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -89,7 +89,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
     "asitis": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -102,7 +102,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
 ```toml
 [mcp_servers.asitis]
 command = "npx"
-args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
+args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
 ```
 
 ### Gemini CLI
@@ -114,7 +114,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -125,7 +125,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.17", "--root", "/absolute/path/to/
 Run the file directly under Node's permission model so Node itself denies writes and child processes (and network access on Node 25 and later):
 
 ```bash
-npm install -g @asitis/mcp@0.4.17
+npm install -g @asitis/mcp@0.4.18
 node --permission \
   --allow-fs-read="$(npm root -g)/@asitis/mcp" \
   --allow-fs-read=/absolute/path/to/project \
@@ -182,7 +182,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.17
+      - uses: Katta041/asitis-agent-tools@v0.4.18
 ```
 
 **pre-commit.** Lints only the staged steering files:
@@ -190,7 +190,7 @@ jobs:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.4.17
+    rev: v0.4.18
     hooks:
       - id: asitis-lint
 ```
@@ -205,7 +205,7 @@ This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit beh
 
 ```text
 $ npx -y asitis sends convex-backend-skill
-asitis sends 0.4.17  convex-backend-skill
+asitis sends 0.4.18  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 
 SENDS DATA OUT

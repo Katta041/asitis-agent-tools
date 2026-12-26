@@ -17,7 +17,7 @@ Report the result to the user in this order, and keep it short:
 2. Hidden-content findings first (`hidden-instruction`, `invisible-char`, `bidi-control`, `hidden-styled-text`), under the heading **Hidden content**. These can steer an agent without the user seeing them.
 3. Then errors, then warnings, as a bullet list. One bullet per finding, written as `` `path:line` rule: message ``, for example:
    - `CLAUDE.md:4` broken-import: "@docs/missing.md" is read as an import but the file does not exist.
-4. Notes (info) in one closing line, such as `Also 2 notes (unknown frontmatter keys).`, unless the user asks for them.
+4. Notes (info) in one closing line, such as `Also 2 notes (unknown frontmatter keys).`, unless the user asks for them. The exception is `rule-not-enforced`: give each one its own bullet with the permission rules the message says to add, copied exactly, because the rule text is the fix.
 5. For each error, one sentence on how to fix it.
 6. If the result ends with notices (a skill scan summary, a config that asks for a scan), give them in one line each.
 7. If you ran without `include`, end with one line: `To also check skill scripts and agent config (settings.json, .mcp.json), run /asitis:md-lint skills config.`
