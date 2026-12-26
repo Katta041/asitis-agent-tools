@@ -59,7 +59,7 @@ describe("a prohibition with nothing behind it", () => {
     const fs = await text("- Never force push.");
     expect(fs).toHaveLength(1);
     expect(fs[0]).toMatchObject({ severity: "note", path: "CLAUDE.md", line: 3, category: "config" });
-    expect(fs[0]!.message).toContain('"Bash(git push *--force*)", "Bash(git push -f*)", "Bash(git push * -f*)" to permissions.deny in .claude/settings.json');
+    expect(fs[0]!.message).toContain('"Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f *)", "Bash(git push * -f)", "Bash(git push * -f *)" to permissions.deny in .claude/settings.json');
     expect(fs[0]!.message).toContain("git -C . push and sh -c are not matched");
     expect(fs[0]!.message).toContain("this project (it has no .claude/settings.json)");
   });
@@ -82,14 +82,14 @@ describe("a prohibition with nothing behind it", () => {
     ["NEVER push to main.", ['Bash(git push * main)', 'Bash(git push * main *)']],
     ["Never push directly to `master`", ['Bash(git push * master)', 'Bash(git push * master *)']],
     ["**Never commit or push directly to main** - open a PR.", ['Bash(git push * main)', 'Bash(git push * main *)']],
-    ["Do not run `git push --force`.", ["Bash(git push *--force*)", "Bash(git push -f*)", "Bash(git push * -f*)"]],
+    ["Do not run `git push --force`.", ["Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f *)", "Bash(git push * -f)", "Bash(git push * -f *)"]],
     ["Never skip pre-commit hooks (`--no-verify`).", ["Bash(git commit *--no-verify*)", "Bash(git push *--no-verify*)"]],
-    ["Never use `rm -rf`.", ["Bash(rm *-rf*)", "Bash(rm *-fr*)"]],
+    ["Never use `rm -rf`.", ["Bash(rm -rf *)", "Bash(rm -fr *)"]],
     ["Never use `npx`.", ["Bash(npx *)"]],
     ["Do not use npm or yarn.", ["Bash(npm *)", "Bash(yarn *)"]],
     ["Never use sudo.", ["Bash(sudo *)"]],
     ["Never `git stash`; use a temp commit.", ["Bash(git stash *)"]],
-    ["Do not run `docker compose down -v`.", ["Bash(docker compose down -v*)", "Bash(docker compose down * -v*)"]],
+    ["Do not run `docker compose down -v`.", ["Bash(docker compose down -v *)"]],
     ["Never run `./scripts/deploy.sh`.", ["Bash(./scripts/deploy.sh *)"]],
     ["Do not push.", ["Bash(git push *)"]],
     ["Never run `rm -rf build/`.", ["Bash(rm -rf build/ *)"]],
@@ -157,7 +157,7 @@ describe("paths", () => {
 
   test("a build folder that is not checked in still gets a rule, at any depth", async () => {
     const fs = await text("Do not edit `dist/`; it is built.");
-    expect(fs[0]!.message).toContain('"Edit(dist/**)"');
+    expect(fs[0]!.message).toContain('"Edit(/dist/**)"');
   });
 
   test("a glob is kept as written", async () => {
@@ -201,7 +201,7 @@ describe("never without asking", () => {
     expect(fs).toHaveLength(1);
     expect(fs[0]!.severity).toBe("warning");
     expect(fs[0]!.message).toContain('permissions.defaultMode "acceptEdits" in .claude/settings.json lets file edits through without a prompt');
-    expect(fs[0]!.message).toContain('add "Edit(gradle/**)" to permissions.ask');
+    expect(fs[0]!.message).toContain('add "Edit(/gradle/**)" to permissions.ask');
     expect(await text("Never push without asking.", mode)).toEqual([]);
     // rm is one of the commands acceptEdits runs unprompted.
     expect(await text("Do not run `rm -rf` without explicit approval.", mode)).toHaveLength(1);
@@ -239,7 +239,7 @@ describe("defaultMode and flat prohibitions", () => {
     const fs = await text("Never edit `dist/`.", settings({ permissions: { defaultMode: "acceptEdits" } }));
     expect(fs[0]!.severity).toBe("warning");
     expect(fs[0]!.message).toContain('permissions.defaultMode "acceptEdits"');
-    expect(fs[0]!.message).toContain('add "Edit(dist/**)" to permissions.deny');
+    expect(fs[0]!.message).toContain('add "Edit(/dist/**)" to permissions.deny');
   });
 
   test("acceptEdits does not touch a command rule; the mode is not mentioned", async () => {
@@ -473,7 +473,7 @@ describe("a deny or ask rule that has to do with it keeps the check quiet", () =
     ["Don't edit `.env`.", "Read(./.env)"],
     ["Don't edit `.env`.", "Edit"],
     ["Never read `.env`.", "Read(.env*)"],
-    ["Do not edit `dist/`.", "Edit(dist/**)"],
+    ["Do not edit `dist/`.", "Edit(/dist/**)"],
     ["Do not edit `dist/`.", "Edit(./dist/**)"],
   ])("%s with %s", async (line, rule) => {
     expect(await text(line, deny(rule))).toEqual([]);
@@ -483,7 +483,7 @@ describe("a deny or ask rule that has to do with it keeps the check quiet", () =
   test("a rule about something else does not count", async () => {
     expect(await text("Never force push.", deny("Bash(rm -rf *)", "Bash(git reset --hard:*)", "Read(./.env)", "WebFetch"))).toHaveLength(1);
     expect(await text("Never run `terraform apply`.", deny("Bash(terraform destroy:*)"))).toHaveLength(1);
-    expect(await text("Don't edit `.env`.", deny("Edit(dist/**)", "Bash(cat .envrc)"))).toHaveLength(1);
+    expect(await text("Don't edit `.env`.", deny("Edit(/dist/**)", "Bash(cat .envrc)"))).toHaveLength(1);
   });
 
   test("an Edit rule does not cover a read, and an allow rule covers nothing", async () => {
@@ -511,7 +511,7 @@ describe("an allow rule that pre-approves the forbidden command", () => {
     expect(fs).toHaveLength(1);
     expect(fs[0]!.severity).toBe("warning");
     expect(fs[0]!.message).toContain(`"${rule}" in permissions.allow (.claude/settings.json) pre-approves what this line forbids`);
-    expect(fs[0]!.message).toContain("deny and ask win over allow");
+    expect(fs[0]!.message).toContain("win over allow");
   });
 
   test("an allow rule for one spelling of the command is enough", async () => {
@@ -580,7 +580,7 @@ describe("a hook that could enforce it: not judged, and said so", () => {
     const r = await run({ "CLAUDE.md": "Never force push.\n", ".claude/settings.json": '{ "permissions": { "deny": [' });
     expect(r.findings).toEqual([]);
     expect(r.notes).toHaveLength(1);
-    expect(r.notes[0]).toContain(".claude/settings.json could not be read as JSON");
+    expect(r.notes[0]).toContain(".claude/settings.json could not be read (too large, or not valid JSON)");
   });
 });
 
@@ -591,26 +591,27 @@ describe("output stays small", () => {
     expect(await lint({ "CLAUDE.md": MANY.slice(0, 3).join("\n\n") + "\n" })).toHaveLength(3);
   });
 
-  test("more than three become one finding that lists lines and rules", async () => {
+  test("more than three are listed six to a finding, with lines and rules", async () => {
     const fs = await lint({ "CLAUDE.md": MANY.join("\n\n") + "\n" });
-    expect(fs).toHaveLength(1);
+    expect(fs).toHaveLength(2);
     expect(fs[0]).toMatchObject({ severity: "note", line: 1 });
-    expect(fs[0]!.message).toMatch(/^8 rules in this file forbid a command or a path/);
+    expect(fs[0]!.message).toMatch(/^6 of the 8 rules in this file that forbid a command or a path/);
     expect(fs[0]!.message).toContain('line 5 "Bash(terraform apply *)"');
-    expect(fs[0]!.message).toContain("and 2 more");
-    expect(fs[0]!.message).toContain('or to permissions.ask where marked "ask"');
-    expect(fs[0]!.message.length).toBeLessThan(1200);
+    expect(fs[1]!.message).toMatch(/^2 of the 8 rules/);
+    expect(fs[1]!.message).toContain('"Read(secrets.json)" (ask)');
+    expect(fs[1]!.message).toContain('or to permissions.ask where marked "ask"');
+    for (const f of fs) expect(f.message.length).toBeLessThan(1300);
   });
 
   test("the same rule twice in a file is reported once", async () => {
     expect(await lint({ "CLAUDE.md": "Never force push.\n\n## Git\n\n- Never force-push.\n" })).toHaveLength(1);
   });
 
-  test("200 rule lines give one finding", async () => {
+  test("200 rule lines give 34 small findings", async () => {
     const body = Array.from({ length: 200 }, (_, i) => `- Never run \`make target${i}\`.`).join("\n");
     const fs = await lint({ "CLAUDE.md": body + "\n" });
-    expect(fs).toHaveLength(1);
-    expect(fs[0]!.message.length).toBeLessThan(1200);
+    expect(fs).toHaveLength(34);
+    for (const f of fs) expect(f.message.length).toBeLessThan(1300);
   });
 
   test("an asitis-disable comment suppresses it", async () => {
@@ -682,7 +683,8 @@ describe("parsing", () => {
   });
 
   test("a rule after a reason and a dash", () => {
-    expect(parse("- **`refs/stash`.** Shared across every worktree of this repo \u2014 never `git stash`.")).toHaveLength(1);
+    // The text before the dash could as well be a scope ("Reviewers", "On staging"), so this is left alone.
+    expect(parse("- **`refs/stash`.** Shared across every worktree of this repo \u2014 never `git stash`.")).toEqual([]);
   });
 
   test("malformed settings shapes don't throw", () => {

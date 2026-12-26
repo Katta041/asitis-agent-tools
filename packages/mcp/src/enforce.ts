@@ -14,7 +14,18 @@
 //   FOO=1 git push, timeout 5 git push, /usr/bin/git push, command git push, env git push,
 //   echo "$(git push)" and a for loop around it. It did not block git -C . push, git -c k=v push or
 //   sh -c 'git push'. Bash(git push:*) behaved the same.
-// - Bash(git push *--force*) blocked --force anywhere and --force-with-lease, not -f.
+// - (27 December, after review) The force-push set now suggested, Bash(git push *--force),
+//   Bash(git push *--force *), Bash(git push -f *), Bash(git push * -f), Bash(git push * -f *),
+//   blocked --force and -f in every position, including git push -u -f origin main, and let
+//   --force-with-lease, git push origin bug-fix and git push origin main run.
+//   Bash(rm -rf *) with Bash(rm -fr *) blocked rm -rf gen, rm -fr sub and a bare rm -rf, and let
+//   rm notes-rfc.txt and rm -v -rf gen run. Bash(git commit -a *) blocked git commit -a with and
+//   without more arguments and let a commit whose message has "-alpha" in it, -a at the end and
+//   -am run. Bash(yarn test --scope *) blocked --scope with and without a value, not --scoped.
+//   Edit(/app/\[id\]/gen/**) blocked a write under app/[id]/gen only; unescaped it blocked
+//   app/i/gen instead, and /app/?id?/ also blocked app/xidx.
+// - Earlier patterns, no longer suggested because they are wider than the text:
+//   Bash(git push *--force*) blocked --force anywhere and --force-with-lease, not -f.
 //   Bash(git push *--force) with Bash(git push *--force *) blocked --force and let
 //   --force-with-lease run. Bash(git push -f*) with Bash(git push * -f*) blocked -f anywhere and
 //   let "git push origin bug-fix" run.
@@ -48,14 +59,13 @@ export interface Action {
   tool: EnforceTool;
   /** What is forbidden, for the message: "git push --force", ".env". */
   label: string;
-  /** Permission rules that stop it. */
+  /** Permission rules that stop it. Empty when no rule can say it safely; noRule then says why. */
   rules: string[];
+  noRule?: string;
   /** Example commands or paths the action stands for; existing rules are matched against these. */
   probes: string[];
-  /** Lower-case text a related rule would contain ("git reset --hard", ".env"); a looser match than the probes. */
+  /** For a path: its last segment, lower-case. Unused for commands. */
   hint: string;
-  /** For the fixed actions: every pattern must be in a rule's text for it to count as related. */
-  related?: RegExp[];
   /** What the suggested rules do not stop, in a few words. */
   gap: string;
 }
@@ -104,20 +114,19 @@ const PLACEHOLDER = /[<>[\]{}$*]|\.\.\.|\u2026/;
 /** Stand-in arguments: "python script.py", "npm install foo". */
 const FILL_IN = /^(?:script|file|filename|foo|bar|baz|example|path|name|package|pkg|x{2,}|(?:your|my|some)[-_]?\w+)(?:\.\w+)?$/i;
 
-const quote = (rules: readonly string[]): string => rules.map((r) => `"${r}"`).join(rules.length === 2 ? " and " : ", ");
+/** Rules as JSON strings, ready to paste into a settings array (a backslash in a rule is doubled). */
+const quote = (rules: readonly string[]): string => rules.map((r) => JSON.stringify(r)).join(rules.length === 2 ? " and " : ", ");
 const WRITTEN = "it matches the command as written, not sh -c or a script that runs it";
 
-function forcePush(withLease: boolean): Action {
+function forcePush(): Action {
   return {
     tool: "Bash",
     label: "git push --force",
-    rules: withLease
-      ? ["Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f*)", "Bash(git push * -f*)"]
-      : ["Bash(git push *--force*)", "Bash(git push -f*)", "Bash(git push * -f*)"],
+    // --force and -f as whole words. *--force* would also refuse --force-with-lease, and * -f* a branch called -feature.
+    rules: ["Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f *)", "Bash(git push * -f)", "Bash(git push * -f *)"],
     probes: ["git push --force", "git push -f", "git push --force origin main", "git push origin main --force"],
-    hint: "git push --force",
-    related: [/git push/, /--force|(?:^|\s)-f\b/],
-    gap: `${withLease ? "--force-with-lease still runs; " : "this also stops --force-with-lease; "}git -C . push and sh -c are not matched`,
+    hint: "",
+    gap: "--force-with-lease still runs; git -C . push and sh -c are not matched",
   };
 }
 
@@ -127,8 +136,7 @@ function pushTo(branch: string): Action {
     label: `push to ${branch}`,
     rules: [`Bash(git push * ${branch})`, `Bash(git push * ${branch} *)`],
     probes: [`git push origin ${branch}`],
-    hint: `git push origin ${branch}`,
-    related: [/git push/, new RegExp(`\\b${branch}\\b`)],
+    hint: "",
     gap: `a bare git push from a checkout of ${branch}, HEAD:${branch} and git -C . push are not matched, so keep branch protection on the server`,
   };
 }
@@ -138,66 +146,55 @@ const NO_VERIFY: Action = {
   label: "--no-verify",
   rules: ["Bash(git commit *--no-verify*)", "Bash(git push *--no-verify*)"],
   probes: ["git commit --no-verify", "git commit -m x --no-verify", "git push --no-verify"],
-  hint: "--no-verify",
-  gap: "the short form git commit -n is not matched",
+  hint: "",
+  gap: "the short form git commit -n is not matched, and it also refuses a commit whose message contains --no-verify",
 };
 
 const RM_RF: Action = {
   tool: "Bash",
   label: "rm -rf",
-  rules: ["Bash(rm *-rf*)", "Bash(rm *-fr*)"],
+  // The flags right after rm. rm *-rf* also refused "rm notes-rfc.txt".
+  rules: ["Bash(rm -rf *)", "Bash(rm -fr *)"],
   probes: ["rm -rf x", "rm -fr x"],
-  hint: "rm -rf",
-  related: [/\brm -[a-z]*r/i],
-  gap: "rm -r -f, rm -Rf and sh -c are not matched",
+  hint: "",
+  gap: "rm -r -f, rm -Rf, the flags after another argument and sh -c are not matched",
 };
 
-/** A command as written in the text, or null when it is not one we can turn into a rule. */
+/**
+ * A command as written in the text, or null when it is not one we can turn into a rule. A
+ * placeholder anywhere (`<branch>`, `...`, `your-file.yaml`) means null: cutting the command there
+ * would forbid more than the line does.
+ */
 function commandAction(raw: string, solo: boolean): Action | null {
   let s = raw.trim().replace(/^\$\s+/, "");
   if (s.length > 120 || /[|;&()="'\\!]/.test(s)) return null;
   s = s.replace(/\s+/g, " ");
-  const all = s.split(" ");
-  const tokens: string[] = [];
-  for (const t of all) {
-    if (PLACEHOLDER.test(t) || FILL_IN.test(t)) break;
-    if (!TOKEN.test(t)) return null;
-    tokens.push(t);
-  }
+  const tokens = s.split(" ");
   if (!tokens.length || tokens.length > 6) return null;
-  const cut = tokens.length < all.length;
+  for (const t of tokens) if (PLACEHOLDER.test(t) || FILL_IN.test(t) || !TOKEN.test(t)) return null;
   const first = tokens[0]!;
   const script = /^\.\/[\w.\/-]+$/.test(first);
   if (!script && !COMMANDS.has(first)) return null;
-  if (tokens.length === 1 && (cut || MULTI_ONLY.has(first) || !solo)) return null;
-  // A placeholder right after the program ("git <cmd>") names nothing.
-  if (cut && tokens.length < 2) return null;
-  if (first === "sudo") return { tool: "Bash", label: "sudo", rules: ["Bash(sudo *)"], probes: ["sudo x"], hint: "sudo", gap: WRITTEN };
+  if (tokens.length === 1 && (MULTI_ONLY.has(first) || !solo)) return null;
+  if (first === "sudo") return { tool: "Bash", label: "sudo", rules: ["Bash(sudo *)"], probes: ["sudo x"], hint: "", gap: WRITTEN };
   const flags = tokens.filter((t) => t.startsWith("-"));
-  const lower = tokens.join(" ").toLowerCase();
   if (first === "git" && tokens[1] === "push") {
-    if (tokens.length === 3 && flags.some((f) => f === "--force" || f === "-f")) return forcePush(false);
+    if (tokens.length === 3 && flags.some((f) => f === "--force" || f === "-f")) return forcePush();
     const branch = tokens.slice(2).find((t) => /^(?:main|master)$/.test(t));
     if (branch && !flags.length) return pushTo(branch);
   }
-  if (first === "git" && flags.includes("--no-verify")) return NO_VERIFY;
-  if (first === "rm" && tokens.length === 2 && /^-(?:rf|fr)$/i.test(tokens[1]!)) return RM_RF;
+  if (first === "git" && tokens.length <= 3 && flags.includes("--no-verify")) return NO_VERIFY;
+  if (first === "rm" && tokens.length === 2 && /^-(?:rf|fr)$/.test(tokens[1]!)) return RM_RF;
   const label = tokens.join(" ");
-  const firstFlag = tokens.findIndex((t) => t.startsWith("-"));
-  // One flag at the end ("docker compose down -v"): match it in any position.
-  if (flags.length === 1 && firstFlag === tokens.length - 1 && firstFlag > 0) {
-    const head = tokens.slice(0, firstFlag).join(" ");
-    const f = flags[0]!;
-    const rules = f.startsWith("--") ? [`Bash(${head} *${f}*)`] : [`Bash(${head} ${f}*)`, `Bash(${head} * ${f}*)`];
-    return { tool: "Bash", label, rules, probes: [label, `${label} x`], hint: lower, gap: WRITTEN };
-  }
+  // The command as written, then anything. A flag is matched where the text has it: a pattern
+  // that looks for "-a" anywhere also hits "-alpha" inside a commit message.
   return {
     tool: "Bash",
     label,
     rules: [`Bash(${label} *)`],
     probes: [label, `${label} x`],
-    hint: lower,
-    gap: flags.length ? `${WRITTEN}, and not the flags in another order` : script ? "it matches the command as written, not bash or sh with the script as an argument" : first === "git" || first === "terraform" || first === "make" ? `${WRITTEN}, and not an option before the subcommand (${first === "terraform" ? "terraform -chdir=. ..." : `${first} -C . ...`})` : WRITTEN,
+    hint: "",
+    gap: flags.length ? `${WRITTEN}, and not the flags in another position` : script ? "it matches the command as written, not bash or sh with the script as an argument" : first === "git" || first === "terraform" || first === "make" ? `${WRITTEN}, and not an option before the subcommand (${first === "terraform" ? "terraform -chdir=. ..." : `${first} -C . ...`})` : WRITTEN,
   };
 }
 
@@ -237,15 +234,36 @@ export function pathRef(raw: string): PathRef | null {
   return { path: clean, dir: dir || (!dotfile && !hasExt), nested };
 }
 
-/** The action for a path that is already root-relative (or has no folder part). */
+/** Characters a root-relative path may hold and still go into a rule as it is. */
+const SAFE_PATH = /^[\p{L}\p{N}_@.+~ ()\/-]+$/u;
+/** The same plus square brackets, which Claude Code reads as a character class unless escaped. */
+const SAFE_WITH_BRACKETS = /^[\p{L}\p{N}_@.+~ ()\/[\]-]+$/u;
+
+/**
+ * A folder path from the tree, made fit for a permission pattern, or null when it can't be. Tested
+ * on 2.1.357: Edit(/app/[id]/gen/**) blocked app/i/gen and not app/[id]/gen; with the brackets
+ * escaped (\[id\]) it blocked app/[id]/gen only. Anything else unusual (* ? ! quotes, a backslash,
+ * braces, control characters) gets no rule: a glob character would widen it, and a quote could
+ * close the JSON string the rule is pasted into.
+ */
+export function rulePath(rootRel: string): string | null {
+  if (SAFE_PATH.test(rootRel)) return rootRel;
+  if (!SAFE_WITH_BRACKETS.test(rootRel)) return null;
+  return rootRel.replace(/[[\]]/g, "\\$&");
+}
+
+const NO_RULE_PATH = "the folder name has characters a permission pattern reads as wildcards or that can't go into a settings string safely";
+
+/** The action for a path. rootRel is its place from the project root, or null for a bare name that matches at any depth. */
 export function pathAction(tool: "Edit" | "Read", ref: PathRef, rootRel: string | null): Action {
   // Anchored at the project root when we know where it is; a bare name matches at any depth.
-  const body = rootRel !== null ? `/${rootRel}` : ref.path;
-  const rule = `${tool}(${body}${ref.dir ? "/**" : ""})`;
+  const safe = rootRel !== null ? rulePath(rootRel) : ref.path;
+  const body = rootRel !== null ? `/${safe}` : ref.path;
   return {
     tool,
     label: ref.path + (ref.dir ? "/" : ""),
-    rules: [rule],
+    rules: safe === null ? [] : [`${tool}(${body}${ref.dir ? "/**" : ""})`],
+    ...(safe === null ? { noRule: NO_RULE_PATH } : {}),
     probes: [(rootRel ?? ref.path) + (ref.dir ? "/x" : "")],
     hint: ref.path.split("/").pop()!.toLowerCase(),
     gap:
@@ -261,6 +279,12 @@ const QUICK = /never|not\b|n['’]t\b/i;
 const MARKER = /(^|[^A-Za-z0-9_`-])(never|do not|don['’]t|must not|must never|should never|may not|under no circumstances)(?![A-Za-z0-9_-])/gi;
 /** Words allowed between the start of the sentence and the prohibition word. */
 const LEAD = new Set("important critical warning caution note rule rules please you claude agent agents the ai assistant must should always also and but so then however absolutely strictly simply just ever we i will do".split(" "));
+/**
+ * Words a label before the rule may be made of ("Git safety:", "Hard rule -"). A list of what is
+ * allowed, not of what is not: "Production:", "CI:", "Previously:", "Humans:", "Example:" and
+ * anything else that names a place, a time or an audience changes what the sentence means.
+ */
+const LABEL = new Set([...LEAD, ..."git safety security commit commits committing push pushing branch branches version control workflow hard golden non negotiable negotiables guardrail guardrails constraint constraints restriction restrictions policy policies prohibited forbidden never dont not general global repo repository project all".split(" ")]);
 const PRE_CONDITION = /\b(?:if|when|whenever|unless|while|once|after|before|during|until|where|except|because|for|in|on|with)\b/i;
 const ASK = /\b(?:without|unless|until|before)\b[^.;]{0,80}?\b(?:ask(?:ing|ed|s)?|permission|approv\w+|confirm\w*|consent|instruct\w+|told|request\w*|authori[sz]\w+|sign-?off|go-?ahead|user|human|maintainer|me|my)\b/i;
 const CONDITION = /\b(?:unless|except|without|until|before|after|if|when|whenever|while|during|outside|inside|only|other than|apart from|against|as long as)\b/i;
@@ -317,21 +341,14 @@ function sentences(line: string): Sentence[] {
 
 const plain = (s: string): string => s.replace(/[*_~`#[\]()"'“”‘’|]/g, " ");
 
-const OTHER_AGENT = /\b(?:codex|cursor|copilot|gemini|windsurf|aider|cline|kiro|devin|opencode)\b/i;
-
 /** True when the text before the prohibition word leaves it an instruction to the reader. */
 function leadOk(pre: string): boolean {
   if (PRE_CONDITION.test(pre)) return false;
-  let p = plain(pre).trim();
+  const p = plain(pre).trim();
   // "Git: never ..." and "Safety - never ...": a short label.
   const label = /^(.{0,40}?)(?::|\s[\u2014\u2013-])\s*$/.exec(p);
-  // A label that names another agent scopes the rule to it.
-  if (label && OTHER_AGENT.test(label[1]!)) return false;
-  if (label && label[1]!.trim().split(/\s+/).length <= 4) return true;
-  // "Shared across every worktree \u2014 never `git stash`": the reason first, then the rule.
-  if (/[\u2014\u2013:]\s*$/.test(pre.trimEnd().replace(/[*_]+$/, "")) && pre.length <= 120) return true;
-  p = p.replace(/[^A-Za-z\s]/g, " ");
-  for (const w of p.split(/\s+/)) if (w && !LEAD.has(w.toLowerCase())) return false;
+  const allowed = label ? LABEL : LEAD;
+  for (const w of (label ? label[1]! : p).replace(/[^A-Za-z\s]/g, " ").split(/\s+/)) if (w && !allowed.has(w.toLowerCase())) return false;
   return true;
 }
 
@@ -412,11 +429,11 @@ function spanCommands(post: string): Parsed | null {
   return { actions, paths: [], rest: sp.rest.replace(/^\s+(?:commands?)\b/i, "") };
 }
 
-function parseObject(post: string, lease: boolean): Parsed | null {
+function parseObject(post: string): Parsed | null {
   const cmds = spanCommands(post);
   if (cmds) return cmds;
   let m: RegExpExecArray | null;
-  if ((m = FORCE_PUSH.exec(post))) return { actions: [forcePush(lease)], paths: [], rest: post.slice(m[0].length) };
+  if ((m = FORCE_PUSH.exec(post))) return { actions: [forcePush()], paths: [], rest: post.slice(m[0].length) };
   if ((m = PUSH_TO.exec(post))) {
     const branches = [m[1]!, ...(m[2] ? [m[2]] : [])].map((b) => b.toLowerCase());
     return { actions: [...new Set(branches)].map(pushTo), paths: [], rest: post.slice(m[0].length) };
@@ -461,6 +478,13 @@ function parseObject(post: string, lease: boolean): Parsed | null {
   return null;
 }
 
+/** "ask me first", "check with the user": the text wants a question, not a refusal. */
+const ASK_FIRST = /\bask\s+(?:first\b|(?:me|us|the user|a maintainer|the maintainers?|your human)\b)|\b(?:check|confirm)\s+with\s+(?:me|us|the user|a maintainer|the maintainers?)\b/i;
+/** Words in a clause after the rule that take some of it back. */
+const TAKES_BACK = /\b(?:fine|ok|okay|allowed|permitted|acceptable|exceptions?|except|unless|only|but)\b/i;
+/** A next sentence that opens with an exception. */
+const NEXT_TAKES_BACK = /^\W*(?:exceptions?|except|unless|but|however|only|now)\b|\b(?:it['\u2019]?s|that['\u2019]?s|is|are)\s+(?:fine|ok|okay|allowed|permitted|acceptable)\b/i;
+
 /** What the text after the object makes of the rule: a flat no, "not without asking", or something we can't express. */
 function ending(rest: string, plainGit: boolean): "deny" | "ask" | null {
   let t = rest.replace(/^[`*_]+/, "");
@@ -478,8 +502,10 @@ function ending(rest: string, plainGit: boolean): "deny" | "ask" | null {
     if (!NARROWS.test(first) && (!between.trim() || /^\s*(?:,|or\b|and\b)/i.test(between))) return "ask";
   }
   if (CONDITION.test(t)) return null;
-  if (plainGit) return PLAIN_TERMINAL.test(t) ? "deny" : null;
-  return TERMINAL.test(t) || COMMA_CLAUSE.test(t) ? "deny" : null;
+  if (!(plainGit ? PLAIN_TERMINAL.test(t) : TERMINAL.test(t) || COMMA_CLAUSE.test(t))) return null;
+  // What follows a dash, a colon or a comma is usually the reason. "on staging it's fine" and "ask me first" are not.
+  if (ASK_FIRST.test(t)) return "ask";
+  return TAKES_BACK.test(t) ? null : "deny";
 }
 
 export interface RawProhibition {
@@ -504,7 +530,7 @@ interface Found {
   parsed: Parsed;
 }
 
-function fromSentence(s: Sentence, lease: boolean, whole: boolean): Found | null {
+function fromSentence(s: Sentence, next: string, whole: boolean): Found | null {
   let post: string;
   let at: number;
   if (whole) {
@@ -532,10 +558,15 @@ function fromSentence(s: Sentence, lease: boolean, whole: boolean): Found | null
   if (s.text.includes("~~")) return null;
   post = post.replace(/^[\s*_:]+/, "");
   post = post.slice(ADVERBS.exec(post)![0].length);
-  const parsed = parseObject(post, lease);
+  const parsed = parseObject(post);
   if (!parsed) return null;
-  const mode = ending(parsed.rest, !!parsed.plainGit);
-  return mode ? { at, text: s.text.trim().slice(0, 200), mode, parsed } : null;
+  let mode = ending(parsed.rest, !!parsed.plainGit);
+  if (!mode) return null;
+  // The sentence after it can turn the rule into "ask first" or take it back ("Exception: ...").
+  const after = next.slice(0, 160);
+  if (ASK_FIRST.test(after)) mode = "ask";
+  else if (mode === "deny" && NEXT_TAKES_BACK.test(after)) return null;
+  return { at, text: s.text.trim().slice(0, 200), mode, parsed };
 }
 
 /**
@@ -543,7 +574,16 @@ function fromSentence(s: Sentence, lease: boolean, whole: boolean): Found | null
  * (1 = skip). A sentence wrapped over several lines is read as one. Paths come back unresolved;
  * see pathAction.
  */
-export function findProhibitions(text: string, lineStart: (i: number) => number, lineEnd: (i: number) => number, lineCount: number, fence: Uint8Array): RawProhibition[] {
+export function findProhibitions(
+  text: string,
+  lineStart: (i: number) => number,
+  lineEnd: (i: number) => number,
+  lineCount: number,
+  fence: Uint8Array,
+  /** Asked every 64 lines; when true the scan stops and state.cut is set. */
+  expired?: () => boolean,
+  state?: { cut: boolean },
+): RawProhibition[] {
   const out: RawProhibition[] = [];
   /** True while the list items that follow sit under a "Never:" heading. */
   let listUnder = false;
@@ -555,7 +595,12 @@ export function findProhibitions(text: string, lineStart: (i: number) => number,
     const a = lineStart(i);
     return text.slice(a, Math.min(lineEnd(i), a + MAX_LINE));
   };
+  let tick = 0;
   for (let i = 0; i < lineCount && out.length < MAX_PER_FILE; i++) {
+    if (expired && (++tick & 63) === 0 && expired()) {
+      if (state) state.cut = true;
+      break;
+    }
     if (fence[i]) continue;
     const first = get(i);
     if (!first.trim()) continue;
@@ -600,17 +645,17 @@ export function findProhibitions(text: string, lineStart: (i: number) => number,
       // Wrapped lines lost their indent, so the column is only kept on the first.
       return { line: lines[k]!, col: k === 0 ? at : 0 };
     };
-    const lease = /force-with-lease/.test(para);
     const ss = sentences(para);
     let hits: Found[] = [];
     if (listUnder && item && ss[0] && !QUICK.test(ss[0].text)) {
-      const f = fromSentence(ss[0], lease, true);
+      const f = fromSentence(ss[0], ss[1]?.text ?? "", true);
       if (f) hits = [f];
     } else if (QUICK.test(para)) {
-      for (const s of ss) {
+      for (let k = 0; k < ss.length; k++) {
         if (hits.length >= 20) break;
+        const s = ss[k]!;
         if (!QUICK.test(s.text)) continue;
-        const f = fromSentence(s, lease, false);
+        const f = fromSentence(s, ss[k + 1]?.text ?? "", false);
         if (f) hits.push(f);
       }
     }
@@ -635,6 +680,8 @@ export interface SettingsView {
   defaultMode?: string;
   /** disableAllHooks: true. */
   hooksOff: boolean;
+  /** sandbox.enabled and sandbox.autoAllowBashIfSandboxed are both true: sandboxed commands run with no prompt. */
+  sandboxAuto: boolean;
 }
 
 /** One PreToolUse group: its matcher and the "if" conditions of its handlers (null for a handler with none). */
@@ -645,7 +692,9 @@ export interface HookGroup {
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 500) : []);
+/** A rule longer than this cannot be one of ours, and matching it would not be bounded. */
+const MAX_RULE = 300;
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.slice(0, 2000).filter((x): x is string => typeof x === "string" && x.length <= MAX_RULE).slice(0, 500) : []);
 
 export function settingsView(file: string, doc: unknown): SettingsView {
   const d = isObj(doc) ? doc : {};
@@ -663,23 +712,42 @@ export function settingsView(file: string, doc: unknown): SettingsView {
   }
   const plugins = isObj(d["enabledPlugins"]) && Object.values(d["enabledPlugins"]).some((v) => v === true || Array.isArray(v));
   const mode = typeof perms["defaultMode"] === "string" ? perms["defaultMode"] : undefined;
-  return { file, deny: strings(perms["deny"]), ask: strings(perms["ask"]), allow: strings(perms["allow"]), preToolUse: pre, plugins, ...(mode ? { defaultMode: mode } : {}), hooksOff: d["disableAllHooks"] === true };
+  return { file, deny: strings(perms["deny"]), ask: strings(perms["ask"]), allow: strings(perms["allow"]), preToolUse: pre, plugins, ...(mode ? { defaultMode: mode } : {}), hooksOff: d["disableAllHooks"] === true, sandboxAuto: isObj(d["sandbox"]) && d["sandbox"]["enabled"] === true && d["sandbox"]["autoAllowBashIfSandboxed"] === true };
 }
 
-/** Tool and content of a permission rule, or null. */
+/** Tool and content of a permission rule, or null. No regex: the rule text comes from the repo. */
 function splitRule(rule: string): { tool: string; content: string | null } | null {
-  const m = /^([^()\s]+)(?:\((.*)\))?$/s.exec(rule.trim());
-  return m ? { tool: m[1]!, content: m[2] === undefined ? null : m[2] } : null;
+  const r = rule.trim();
+  if (!r || r.length > MAX_RULE) return null;
+  const open = r.indexOf("(");
+  const tool = open < 0 ? r : r.slice(0, open);
+  if (!tool || /[\s()]/.test(tool)) return null;
+  if (open < 0) return { tool, content: null };
+  return r.endsWith(")") ? { tool, content: r.slice(open + 1, -1) } : null;
 }
 
-/** Claude Code's Bash wildcard match: * is any text, ":*" and a lone trailing " *" also match the bare command. */
-export function bashRuleMatches(pattern: string, cmd: string): boolean {
-  let p = pattern.trim().slice(0, 300);
+/** A Bash pattern cut at its wildcards once, so each comparison starts with one prefix check. */
+interface BashPattern {
+  /** Matches everything ("*", ""). */
+  any: boolean;
+  parts: string[];
+  /** The pattern without its lone trailing " *", which also matches the bare command; or null. */
+  bare: string | null;
+}
+
+function compileBash(pattern: string): BashPattern {
+  let p = pattern.trim().slice(0, MAX_RULE);
   if (p.endsWith(":*")) p = `${p.slice(0, -2)} *`;
-  if (p === "*" || p === "") return true;
+  if (p === "*" || p === "") return { any: true, parts: [], bare: null };
   const parts = p.split("*");
-  if (parts.length === 1) return p === cmd;
-  if (parts.length === 2 && parts[1] === "" && p.endsWith(" *") && cmd === p.slice(0, -2)) return true;
+  return { any: false, parts, bare: parts.length === 2 && parts[1] === "" && p.endsWith(" *") ? p.slice(0, -2) : null };
+}
+
+function bashMatches(c: BashPattern, cmd: string): boolean {
+  if (c.any) return true;
+  const parts = c.parts;
+  if (parts.length === 1) return parts[0] === cmd;
+  if (c.bare !== null && cmd === c.bare) return true;
   if (!cmd.startsWith(parts[0]!)) return false;
   let at = parts[0]!.length;
   for (let i = 1; i < parts.length - 1; i++) {
@@ -691,27 +759,61 @@ export function bashRuleMatches(pattern: string, cmd: string): boolean {
   return cmd.length - at >= last.length && cmd.endsWith(last);
 }
 
+/** Claude Code's Bash wildcard match: * is any text, ":*" and a lone trailing " *" also match the bare command. */
+export function bashRuleMatches(pattern: string, cmd: string): boolean {
+  return bashMatches(compileBash(pattern), cmd);
+}
+
+/** A permission rule read once: its tool, its content, and for Bash the compiled pattern. */
+interface Rule {
+  raw: string;
+  tool: string;
+  content: string | null;
+  bash: BashPattern | null;
+}
+
+const compiled = new WeakMap<readonly string[], Rule[]>();
+/** The rules of one list, parsed once per settings file however many actions are judged against it. */
+function rulesOf(list: readonly string[]): Rule[] {
+  let out = compiled.get(list);
+  if (!out) {
+    out = [];
+    for (const raw of list) {
+      const r = splitRule(raw);
+      if (r) out.push({ raw, tool: r.tool, content: r.content, bash: r.tool === "Bash" && r.content !== null ? compileBash(r.content) : null });
+    }
+    compiled.set(list, out);
+  }
+  return out;
+}
+
+const asRule = (raw: string): Rule | null => {
+  const r = splitRule(raw);
+  return r ? { raw, tool: r.tool, content: r.content, bash: r.tool === "Bash" && r.content !== null ? compileBash(r.content) : null } : null;
+};
+
 const normPath = (p: string): string =>
   p.trim().toLowerCase().replace(/^(?:\.\/|\/\/?|\*\*\/)+/, "").replace(/\/\*{1,2}$/, "").replace(/\/$/, "");
 
-/** Whether a deny or ask rule has to do with the action. Loose on purpose: a near match keeps us quiet. */
-function ruleCovers(rule: string, a: Action): "exact" | "loose" | null {
-  const r = splitRule(rule);
-  if (!r) return null;
+/**
+ * Whether a deny or ask rule covers the action. For a command the rule has to match it as written
+ * (one of the action's example commands); "has the same words in it" is not enough, or
+ * Bash(npm publish --dry-run) would back "never run npm publish". A path may match loosely by its
+ * file name, since we don't know where the session starts.
+ */
+function ruleCovers(r: Rule, a: Action): "exact" | "loose" | null {
   if (r.tool === "*") return "exact";
   if (a.tool === "Bash") {
     if (r.tool !== "Bash") return null;
-    if (r.content === null) return "exact";
-    if (a.probes.some((p) => bashRuleMatches(r.content!, p))) return "exact";
-    const lit = r.content.replace(/:\*$/, "").split("*").map((x) => x.trim().toLowerCase()).sort((x, y) => y.length - x.length)[0] ?? "";
-    const whole = r.content.toLowerCase();
-    if (a.related) return a.related.every((re) => re.test(whole)) ? "loose" : null;
-    if (lit.length >= 3 && (lit.includes(a.hint) || a.hint.startsWith(lit))) return "loose";
+    if (r.bash === null) return "exact";
+    for (const p of a.probes) if (bashMatches(r.bash, p)) return "exact";
     return null;
   }
   // A Read deny also blocks edits of the path; an Edit deny does not block reads.
   if (!(r.tool === "Read" || (a.tool === "Edit" && r.tool === "Edit"))) return null;
   if (r.content === null || /^\*{1,2}$/.test(r.content.trim())) return "exact";
+  // A rule under the home folder or the filesystem root is about some other place.
+  if (/^\s*(?:~|\/\/)/.test(r.content)) return null;
   const c = normPath(r.content);
   const p = normPath(a.probes[0]!.replace(/\/x$/, ""));
   if (!c) return "exact";
@@ -722,15 +824,23 @@ function ruleCovers(rule: string, a: Action): "exact" | "loose" | null {
   return null;
 }
 
-/** Tool names a PreToolUse matcher has to match for the hook to see the action. */
-const HOOK_TOOLS: Record<EnforceTool, string[]> = { Bash: ["Bash"], Edit: ["Edit", "Write", "MultiEdit"], Read: ["Read"] };
+/** A tool name as a whole word in a hook matcher: "Bash" is in "Bash|Edit", not in "BashOutput". */
+const names = (m: string, tool: string): boolean => {
+  for (let at = m.indexOf(tool); at >= 0; at = m.indexOf(tool, at + 1)) {
+    const before = at > 0 ? m.charAt(at - 1) : "";
+    const after = m.charAt(at + tool.length);
+    if (!/[A-Za-z0-9_]/.test(before) && !/[A-Za-z0-9_]/.test(after)) return true;
+  }
+  return false;
+};
 
 function matcherSees(matcher: string, tool: EnforceTool): boolean {
-  const m = matcher.trim();
+  const m = matcher.trim().slice(0, 500);
   if (m === "" || m === "*") return true;
-  if (HOOK_TOOLS[tool].some((t) => m.includes(t))) return true;
-  // A pattern with no names in it (".*") matches every tool; one that names other tools does not.
-  return m.replace(/[^A-Za-z_]/g, "") === "";
+  // A pattern with no names in it (".*") matches every tool.
+  if (m.replace(/[^A-Za-z_]/g, "") === "") return true;
+  // An edit can go through Edit or Write, so a hook has to see both to guard a path.
+  return tool === "Edit" ? names(m, "Edit") && names(m, "Write") : names(m, tool);
 }
 
 /** Whether a PreToolUse group could see the action: its matcher covers the tool and a handler's "if" does not rule it out. */
@@ -738,10 +848,10 @@ function hookSees(g: HookGroup, a: Action): boolean {
   if (!matcherSees(g.matcher, a.tool)) return false;
   return g.ifs.some((cond) => {
     if (cond === null) return true;
-    const r = splitRule(cond);
+    const r = asRule(cond);
     if (!r) return true;
-    if (r.tool === "*" || r.content === null) return r.tool === "*" || HOOK_TOOLS[a.tool].includes(r.tool);
-    return ruleCovers(cond, a) !== null || (a.tool === "Edit" && r.tool === "Write" && ruleCovers(`Edit(${r.content})`, a) !== null);
+    if (r.tool === "*" || r.content === null) return r.tool === "*" || r.tool === a.tool || (a.tool === "Edit" && r.tool === "Write");
+    return ruleCovers(r, a) !== null || (a.tool === "Edit" && r.tool === "Write" && ruleCovers({ ...r, tool: "Edit" }, a) !== null);
   });
 }
 
@@ -750,45 +860,70 @@ const ACCEPT_EDITS_COMMANDS = /^(?:mkdir|touch|rm|rmdir|mv|cp|sed)\b/;
 
 export interface Unprompted {
   file: string;
-  /** The allow rule, or "" when it is the mode. */
+  /** The allow rule, or "" when it is a mode or the sandbox. */
   rule: string;
-  /** The defaultMode that drops the prompt, or "". */
+  /** "acceptEdits", "sandbox", or "". */
   mode: string;
 }
 
 export type Verdict =
   | { state: "enforced"; how: "exact" | "loose" | "mode"; file: string; rule: string }
-  | { state: "cant-tell"; why: "hook" | "plugins" | "unreadable"; file: string; allowedBy?: Unprompted }
+  | { state: "cant-tell"; why: "hook" | "plugins" | "unreadable" | "time"; file: string; allowedBy?: Unprompted }
   | { state: "none"; allowedBy?: Unprompted };
+
+/** Counts rule comparisons so a caller can stop a long run; see survey(). */
+export interface JudgeBudget {
+  expired: () => boolean;
+  steps: number;
+  total?: number;
+}
+
+/** Rule comparisons one run may spend (about a second of work). Past it the rest is reported as not judged. */
+const MAX_COMPARISONS = 4_000_000;
 
 /**
  * What the given settings files do about one action. allowedBy is set when something in them takes
- * away the prompt the default mode would show: an allow rule that covers the action, or
- * defaultMode "acceptEdits" for an edit. Tested on 2.1.357: a project file's acceptEdits let Edit
- * and Write run unprompted, its "auto" and "bypassPermissions" changed nothing, and "dontAsk"
- * refused everything no allow rule covered.
+ * away the prompt the default mode would show: an allow rule that covers the action,
+ * defaultMode "acceptEdits" for an edit, or the sandbox's auto-allow for a command. Tested on
+ * 2.1.357: a project file's acceptEdits let Edit and Write run unprompted, its "auto" and
+ * "bypassPermissions" changed nothing, and "dontAsk" refused everything no allow rule covered. With
+ * sandbox.enabled and autoAllowBashIfSandboxed both true, git push ran with no approval; the docs
+ * say a rule with content (Bash(git push *)) still holds there and a bare Bash ask rule does not.
  */
-export function judge(a: Action, settings: readonly SettingsView[]): Verdict {
+export function judge(a: Action, settings: readonly SettingsView[], budget?: JudgeBudget): Verdict {
+  const sandboxed = a.tool === "Bash" ? settings.find((s) => s.sandboxAuto) : undefined;
+  const spent = (n: number): boolean => {
+    if (!budget) return false;
+    budget.steps += n;
+    budget.total = (budget.total ?? 0) + n;
+    if (budget.total > MAX_COMPARISONS) return true;
+    return budget.steps > 20_000 && ((budget.steps = 0), budget.expired());
+  };
   let loose: Verdict | null = null;
   for (const s of settings) {
-    for (const rule of [...s.deny, ...s.ask]) {
-      const c = ruleCovers(rule, a);
-      if (c === "exact") return { state: "enforced", how: "exact", file: s.file, rule };
-      if (c === "loose" && !loose) loose = { state: "enforced", how: "loose", file: s.file, rule };
+    if (spent(s.deny.length + s.ask.length)) return { state: "cant-tell", why: "time", file: s.file };
+    for (const [list, rules] of [["deny", rulesOf(s.deny)], ["ask", rulesOf(s.ask)]] as const) {
+      for (const rule of rules) {
+        const c = ruleCovers(rule, a);
+        if (!c) continue;
+        // Under the sandbox's auto-allow a whole-tool ask rule no longer prompts.
+        if (list === "ask" && sandboxed && rule.tool === "Bash" && (rule.bash === null || rule.bash.any)) continue;
+        if (c === "exact") return { state: "enforced", how: "exact", file: s.file, rule: rule.raw };
+        if (!loose) loose = { state: "enforced", how: "loose", file: s.file, rule: rule.raw };
+      }
     }
   }
   if (loose) return loose;
   let allowedBy: Unprompted | undefined;
   for (const s of settings) {
-    for (const rule of s.allow) {
-      const r = splitRule(rule);
-      if (!r) continue;
+    if (spent(s.allow.length)) return { state: "cant-tell", why: "time", file: s.file };
+    for (const r of rulesOf(s.allow)) {
       const hit =
         a.tool === "Bash"
-          ? r.tool === "Bash" && (r.content === null || a.probes.some((p) => bashRuleMatches(r.content!, p)))
-          : a.tool === "Edit" && (((r.tool === "Write" || r.tool === "Edit") && r.content === null) || (r.tool === "Edit" && ruleCovers(rule, a) === "exact"));
+          ? r.tool === "Bash" && (r.bash === null || a.probes.some((p) => bashMatches(r.bash!, p)))
+          : a.tool === "Edit" && (((r.tool === "Write" || r.tool === "Edit") && r.content === null) || (r.tool === "Edit" && ruleCovers(r, a) === "exact"));
       if (hit) {
-        allowedBy = { file: s.file, rule, mode: "" };
+        allowedBy = { file: s.file, rule: r.raw, mode: "" };
         break;
       }
     }
@@ -799,6 +934,7 @@ export function judge(a: Action, settings: readonly SettingsView[]): Verdict {
   const mode = moded?.defaultMode ?? "";
   if (mode === "dontAsk" && !allowedBy) return { state: "enforced", how: "mode", file: moded!.file, rule: "defaultMode dontAsk" };
   if (!allowedBy && mode === "acceptEdits" && (a.tool === "Edit" || (a.tool === "Bash" && ACCEPT_EDITS_COMMANDS.test(a.label)))) allowedBy = { file: moded!.file, rule: "", mode };
+  if (!allowedBy && sandboxed && mode !== "plan") allowedBy = { file: sandboxed.file, rule: "", mode: "sandbox" };
   const extra = allowedBy ? { allowedBy } : {};
   if (!settings.some((s) => s.hooksOff)) {
     for (const s of settings) if (s.preToolUse.some((g) => hookSees(g, a))) return { state: "cant-tell", why: "hook", file: s.file, ...extra };
