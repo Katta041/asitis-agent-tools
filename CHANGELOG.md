@@ -4,6 +4,16 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+More config that Claude Code loads and then ignores. Every case below was run in Claude Code 2.1.357 first.
+
+### Added
+- `agent-name-duplicate`: two different subagents in one `.claude/agents` folder with the same `name`. Claude Code loads one and mentions it only in its debug log. Exact copies aren't flagged.
+- `claude-hook-shape` covers subagents: with `hooks: []`, or an event with no proper list of groups, Claude Code doesn't load the subagent at all.
+- `claude-permission-rule-dead` finds three more rules that miss (with `--include config`):
+  - `Bash(git push * main:*)`. With `:*` at the end, the earlier `*` is a plain asterisk, so as a deny rule it let `git push origin main` through.
+  - `Read(/etc/**)`. In project settings that's an `etc` folder in the project; the absolute path is `Read(//etc/**)`. It stays quiet when the project has the folder.
+  - `Read($HOME/.ssh/**)` and `Read($CLAUDE_PROJECT_DIR/**)`. Variables aren't expanded in rules.
+
 ## [0.4.18] - 2026-12-27
 
 Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.

@@ -4,6 +4,11 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+- `agent-name-duplicate` (warning): different files with one `name` under the same `.claude/agents` folder. Skips exact copies, nested folders and files that aren't loaded.
+- `claude-hook-shape` (error) for `hooks` in `.claude/agents` frontmatter that stops the subagent loading. Plugin agents ignore `hooks`, so they're skipped.
+- `claude-permission-rule-dead`: a `*` before a trailing `:*` in a Bash rule, one leading slash before a disk folder (`/etc`, `/Users`, and `/tmp` in `allow`) the project doesn't have, and `$HOME` or `$CLAUDE_PROJECT_DIR` in a path rule.
+
 ## [0.4.18] - 2026-12-27
 
 ### Added

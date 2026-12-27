@@ -28,6 +28,21 @@
 // - A hook command naming a missing script, or a 0644 script run directly, did nothing and printed
 //   nothing. "sh script.sh" on a 0644 file ran.
 // - A lower-case name in allowed-tools (bash) pre-approved nothing; Bash did.
+// Added for 0.4.19, tested the same way on Claude Code 2.1.357 (27 December 2026):
+// - deny Bash(git push * main:*) did not stop "git push origin main"; Bash(git push * main*) did. With
+//   ":*" at the end everything before it is compared as plain text, so Bash(wc -c p*:*) stopped
+//   "wc -c p*" and not "wc -c p1". allow Bash(mkdir * aa:*) did not allow "mkdir -p aa". A single ":*"
+//   with no other * is fine, also after "cd sub &&".
+// - deny Bash(git push * :*) did not stop "git push origin :old"; Bash(git push * :**) did, and let
+//   "git push origin main" through.
+// - deny Read(/etc/hosts) in .claude/settings.json did not stop a read of /etc/hosts. A // path did, and
+//   the same held for allow rules on Read and Edit. $CLAUDE_PROJECT_DIR and $HOME are not expanded:
+//   Read($CLAUDE_PROJECT_DIR/p1.txt) blocked nothing, while Read(/p3.txt) and Read(~/...) worked.
+// - A subagent in .claude/agents whose hooks is a list, text or true, or has a known event in a shape
+//   Claude Code cannot read, is not loaded at all. Only the debug log says so. An unknown event name of
+//   any shape, an empty or null event and hooks: {} are fine. Plugin agents ignore hooks and do load.
+// - Two files under one .claude/agents with the same name: one is loaded, and only the debug log says
+//   which. Names that differ in case are two agents.
 // Docs: https://code.claude.com/docs/en/hooks (matcher patterns, handler fields, exec and shell
 // form, a missing script "is a non-blocking error" unless onFailure is "block"),
 // https://code.claude.com/docs/en/settings (Settings Warning), /permissions, /settings-reference,
@@ -43,6 +58,7 @@ import { UserError } from "../paths.js";
 import { AGENT_CONFIG_LOCAL_FILE } from "../policy/agent-config.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { HOOK_EVENTS, nearestEvent, SETTINGS_KEYS, toolNameProblem, type KeyScope, type ToolNameProblem } from "../claude/names.js";
+import { maskSecrets, permissionSecrets } from "./permission-secrets.js";
 import { allowedToolEntries } from "./skills.js";
 
 type Obj = Record<string, unknown>;
@@ -64,6 +80,7 @@ export const CLAUDE_CONFIG_CHECK: ProjectCheck = {
       const role = claudeRole(doc.path, doc.kind.kind, plugins);
       if (role) checkFrontmatter(ctx, doc, role, skills);
     }
+    checkAgentNames(ctx);
     // Plugin agents and commands are not steering files, so the walk did not lint them.
     if (ctx.discovered) {
       let n = 0;
@@ -266,6 +283,20 @@ function checkFrontmatter(ctx: CheckContext, doc: Doc, role: Role, skills: Reado
   }
 
   const hooks = data["hooks"];
+  // Plugin agents ignore hooks, so a bad block there costs nothing.
+  if (role === "agent" && AGENT_IN_PROJECT.test(doc.path.replace(/\\/g, "/"))) {
+    const bad = agentHooksProblem(hooks);
+    if (bad) {
+      report(
+        {
+          severity: "error",
+          rule: "claude-hook-shape",
+          message: `${bad.what}, so Claude Code does not load this subagent at all, and only the debug log says so. ${bad.fix}`,
+        },
+        fmLine(doc, "hooks", bad.event ?? "hooks"),
+      );
+    }
+  }
   if (isObj(hooks)) {
     for (const [event, groups] of Object.entries(hooks)) {
       const line = fmLine(doc, "hooks", event);
@@ -300,6 +331,76 @@ function checkFrontmatter(ctx: CheckContext, doc: Doc, role: Role, skills: Reado
         fmLine(doc, "skills", missing[0]!),
       );
     }
+  }
+}
+
+/** A project subagent, any number of subfolders down: the .claude/agents folder, then the rest of the path. */
+const AGENT_IN_PROJECT = /^((?:.*?\/)?\.claude\/agents\/)(.+)$/;
+
+interface AgentHooksProblem {
+  what: string;
+  fix: string;
+  event?: string;
+}
+
+/**
+ * The first thing in a subagent's hooks that stops Claude Code loading the subagent, or null. Only the
+ * shapes seen to do it: an unknown event name is skipped whatever its value, and so are null and [].
+ */
+function agentHooksProblem(hooks: unknown): AgentHooksProblem | null {
+  if (hooks === undefined || hooks === null) return null;
+  if (!isObj(hooks)) {
+    const is = Array.isArray(hooks) ? "a list" : "a single value";
+    return { what: `hooks is ${is}, not a mapping of event names`, fix: "Delete the hooks line if there are no hooks, or list the groups under an event such as PreToolUse:" };
+  }
+  const fix = `Write a list of groups under the event, each with an optional matcher and a hooks list of handlers that have a type`;
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!HOOK_EVENTS.has(event) || groups === null) continue;
+    if (!Array.isArray(groups)) return { what: `${event} is not a list of groups`, fix, event };
+    for (const g of groups) {
+      if (!isObj(g) || !Array.isArray(g["hooks"])) return { what: `A ${event} group has no hooks list`, fix, event };
+      if (g["hooks"].some((h) => isObj(h) && h["type"] === undefined)) return { what: `A ${event} handler has no type`, fix, event };
+    }
+  }
+  return null;
+}
+
+/**
+ * Subagents under one .claude/agents folder that share a name: Claude Code loads one of them. Nested
+ * .claude/agents folders are left alone, since the closest one winning is documented and useful. So
+ * are exact copies, where it does not matter which is loaded, and files that are not loaded anyway.
+ */
+function checkAgentNames(ctx: CheckContext): void {
+  const byName = new Map<string, Array<{ doc: Doc; rel: string }>>();
+  for (const doc of ctx.docs) {
+    if (doc.kind.kind !== "claude-agent" || !doc.frontmatter.present) continue;
+    const m = AGENT_IN_PROJECT.exec(doc.path.replace(/\\/g, "/"));
+    const data = doc.frontmatter.data;
+    const name = str(data?.["name"])?.trim();
+    if (!m || !name || !str(data?.["description"])?.trim() || agentHooksProblem(data?.["hooks"])) continue;
+    const key = `${m[1]}\0${name}`;
+    const list = byName.get(key) ?? [];
+    list.push({ doc, rel: m[2]! });
+    byName.set(key, list);
+  }
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (a.rel < b.rel ? -1 : 1));
+    const first = list[0]!;
+    const other = list.find((x) => x.doc.text !== first.doc.text);
+    if (!other) continue;
+    const rest = list.filter((x) => x !== other).map((x) => q(x.rel, 80));
+    const name = str(other.doc.frontmatter.data!["name"])!.trim();
+    ctx.report(
+      other.doc.path,
+      {
+        line: other.doc.frontmatter.keyLines["name"] ?? 1,
+        severity: "warning",
+        rule: "agent-name-duplicate",
+        message: `name ${q(name, 60)} is also used by ${rest.slice(0, 3).join(", ")}${rest.length > 3 ? ` and ${rest.length - 3} more` : ""} in the same .claude/agents folder, and the files differ. Claude Code loads only one of them and says which only in its debug log; give each its own name, or delete the ones you don't want`,
+      },
+      { kind: other.doc.kind.kind },
+    );
   }
 }
 
@@ -423,7 +524,7 @@ async function checkSettingsFiles(ctx: CheckContext, names: readonly string[], p
     const doc = parsed.value;
     if (!f.plugin) {
       checkKeys(fc, doc);
-      checkPermissions(fc, doc);
+      await checkPermissions(fc, doc);
     }
     await checkHooks(fc, doc);
   }
@@ -486,18 +587,58 @@ function checkKeys(fc: FileCtx, doc: Obj): void {
 /** Tools whose path rules Claude Code accepts but never matches (permissions docs); Edit and Read rules cover them. */
 const PATH_RULE_INSTEAD: Record<string, string> = { Write: "Edit", NotebookEdit: "Edit", MultiEdit: "Edit", Glob: "Read", Grep: "Read" };
 
-function checkPermissions(fc: FileCtx, doc: Obj): void {
+/** Folders at the top of a Unix or macOS disk that a project seldom has. */
+const DISK_ROOTS = new Set(["etc", "usr", "home", "root", "proc", "Users", "Volumes"]);
+
+/**
+ * The disk folder a Read or Edit path with one leading slash was most likely meant for, or null. Only
+ * in allow does /tmp count: deny Read(/tmp/**) is a normal way to keep a project's own tmp out.
+ */
+function diskRoot(content: string, list: "allow" | "ask" | "deny"): string | null {
+  const m = /^\/([A-Za-z]+)(?:\/|$)/.exec(content);
+  if (!m) return null;
+  const top = m[1]!;
+  return DISK_ROOTS.has(top) || (top === "tmp" && list === "allow") ? top : null;
+}
+
+/** $CLAUDE_PROJECT_DIR/x and $HOME/x in the form a path rule understands, or null. */
+function withoutVariable(content: string): { variable: string; path: string } | null {
+  const m = /^\$(?:(CLAUDE_PROJECT_DIR|HOME)|\{(CLAUDE_PROJECT_DIR|HOME)\})(\/.*)$/s.exec(content);
+  if (!m) return null;
+  const variable = (m[1] ?? m[2])!;
+  return { variable: `$${variable}`, path: (variable === "HOME" ? "~" : "") + m[3]! };
+}
+
+async function checkPermissions(fc: FileCtx, doc: Obj): Promise<void> {
   const perms = doc["permissions"];
   if (!isObj(perms)) return;
   for (const list of ["allow", "ask", "deny"] as const) {
     const arr = perms[list];
     if (!Array.isArray(arr)) continue;
-    arr.forEach((r, i) => {
-      if (typeof r !== "string" || !r.trim()) return;
-      const issue = ruleIssue(r.trim(), list);
+    for (let i = 0; i < arr.length; i++) {
+      const r: unknown = arr[i];
+      if (typeof r !== "string" || !r.trim()) continue;
+      const issue = ruleIssue(r.trim(), list) ?? (await slashIssue(fc, r.trim(), list));
       if (issue) emit(fc, ["permissions", list, i], issue, false);
-    });
+    }
   }
+}
+
+const noEffect = (list: "allow" | "ask" | "deny"): string => (list === "deny" ? "this blocks nothing" : list === "ask" ? "this never prompts" : "this allows nothing");
+
+/** Read(/etc/**): one leading slash is the project folder, not the disk. Quiet when the project has that folder. */
+async function slashIssue(fc: FileCtx, rule: string, list: "allow" | "ask" | "deny"): Promise<Omit<Issue, "line"> | null> {
+  const m = /^(Read|Edit)\((.+)\)$/s.exec(rule);
+  const content = m?.[2]!.trim();
+  const top = content ? diskRoot(content, list) : null;
+  if (!m || !content || !top) return null;
+  const sb = fc.ctx.sandbox;
+  if ((await sb.probe(path.posix.join(fc.base, top), sb.primary.real)).state !== "missing") return null;
+  return {
+    severity: "warning",
+    rule: "claude-permission-rule-dead",
+    message: `${q(rule, 60)} is not about /${top} on the disk: in project settings a single leading / is the project folder, which has no ${top} here, so ${noEffect(list)}. Write ${q(`${m[1]}(/${content})`, 70)}, with two slashes, for the absolute path`,
+  };
 }
 
 function ruleIssue(rule: string, list: "allow" | "ask" | "deny"): Omit<Issue, "line"> | null {
@@ -525,6 +666,30 @@ function ruleIssue(rule: string, list: "allow" | "ask" | "deny"): Omit<Issue, "l
       severity: p.kind === "removed" ? "info" : "warning",
       rule: "claude-tool-name-unknown",
       message: `permissions.${list}: ${q(rule, 60)} matches nothing because ${describe(tool, p)}`,
+    };
+  }
+  if (tool === "Bash" && content !== undefined) {
+    const before = /^(.*):\*$/s.exec(content.trim())?.[1];
+    // \* is an asterisk on purpose, so plain text is what the author wants.
+    if (before !== undefined && /(?:^|[^\\])\*/.test(before)) {
+      // Deny and ask only: a live allow rule in place of a dead one would approve more than today.
+      // "git push * :*" means a colon followed by anything (delete a remote branch), so keep the colon.
+      // A command can hold a password, so it is quoted with secrets masked, and then not rewritten.
+      const secrets = permissionSecrets(rule);
+      const better = list === "allow" || secrets.length || before.endsWith("*") ? null : before.endsWith(" ") ? `Bash(${before}:**)` : `Bash(${before}*)`;
+      return {
+        severity: "warning",
+        rule: "claude-permission-rule-dead",
+        message: `${q(maskSecrets(rule, secrets), 60)} does not work as a pattern: with ":*" at the end Claude Code compares everything before it as plain text, so the earlier * stands for a real asterisk and in practice ${noEffect(list)}. ${better ? `Write ${q(better, 70)}` : 'Use * on its own, without ":*"'}`,
+      };
+    }
+  }
+  const viaVariable = (tool === "Read" || tool === "Edit" || PATH_RULE_INSTEAD[tool]) && content ? withoutVariable(content.trim()) : null;
+  if (viaVariable) {
+    return {
+      severity: "warning",
+      rule: "claude-permission-rule-dead",
+      message: `${q(rule, 60)} never matches: Claude Code does not expand ${viaVariable.variable} in a permission rule, so ${noEffect(list)}. Write ${q(`${PATH_RULE_INSTEAD[tool] ?? tool}(${viaVariable.path})`, 70)}`,
     };
   }
   const instead = PATH_RULE_INSTEAD[tool];
