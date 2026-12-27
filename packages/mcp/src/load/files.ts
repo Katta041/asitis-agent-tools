@@ -4,7 +4,7 @@
 // Codex reads in a folder, whether a CLAUDE.md brings an AGENTS.md in).
 
 import path from "node:path";
-import { analyse, type Doc } from "../doc.js";
+import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
@@ -129,11 +129,20 @@ export class FileIndex {
     if (known) return known;
     if (this.opened.has(rel)) return this.opened.get(rel)!;
     let out: Doc | null = null;
+    // Another link to a file already parsed costs no second read.
+    const real = await this.real(rel);
+    const same = real === null ? undefined : this.byReal.get(real);
+    if (same) {
+      out = docAt(same, rel, this.abs(rel), (f) => this.sandbox.displayFile(f));
+      this.opened.set(rel, out);
+      return out;
+    }
     if (this.extra < MAX_EXTRA_OPENS) {
       this.extra++;
       try {
         const f: OpenedFile = await this.sandbox.open(this.abs(rel));
         out = analyse(f, this.sandbox.displayFile(f));
+        this.byReal.set(f.real, out);
       } catch {
         out = null;
       }
@@ -169,8 +178,25 @@ export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }>
   return out;
 }
 
+// Measures of a file, kept per parsed text and shared by its other paths and by every tool's plan.
+const whole = new WeakMap<object, number>();
+const stripped = new WeakMap<object, { text: string; tokens?: number }>();
+
+/** Tokens of the whole file. */
+export function docTokens(doc: Doc): number {
+  let t = whole.get(doc.lines);
+  if (t === undefined) whole.set(doc.lines, (t = approxTokens(doc.text)));
+  return t;
+}
+
 /** Text without block-level HTML comments (Claude Code strips these from CLAUDE.md before loading). Linear. */
 export function stripBlockComments(doc: Doc): string {
+  let s = stripped.get(doc.fence);
+  if (!s) stripped.set(doc.fence, (s = { text: withoutComments(doc) }));
+  return s.text;
+}
+
+function withoutComments(doc: Doc): string {
   let out = "";
   let copied = 0;
   for (const c of blockCommentSpans(doc)) {
@@ -181,7 +207,9 @@ export function stripBlockComments(doc: Doc): string {
 }
 
 export function bodyTokens(doc: Doc, stripComments: boolean): number {
-  return approxTokens(stripComments ? stripBlockComments(doc) : doc.text);
+  if (!stripComments) return docTokens(doc);
+  const text = stripBlockComments(doc);
+  return text === doc.text ? docTokens(doc) : (stripped.get(doc.fence)!.tokens ??= approxTokens(text));
 }
 
 /**

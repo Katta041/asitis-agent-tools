@@ -7,7 +7,7 @@ import path from "node:path";
 import { PROJECT_CHECKS } from "./checks/index.js";
 import { applyConfig, hiddenSecurityNote, loadConfig, matchesAny, type HiddenSecurity, type LoadedConfig } from "./config.js";
 import { analyse, type Doc } from "./doc.js";
-import { Deadline, unlintedLink, walk, type UnlintedLink, type WalkResult } from "./discover.js";
+import { ALIAS_CUT_NOTE, Deadline, unlintedLink, walk, withNewFiles, type UnlintedLink, type WalkResult } from "./discover.js";
 import { dp } from "./escape.js";
 import { findingPath, toFindings, type Finding, type FindingSource, type LineText } from "./findings.js";
 import { TOOL_NAME, type Kind } from "./kinds.js";
@@ -58,6 +58,8 @@ export interface ProjectResult {
   docs: Doc[];
   failures: Array<{ path: string; error: string }>;
   discovered: boolean;
+  /** The folder walk, when discovered is true. */
+  walk?: WalkResult;
   foundCount: number;
   truncated: boolean;
   timedOut: boolean;
@@ -163,12 +165,13 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     // A folder an ignore pattern covers was not wanted anyway.
     unreadable = found.unreadable.filter((d) => !(config?.ignore.length && d !== "." && matchesAny(config.ignore, d)));
     discovered = true;
-    foundCount = found.files.length;
+    const files = withNewFiles(found);
+    foundCount = files.length;
     walkNote = walkCutNote(found);
     Object.assign(cut, found.cut);
     const maxFiles = opts.maxFiles ?? CAPS.lintMaxFiles;
-    truncated = found.truncated || found.files.length > maxFiles;
-    targets = found.files.slice(0, maxFiles).map((f) => f.abs);
+    truncated = found.truncated || files.length > maxFiles;
+    targets = files.slice(0, maxFiles).map((f) => f.abs);
   } else if (include.size) {
     // With an opt-in scan, non-markdown paths go to the project checks instead of failing here.
     otherTargets.push(...targets.filter((t) => !MARKDOWN_TARGET.test(t)));
@@ -234,6 +237,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   // Project checks.
   const notes: string[] = [];
   if (configNote) notes.push(configNote);
+  if (walked?.aliasCut) notes.push(ALIAS_CUT_NOTE);
   if (unreadable.length) {
     const shown = unreadable.slice(0, 5).map((d) => dp(d)).join(", ");
     notes.push(`Could not read ${unreadable.length === 1 ? "1 folder" : `${unreadable.length} folders`} (permission denied), so the steering files in ${unreadable.length === 1 ? "it were" : "them were"} not linted: ${shown}${unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : ""}. Fix the permissions, or add the folder to ignore in .asitisrc.json.`);
@@ -306,6 +310,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
     docs,
     failures,
     discovered,
+    ...(walked ? { walk: walked } : {}),
     foundCount,
     truncated,
     timedOut,
@@ -727,6 +732,31 @@ const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
 /** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
 const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
 
+/** A list item, a fence or a table row: what a lead-in line introduces. */
+const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\|)/;
+/**
+ * What a lead-in line at i introduces, or null when it introduces nothing: the next non-blank line
+ * within three, and for a fence the first line inside it.
+ */
+function introduced(d: Doc, i: number): string | null {
+  const read = (k: number): string => (d.lines.end(k) - d.lines.start(k) < 4000 ? d.lines.line(k).trim().toLowerCase() : "");
+  for (let k = i + 1; k < d.lines.count && k <= i + 3; k++) {
+    const l = read(k);
+    if (l) return !INTRODUCES.test(l) ? null : /^(?:```|~~~)/.test(l) && k + 1 < d.lines.count ? `${l}\n${read(k + 1)}` : l;
+  }
+  return null;
+}
+/**
+ * A line that only introduces a list ("Configure in `settings.json`:") and introduces something else
+ * in the other file. A line that forbids or requires something is a rule either way, and so is
+ * "Use conventional commits: `feat:`", whose colon is in the code.
+ */
+function sharedLeadIn(norm: string, d: Doc, i: number, other: string | null): boolean {
+  if (!/[^*_]:$/.test(norm.replace(/`[^`]*`/g, "x")) || /\b(?:never|always|do not|don't|must|avoid|only)\b/.test(norm)) return false;
+  const mine = introduced(d, i);
+  return mine !== null && other !== null && mine !== other;
+}
+
 /** Cross-file heuristics when several files are linted together. */
 function crossFileChecks(docs: Doc[], results: LintResult[]): void {
   // Same rule line in two files that the same tool loads in the same session. Files of different
@@ -746,11 +776,11 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       if (target && !groups.has(target)) groups.set(target, "claude-code");
     }
   }
-  const seenByTool = new Map<string, Map<string, { path: string; line: number }>>();
+  const seenByTool = new Map<string, Map<string, { path: string; line: number; next: string | null }>>();
   docs.forEach((d, idx) => {
     const tool = groups.get(d);
     if (!tool) return;
-    const seen = seenByTool.get(tool) ?? new Map<string, { path: string; line: number }>();
+    const seen = seenByTool.get(tool) ?? new Map<string, { path: string; line: number; next: string | null }>();
     seenByTool.set(tool, seen);
     const start = d.frontmatter.present ? d.frontmatter.endLine + 1 : 0;
     for (let i = start; i < d.lines.count; i++) {
@@ -766,8 +796,9 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       if (LINK_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
       const prev = seen.get(norm);
       if (prev && prev.path !== d.path) {
+        if (sharedLeadIn(norm, d, i, prev.next)) continue;
         results[idx]!.issues.push({ severity: "warning", rule: "duplicate-across-files", message: `Same rule also in ${dp(prev.path)} line ${prev.line}; ${TOOL_NAME[tool] ?? tool} loads both files every session, so it is paid for twice. Keep it in one file`, line: i + 1 });
-      } else if (!prev) seen.set(norm, { path: d.path, line: i + 1 });
+      } else if (!prev) seen.set(norm, { path: d.path, line: i + 1, next: norm.endsWith(":") ? introduced(d, i) : null });
     }
   });
   // Memory topic files that no MEMORY.md in the same folder links to never load.

@@ -4,6 +4,29 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-27
+
+Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.
+
+### Added
+- In a terminal, `asitis lint` ends with what your agents load at the start of a session, and a clean run names the files it checked, up to five.
+- `sec-remote-exec` finds a shell inside a substitution after a download, such as `curl ... | echo $(bash|cat)`.
+
+### Changed
+- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes and links that leave the project, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
+- `asitis loads` prints a short summary per agent. `--all` or `--tool` lists every file, without the old 60-step cut.
+- With no steering files but a `.claude/settings.json`, `.mcp.json` or similar, `asitis lint` says so and gives the command that checks them.
+- Commands that asitis prints for you to paste leave out any folder, ref or skill name a shell could read as something else, and say in words where to run them.
+- `budget --format json` has `truncated`, like `loads`.
+- The README's try-it commands don't pin a version anymore, so they work in repos that make npm wait before taking a new release. Keep the pin in CI, hooks and configs.
+
+### Fixed
+- When `.claude/skills` and `.agents/skills` both link to one folder, `loads` and `budget` now count those skills for Claude Code. 0.4.17 said it didn't load them. Linked rules, commands and agents are found through each link too. A file counts once per agent, except in Codex, which loads a linked AGENTS.md once per folder.
+- `duplicate-rule` skips table borders, bare JSON settings and HTTP headers shared by two endpoints.
+- `duplicate-across-files` skips a line that only introduces a list, when the two files list different things under it.
+- `stale-path` skips a path to read "if available". `claude-tool-name-unknown` skips a Copilot tool name when the subagent also lists Claude Code's own name for it.
+- The security rules still flag a scanner's own pattern lists and `curl --netrc` notes, which are usually harmless. I tried lowering those and took it out: a line anywhere near them can turn them into a real theft.
+
 ## [0.4.17] - 2026-12-26
 
 I ran 0.4.16 on 100 public repos it had never seen and labelled every error and a sample of the warnings, with AI help. Only 63 of the 143 errors I could judge were right. This release fixes the false alarms I could confirm.

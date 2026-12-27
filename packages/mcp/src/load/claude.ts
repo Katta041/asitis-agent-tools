@@ -54,8 +54,7 @@ import {
   skillListingTokens,
   stripBlockComments,
   within,
-  type ImportHit,
-} from "./files.js";
+  type ImportHit, docTokens } from "./files.js";
 import { patternList } from "./glob.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
@@ -167,7 +166,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (seen.has(d.file.real)) continue;
     seen.add(d.file.real);
     const t = bodyTokens(d, true);
-    const raw = approxTokens(d.text);
+    const raw = docTokens(d);
     const stripped = raw > t ? `; the file is about ${fmt(raw)} tokens, but Claude Code strips block HTML comments before loading` : "";
     const id = usingClaude ? (it.dir === "" ? "root-claude-md" : "ancestor-claude-md") : it.dir === "" ? "agents-md-fallback" : "ancestor-agents-md";
     const b = behaviour(TOOL, id, "documented", usingClaude ? DOC.claudeMemoryLoad : DOC.claudeAgentsMd);
@@ -259,7 +258,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (d.kind.kind === "memory-index" && inMemoryFolder(d.file.rel, !!d.file.root.extra)) {
       const m = memoryIndexLoad(d);
       const tokens = approxTokens(m.text ? `${m.text}\n` : "");
-      const cut: Cut | undefined = m.cutBy ? { at: m.cutBy === "lines" ? VENDOR.memoryIndexLines : VENDOR.memoryIndexChars, unit: m.cutBy, reason: `Claude Code loads the first ${MEMORY_LIMIT} of MEMORY.md`, tokensWhole: approxTokens(d.text) } : undefined;
+      const cut: Cut | undefined = m.cutBy ? { at: m.cutBy === "lines" ? VENDOR.memoryIndexLines : VENDOR.memoryIndexChars, unit: m.cutBy, reason: `Claude Code loads the first ${MEMORY_LIMIT} of MEMORY.md`, tokensWhole: docTokens(d) } : undefined;
       steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens, ...(cut ? { cut } : {}), scope: "", counted: true, ...behaviour(TOOL, "memory-index", "documented", DOC.claudeMemory), note: `auto memory index, first ${MEMORY_LIMIT}` });
     }
   }
@@ -270,32 +269,40 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   let nested = 0;
   let nestedOther = 0;
   let notLoaded = 0;
-  const nestedListing = new Map<string, { tokens: number; n: number }>();
-  const placeOf = (d: Doc): "yes" | "nested" | "sibling" | "no" => {
+  const nestedListing = new Map<string, { holders: string[]; tokens: number; n: number }>();
+  type Place = "yes" | "nested" | "sibling" | "no";
+  const placeOf = (d: Doc): Place => {
     const it = claudeItem(d.file.rel);
     if (!it) return "no";
     if (within(cwd, it.holder)) return "yes";
     if (within(it.holder, cwd)) return "nested";
     return "sibling";
   };
-  // A skill reached both through a symlinked .claude/skills and at its real place counts once, as loaded.
-  const loadedReal = new Set(ctx.docs.filter((d) => placeOf(d) === "yes").map((d) => d.file.real));
-  const counted = new Set<string>();
+  // One file can have several paths: .agents/skills and .claude/skills both links to ../skills, or a
+  // skill linked twice. It loads if any path is one Claude Code reads, and it counts once: 2.1.357
+  // lists a skill reached through two links in .claude/skills under one name (checked 26 December 2026).
+  const RANK: Record<Place, number> = { yes: 0, nested: 1, sibling: 2, no: 3 };
+  const items = new Map<string, { d: Doc; at: Place; holders: string[] }>();
   for (const d of ctx.docs) {
-    const k = d.kind.kind;
-    if (k !== "skill" && k !== "claude-command" && k !== "claude-agent") continue;
+    if (d.kind.kind !== "skill" && d.kind.kind !== "claude-command" && d.kind.kind !== "claude-agent") continue;
     const at = placeOf(d);
-    if (at === "yes" ? counted.has(d.file.real) : loadedReal.has(d.file.real)) continue;
-    counted.add(d.file.real);
+    const known = items.get(d.file.real);
+    const holder = claudeItem(d.file.rel)?.holder;
+    if (!known || RANK[at] < RANK[known.at]) items.set(d.file.real, { d, at, holders: holder === undefined ? [] : [holder] });
+    else if (at === known.at && holder !== undefined && !known.holders.includes(holder)) known.holders.push(holder);
+  }
+  for (const { d, at, holders } of items.values()) {
+    const k = d.kind.kind;
     const it = claudeItem(d.file.rel);
     if (at === "nested") {
       if (k === "skill") {
         nested++;
         const t = skillListingTokens(d);
-        const g = nestedListing.get(it!.holder) ?? { tokens: 0, n: 0 };
+        const key = holders.sort().join("\0");
+        const g = nestedListing.get(key) ?? { holders, tokens: 0, n: 0 };
         g.tokens += t;
         g.n++;
-        nestedListing.set(it!.holder, g);
+        nestedListing.set(key, g);
       } else {
         nestedOther++;
         skipped.push({ path: d.path, reason: `${it!.what === "agent" ? "subagent" : "command"} in a nested .claude folder (${it!.holder}); Claude Code loads these from the start folder and the folders above it only`, ...behaviour(TOOL, "nested-commands", "assumed", DOC.claudeSkills) });
@@ -320,13 +327,16 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   }
   if (nested) warnings.push(`${nested === 1 ? "1 skill sits" : `${nested} skills sit`} in a nested .claude/skills folder and ${nested === 1 ? "loads" : "load"} only once Claude works in that folder; not counted`);
   if (nestedOther) warnings.push(`${nestedOther === 1 ? "1 command or subagent sits" : `${nestedOther} commands or subagents sit`} in a nested .claude folder; Claude Code does not load ${nestedOther === 1 ? "it" : "them"} in a session started at ${atRoot ? "the project root" : "this folder"}; not counted`);
-  if (notLoaded) warnings.push(`${notLoaded === 1 ? "1 SKILL.md is" : `${notLoaded} SKILL.md files are`} outside .claude/skills/, so Claude Code does not load ${notLoaded === 1 ? "it" : "them"} from here (for example a plugin or an Agent Skills repository); not counted`);
+  if (notLoaded && !ctx.walk.aliasCut) warnings.push(`${notLoaded === 1 ? "1 SKILL.md is" : `${notLoaded} SKILL.md files are`} outside .claude/skills/, so Claude Code does not load ${notLoaded === 1 ? "it" : "them"} from here (for example a plugin or an Agent Skills repository); not counted`);
   if (listed) {
     const b = behaviour(TOOL, chain.length > 1 ? "ancestor-skills" : "skills-launch", "documented", DOC.claudeSkills);
     steps.push({ path: `Skill listing (${listed} ${listed === 1 ? "entry" : "entries"})`, kind: "listing", trigger: "launch", when: launchWhen, tokens: listing, scope: cwd, counted: true, ...b, note: "names and descriptions of skills, commands and subagents; bodies load on use" });
   }
-  for (const [holder, g] of [...nestedListing].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    steps.push({ path: `Skill listing from ${holder}/.claude/skills (${g.n} ${g.n === 1 ? "entry" : "entries"})`, kind: "listing", trigger: "on-read", when: readWhen(holder), tokens: g.tokens, scope: holder, counted: false, ...behaviour(TOOL, "nested-skills-on-read", "documented", DOC.claudeSkills), note: "nested skills join the listing once Claude works in that folder" });
+  for (const [, g] of [...nestedListing].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const holder = g.holders[0]!;
+    // The same skills linked into several packages: one line, since they join the listing once.
+    const others = g.holders.length > 3 ? ` and ${g.holders.length - 1} more folders` : g.holders.slice(1).map((h) => ` or ${h}`).join("");
+    steps.push({ path: `Skill listing from ${holder}/.claude/skills${others ? `${others} (same files)` : ""} (${g.n} ${g.n === 1 ? "entry" : "entries"})`, kind: "listing", trigger: "on-read", when: `${readWhen(holder)}${others}`, tokens: g.tokens, scope: holder, counted: false, ...behaviour(TOOL, "nested-skills-on-read", "documented", DOC.claudeSkills), note: "nested skills join the listing once Claude works in that folder" });
   }
 
   // 4. Instruction files below the start folder: on demand.
@@ -354,7 +364,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     return r.endsWith("/.claude/CLAUDE.md") ? 1 : r.endsWith("CLAUDE.local.md") ? 2 : r.endsWith("AGENTS.md") ? 3 : 0;
   };
   for (const scope of [...belowDirs.keys()].sort()) {
-    if (deadline?.expired) break;
+    if (deadline?.expired || ctx.launchOnly) break;
     const ds = belowDirs.get(scope)!.sort((a, b) => order(a) - order(b));
     const own = ds.some((d) => !d.file.rel.endsWith("AGENTS.md"));
     for (const d of ds) {
@@ -402,7 +412,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (d.kind.kind !== "review-md") continue;
     const rootFile = d.file.rel === "REVIEW.md";
     const scope = rootFile ? "" : dirOf(d.file.rel);
-    steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: approxTokens(d.text), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
+    steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: docTokens(d), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
   }
 
   if (external.length) {

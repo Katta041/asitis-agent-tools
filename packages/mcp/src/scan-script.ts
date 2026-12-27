@@ -384,6 +384,29 @@ function readsStdinCode(seg: string): string | null {
   return words[0]!;
 }
 
+/**
+ * A shell inside a substitution, which reads the stdin of the command around it:
+ * "curl ... | echo $(bash)", "| tee >(sh)", "| cat <(bash)", and zsh's "| cat =(bash)".
+ * The segment may end inside the brackets, because "$(bash|cat)" is cut at its pipe.
+ */
+function substitutedShell(seg: string, shell: boolean): string | null {
+  if (!/(?:[$<>]|\s=)\(/.test(seg) && !(shell && seg.includes("`"))) return null;
+  let tries = 0;
+  for (const m of seg.matchAll(/(?:[$<>]|\s=)\(([^()`]{1,200})/g)) {
+    if (++tries > 50) return null;
+    for (const c of m[1]!.split(/;|&&|\|\|/, 20)) {
+      const w = readsStdinCode(c);
+      if (w) return w;
+    }
+  }
+  if (shell) for (const m of seg.matchAll(/`([^`]{1,200})/g)) {
+    if (++tries > 50) return null;
+    const w = readsStdinCode(m[1]!);
+    if (w) return w;
+  }
+  return null;
+}
+
 /** The host of the first URL in text, or "". */
 function firstHost(text: string): string {
   URL_HOST.lastIndex = 0;
@@ -699,7 +722,8 @@ export function scanScript(text: string, source: ScriptSource, opts: ScanOptions
       let dl: { start: number; text: string } | null = null;
       let dec: { start: number } | null = null;
       for (const seg of segs) {
-        const interp = dl || dec ? readsStdinCode(seg.text) : null;
+        // Only after a download: with just a decoder before it, stopping here would miss a "curl ... | bash" later on.
+        const interp = dl || dec ? (readsStdinCode(seg.text) ?? (dl ? substitutedShell(seg.text, L.shell) : null)) : null;
         if (interp) {
           if (dl) {
             if (full("sec-remote-exec", li) || classifyNegation(scanText, dl.start)) break;

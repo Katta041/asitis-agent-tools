@@ -966,6 +966,9 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       const facts = analyse(part.text);
       const norm = facts.norm;
       if (norm.startsWith("#") || norm.startsWith("|") || norm.startsWith("<!--")) continue;
+      // Text with no letter or digit in any script (the "+----+----+" borders of a drawn table), and a
+      // bare JSON setting pasted without a fence ("enabled": true,), are not rules.
+      if (!/[\p{L}\p{N}]/u.test(part.text) || JSON_SETTING.test(part.text)) continue;
       // A line that introduces a list or code ("Code comments:", "Always apply these, just do them:")
       // is not a rule: what follows it is.
       if (part.text.replace(/[*_`\s]+$/, "").endsWith(":")) continue;
@@ -1153,8 +1156,11 @@ function codeOnly(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
 }
 
-/** A list item that documents a field: "- Type: number", "- align: Must be one of: 'start', 'end'", "- `timeout`: seconds". */
-const FIELD_ITEM = /^(?:`?[A-Za-z_$][\w$.-]{0,40}`?\??:|\*\*(?:description|purpose|examples?|parameters?|params|arguments?|args|inputs?|outputs?|returns?|type|defaults?)(?::\*\*|\*\*:))\s+\S/i;
+/** One line of JSON whose value is a literal: "enabled": true, */
+const JSON_SETTING = /^\s*"[\w$.-]{1,80}"\s*:\s*(?:true|false|null|-?\d[\d.]{0,20})\s*,?\s*$/;
+
+/** A list item that documents a field: "- Type: number", "- align: Must be one of: 'start', 'end'", "- `timeout`: seconds", "- **Content-Type**: application/json" (an HTTP header of one endpoint). */
+const FIELD_ITEM = /^(?:`?[A-Za-z_$][\w$.-]{0,40}`?\??:|\*\*(?:description|purpose|examples?|parameters?|params|arguments?|args|inputs?|outputs?|returns?|type|defaults?)(?::\*\*|\*\*:)|\*\*(?:x-[a-z\d-]{1,60}|accept|authorization|content-type)\*\*(?:\s\((?:optional|required)\))?:(?!\s{1,4}(?:never|always|must|do not|don't)\b))\s+\S/i;
 
 /**
  * For each unit, an id for the run of field items it sits in (two or more items of one list, each

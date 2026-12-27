@@ -36,7 +36,7 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { analyse, type Doc } from "../doc.js";
-import { q } from "../escape.js";
+import { pasteable, q } from "../escape.js";
 import { nodeAt, parseJsonMap, pointerKey, type JsonLocation, type JsonNode } from "../jsonmap.js";
 import type { Issue } from "../lint.js";
 import { UserError } from "../paths.js";
@@ -179,6 +179,20 @@ const problems = (list: readonly string[]): NameHit[] =>
     return problem ? [{ name, problem }] : [];
   });
 
+/** Copilot's tool names (VS Code custom agents) and the Claude Code tools that do the same. */
+const COPILOT_TOOLS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["search", ["Grep", "Glob"]],
+  ["edit", ["Edit"]],
+  ["execute", ["Bash"]],
+  ["web", ["WebFetch", "WebSearch"]],
+]);
+/**
+ * An .agent.md written for both tools lists both sets of names: ['read', 'search', 'Read', 'Grep',
+ * 'Glob']. The subagent gets what it was meant to get, so the Copilot name costs nothing.
+ */
+const coveredBy = (h: NameHit, listed: ReadonlySet<string>): boolean =>
+  (h.problem.kind === "case" && listed.has(h.problem.right)) || (COPILOT_TOOLS.get(h.name)?.every((t) => listed.has(t)) ?? false);
+
 /** The tool name of a permission-style entry: Bash(git *) -> Bash. */
 const entryTool = (e: string): string => {
   const i = e.indexOf("(");
@@ -224,7 +238,8 @@ function checkFrontmatter(ctx: CheckContext, doc: Doc, role: Role, skills: Reado
     if (v === undefined || v === null) continue;
     const entries = allowedToolEntries(v);
     const tools = entries.map(entryTool);
-    const hits = problems(tools);
+    const listed = new Set(tools);
+    const hits = problems(tools).filter((h) => !(use === "tools" && coveredBy(h, listed)));
     if (!hits.length) continue;
     const effect =
       use === "tools"
@@ -687,6 +702,6 @@ async function checkScript(fc: FileCtx, ptr: Array<string | number>, h: Obj): Pr
   emit(fc, [...ptr, "command"], {
     severity: block ? "error" : "warning",
     rule: "hook-script-not-executable",
-    message: `${q(ref.shown, 80)} is run directly but is not executable, so the hook fails with "permission denied" and does nothing; run git update-index --chmod=+x on it (and chmod +x), or call it through its interpreter, as in "bash ${ref.rel}"`,
+    message: `${q(ref.shown, 80)} is run directly but is not executable, so the hook fails with "permission denied" and does nothing; run git update-index --chmod=+x on it (and chmod +x), or call it through its interpreter, as in ${pasteable(ref.rel) ? `"bash ${ref.rel}"` : "bash followed by its path"}`,
   }, false);
 }

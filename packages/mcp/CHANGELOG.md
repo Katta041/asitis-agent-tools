@@ -4,6 +4,23 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-27
+
+### Added
+- `loads --all`, `lint --notes`.
+
+### Changed
+- `format/text.ts`: errors, then warnings, then notes. `foldNotes` and `group` (`format/group.ts`) apply only when stdout is a terminal. `lint_steering` text groups repeats too.
+- `lint` in a terminal ends with a line on what loads, and `loads` starts with a summary. `load_plan` words its "how sure" line differently: the loading rule was tested, not your project.
+
+### Fixed
+- The walk follows a second link to a folder it has already read, and keeps every path to it, on disk and in a git tree (`budget --base`). Links that leave the root are still refused.
+- `scan-script.ts`: `sec-remote-exec` follows a pipe into `$(...)`, `<(...)`, `>(...)`, `=(...)` and backticks. Nothing in the security rules is reported less than in 0.4.17.
+- False alarms in `claude-tool-name-unknown`, `duplicate-rule`, `duplicate-across-files` and `stale-path`. The cases are in `test/precision-1226.test.ts`, with the attempts to hide a real problem behind each one, and the false alarms left in on purpose.
+
+### Tests
+- CI fails when a version pinned in the docs or plugin configs isn't on npm (`.github/scripts/check-pins.mjs`).
+
 ## [0.4.17] - 2026-12-26
 
 ### Changed

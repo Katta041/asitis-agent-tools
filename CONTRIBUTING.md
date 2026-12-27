@@ -63,3 +63,10 @@ Security rules (category `security` and every `sec-*` id) are never suppressible
 ## Releasing
 
 Releases are cut by a maintainer. Since 0.4.11 they have been published from a maintainer's machine with `npm publish`, so those versions have no provenance attestation on npm. Versions 0.4.0 to 0.4.10 went out through the manual `release` workflow, which publishes `@asitis/mcp` with trusted publishing and provenance. The workflow runs in two jobs: one installs, tests and packs with read-only permissions, and the other, in the protected `npm` environment, checks the tarball's SHA-256 and publishes that file without installing anything.
+
+Publish before merging. The README and the Codex and Cursor plugins pin the exact version, so a release that reaches `main` before npm has it breaks every new install. On the release pull request, once the tests are green:
+
+1. Tag the head commit (`git tag -a vX.Y.Z`) and push the tag.
+2. Publish `@asitis/mcp`, then `asitis`, from a clean clone of the tag. From a laptop that needs `npm publish --access public --provenance=false`, because npm can only sign provenance on a CI runner.
+3. When npm lists both, re-run the `pinned versions are on npm` check. It's red until then.
+4. Merge with a merge commit, so the tag stays on `main`, and create the GitHub release.

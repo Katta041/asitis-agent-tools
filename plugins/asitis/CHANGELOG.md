@@ -4,6 +4,15 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-27
+
+### Fixed
+- Skills reached through two links to the same folder are counted as loaded.
+- A few false alarms are gone, and repeated findings are grouped. I haven't measured the accuracy of this version.
+
+### Changed
+- The bundled server and CLI are `@asitis/mcp` 0.4.18. No MCP tool was added or renamed; `lint_steering` groups repeats and `load_plan` words how sure it is differently.
+
 ## [0.4.17] - 2026-12-26
 
 ### Fixed
