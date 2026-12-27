@@ -151,12 +151,24 @@ interface Finding {
   fingerprint?: string; // always set by lintProject
   suppressed?: { kind: "inSource" | "external"; justification?: string };
   fix?: { safety: "safe" | "review"; diff: string; edits: Array<{ startByte: number; endByte: number; replacement: string }> };
+  also?: Array<{ path: string; line: number; fingerprint: string }>; // the other files a grouped finding stands for
 }
 ```
 
 - Most rules report a line, not a span. Then `column` is 1 and `endColumn` is the line length plus 1, so the region is the whole line.
 - Order: path, line, column, severity (error, warning, note), rule id. `compareFindings` in `findings.ts`.
 - Internally `lint.ts` uses `info`. The CLI formats (text, json, sarif, github) say `note`. The MCP `lint_steering` tool's structured output (`--structured`) keeps `info`, as it did in 0.2.x, so existing callers keep working; its text output says `note`.
+
+### Grouped findings
+
+Two rules can report many files as one finding, in every format (0.4.19):
+
+- `mdc-outside-rules`: more than 3 files under one folder of a tool's folder (`.cursor/rules-sources/`). Up to 0.4.18 the count was per folder that holds the files, so a copied library with 340 folders gave 340 findings.
+- `path-rule-matches-nothing`: 8 or more warnings, when most of the project's path rules match nothing.
+
+The finding sits on the first file in path order. Its message has the count, and `also` has every other file, with the fingerprint that file has as a finding of its own. SARIF has them as `relatedLocations`. `text` and `github` end the line with `(--format json lists all N files)`, and `lint_steering` names up to 40. The summary, `--fail-on` and the exit code count it once.
+
+Grouping runs after the config, inline comments and the baseline, so a hidden finding isn't in the group and can't hide the rest. `--write-baseline` takes the fingerprints in `also` too. A baseline from 0.4.18 still covers what it covered, and a file in a new folder, or a new dead rule, is reported on its own. Security rules are never grouped this way.
 
 ### Fingerprints
 
@@ -291,6 +303,19 @@ JSON Schema (draft 2020-12), to be vendored as `packages/mcp/schema/report-1.jso
                 }
               }
             }
+          },
+          "also": {
+            "type": "array",
+            "description": "Only on a grouped finding: every other file it stands for.",
+            "items": {
+              "type": "object",
+              "required": ["path", "line", "fingerprint"],
+              "properties": {
+                "path": { "type": "string" },
+                "line": { "type": "integer", "minimum": 1 },
+                "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            }
           }
         }
       }
@@ -310,7 +335,7 @@ JSON Schema (draft 2020-12), to be vendored as `packages/mcp/schema/report-1.jso
 }
 ```
 
-Fingerprints of every finding that is not already suppressed, sorted, without duplicates (`baselineOf` in `baseline.ts`). Exit code is 0 whenever the baseline was written. The baseline is read through the `asitisrc` read class; WP2's policy decides its size limit with `maxBytesFor`.
+Fingerprints of every finding that is not already suppressed, and of every file in its `also`, sorted, without duplicates (`baselineOf` in `baseline.ts`). Exit code is 0 whenever the baseline was written. The baseline is read through the `asitisrc` read class; WP2's policy decides its size limit with `maxBytesFor`.
 
 ## SARIF format
 
@@ -332,6 +357,7 @@ SARIF 2.1.0, one run, `JSON.stringify(log, null, 2) + "\n"`.
   - `locations[0].physicalLocation.artifactLocation`: `uri` is the finding path with each segment percent-encoded by `encodeURIComponent` and joined with `/` (spaces, `#`, `%` and non-ASCII are encoded), `uriBaseId: "%SRCROOT%"`. GitHub code scanning reads `%SRCROOT%` as the checkout, so when `--root` is a relative subfolder the path is prefixed with it (`--root docs` gives `docs/CLAUDE.md`), as the github format does (`workspacePath` in `format/workspace.ts`). An absolute root or one starting with `..` is not prefixed. Fingerprints always use the root-relative path, so they do not change with `--root`.
   - `region`: `startLine`, `startColumn`, `endLine`, `endColumn` from the finding.
   - `partialFingerprints: { "asitis/v1": fingerprint }`.
+  - `relatedLocations`: one per file in `also`, only on a grouped finding.
   - `suppressions`: present only for suppressed findings, `[{ kind, justification? }]`. Suppressed results stay in the file.
   - `fixes`: with `--fix-preview`, `[{ description: { text: "<safety> fix for <ruleId>" }, artifactChanges: [{ artifactLocation (same as above), replacements: edits.map(e => ({ deletedRegion: { byteOffset: e.startByte, byteLength: e.endByte - e.startByte }, insertedContent: { text: e.replacement } })) }] }]`.
 - `runs[0].invocations`: `[{ executionSuccessful: true }]` (a run that would exit 2 or 3 prints no SARIF; a partial run, exit 4, prints it with the partial-run line in `toolExecutionNotifications`).

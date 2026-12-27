@@ -9,7 +9,7 @@
 import { esc, q } from "../escape.js";
 import { SEVERITY_RANK, type Finding, type LintReport, type LintSummary } from "../findings.js";
 import { getRule } from "../rules/registry.js";
-import { groupRepeats, moreLines } from "./group.js";
+import { alsoHint, groupRepeats, moreLines } from "./group.js";
 
 const n = (x: number): string => x.toLocaleString("en-US");
 const plural = (count: number, word: string): string => `${n(count)} ${count === 1 ? word : `${word}s`}`;
@@ -106,7 +106,7 @@ export function formatText(report: LintReport, opts: TextOptions = {}): string {
     if (last && (f.path !== last.path || f.severity !== last.severity)) lines.push("");
     last = f;
     const more = g.lines.get(f);
-    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}${more ? moreLines(more) : ""}`);
+    lines.push(`${textPath(f.path)}:${f.line}:${f.column} ${f.severity} ${f.ruleId} ${esc(f.message, 1000)}${more ? moreLines(more) : ""}${alsoHint(f.also)}`);
   }
   // Every file is named, one per line, so a grant can't sit unseen in a list that was cut short.
   for (const { first, rest } of g.grants) {

@@ -2,13 +2,15 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | error | one file | no | yes |
+| format | error, varies (see below) | one file | no | yes |
+
+Severity: error for skills and subagents; a warning for a Cursor rule and for a SKILL.md outside every skills folder, dot folder and plugin; a note for a memory topic file.
 
 ## What it catches
 
 A file that needs frontmatter has none.
 
-A file that tools only use through its frontmatter and has none: a `SKILL.md`, a Claude Code subagent in `.claude/agents/`, a Cursor `.mdc` rule, or a memory topic file. The severity depends on what the file loses: error for skills and subagents, warning for Cursor rules (they still work when @-mentioned), note for memory topics.
+A file that tools only use through its frontmatter and has none: a `SKILL.md`, a Claude Code subagent in `.claude/agents/`, a Cursor `.mdc` rule, or a memory topic file. The severity depends on what the file loses: error for skills and subagents, warning for Cursor rules (they still work when @-mentioned), note for memory topics. A `SKILL.md` that isn't in any skills folder, dot folder or plugin, say `packages/core/src/personas/x/SKILL.md`, is a warning: no agent looks there, and the app that reads it may not need frontmatter.
 
 ## Why it matters
 

@@ -4,6 +4,9 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
+### Changed
+- `lint_steering` reports a copied rule library, or a set of rules kept for other projects, as one finding with the number of files, and names up to 40 of them.
+
 ## [0.4.18] - 2026-12-27
 
 ### Fixed

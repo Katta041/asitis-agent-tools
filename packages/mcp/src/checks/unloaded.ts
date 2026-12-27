@@ -91,10 +91,12 @@ function filesOf(ctx: CheckContext): Files {
   return { names, docs };
 }
 
+const displayOf = (ctx: CheckContext, f: Files, rel: string): string => f.docs.get(rel)?.path ?? ctx.sandbox.display(path.join(ctx.sandbox.primary.real, rel));
+
 function reportAt(ctx: CheckContext, f: Files, rel: string, issue: Issue): void {
   const doc = f.docs.get(rel);
   if (doc) ctx.report(doc.path, issue);
-  else ctx.report(ctx.sandbox.display(path.join(ctx.sandbox.primary.real, rel)), issue, { kind: "markdown", lineText: () => "" });
+  else ctx.report(displayOf(ctx, f, rel), issue, { kind: "markdown", lineText: () => "" });
 }
 
 // ---------------------------------------------------------------- skills
@@ -222,6 +224,12 @@ async function linkedIntoRules(ctx: CheckContext, folder: string, cache: Map<str
   return false;
 }
 
+/** The folder right under the tool's own that a .mdc sits in (".cursor/rules-sources"), or "" for one directly in .cursor. */
+function mdcTree(folder: string): string {
+  const m = /(?:^|\/)\.cursor\/[^/]+/.exec(folder) ?? /(?:^|\/)\.(?:agents|claude|github|gemini|codex|kiro|opencode|grok)\/[^/]+/.exec(folder);
+  return m ? folder.slice(0, m.index + m[0].length) : "";
+}
+
 async function strayMdc(ctx: CheckContext, f: Files): Promise<void> {
   if (!sure(ctx)) return;
   // Files Grok Build reads through a path in .cursor/rules, by where they really are.
@@ -249,25 +257,28 @@ async function strayMdc(ctx: CheckContext, f: Files): Promise<void> {
   const cache = new Map<string, string | null>();
   for (const [folder, files] of [...byFolder].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     if (await linkedIntoRules(ctx, folder, cache)) continue;
-    files.sort();
     const cursorDir = /(?:^|\/)\.cursor(?:\/|$)/.exec(folder);
-    const shown = files.length > GROUP_AT ? files.slice(0, 1) : files;
+    const cursorRoot = cursorDir ? folder.slice(0, cursorDir.index + cursorDir[0].length).replace(/\/$/, "") : "";
+    // A copy whose name is already in .cursor/rules is the source a sync script copies from.
+    const stray = files.filter((rel) => !f.names.has(`.cursor/rules/${base(rel)}`) && !(cursorDir && f.names.has(`${cursorRoot}/rules/${base(rel)}`))).sort();
+    const shown = stray.length > GROUP_AT ? stray.slice(0, 1) : stray;
+    const rest = stray.slice(shown.length);
+    const group = mdcTree(folder);
+    const extra = { ...(group ? { group } : {}), ...(rest.length ? { also: rest.map((rel) => ({ path: displayOf(ctx, f, rel), line: 1, fingerprintText: `mdc-outside-rules:${rel}` })) } : {}) };
     for (const rel of shown) {
       const name = base(rel);
-      // A copy whose name is already in .cursor/rules is the source a sync script copies from.
-      if (f.names.has(`.cursor/rules/${name}`)) continue;
-      const more = files.length > GROUP_AT ? ` (and ${files.length - 1} more .mdc files in ${dp(folder || ".")})` : "";
+      const more = rest.length ? ` (and ${rest.length} more .mdc files in ${dp(folder || ".")})` : "";
       if (cursorDir) {
-        const cursorRoot = folder.slice(0, cursorDir.index + cursorDir[0].length).replace(/\/$/, "");
         const target = `${cursorRoot}/rules/${name}`;
-        if (f.names.has(target)) continue;
         reportAt(ctx, f, rel, fileIssue(rel, {
+          ...extra,
           severity: "warning",
           rule: "mdc-outside-rules",
           message: `${dp(rel)}${more} is not in .cursor/rules/, the only folder Grok Build (formerly Cursor) reads .mdc rules from, so it's never applied, whatever its alwaysApply or globs say. Move it to ${dp(target)}`,
         }));
       } else {
         reportAt(ctx, f, rel, fileIssue(rel, {
+          ...extra,
           severity: "info",
           rule: "mdc-outside-rules",
           message: `${dp(rel)}${more} is a Grok Build (formerly Cursor) rule file outside .cursor/rules/, and Grok Build only reads .mdc rules from there, so it doesn't load this one. If it's meant to be a rule, move it to ${dp(`.cursor/rules/${name}`)}; if a script copies it there, ignore this note`,

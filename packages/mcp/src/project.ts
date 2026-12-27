@@ -12,7 +12,7 @@ import { dp } from "./escape.js";
 import { findingPath, toFindings, type Finding, type FindingSource, type LineText } from "./findings.js";
 import { TOOL_NAME, type Kind } from "./kinds.js";
 import { CAPS } from "./limits.js";
-import { APP_SKILL_NAME, lintDoc, maybeAppSkill, readsAsRule, type Issue, type LintResult } from "./lint.js";
+import { APP_SKILL_NAME, lintDoc, maybeAppSkill, outsideSkillFolders, readsAsRule, type Issue, type LintResult } from "./lint.js";
 import { UserError, type Sandbox } from "./paths.js";
 import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
@@ -296,6 +296,7 @@ export async function lintProject(sandbox: Sandbox, opts: ProjectOptions): Promi
   await demoteAppSkillNames(results, docs, sandbox);
   const hiddenSecurity = await applyConfig(config, { sandbox, results, docs, include, lineTexts, trustRepoConfig: opts.trustRepoConfig === true, ...(opts.baselinePath === undefined ? {} : { baselinePath: opts.baselinePath }) });
   groupRepeatedKeys(results);
+  foldGroups(results);
   // Second net for secrets: every message and notice goes through redact() once more, whichever
   // check wrote it. Quotes are already redacted where they are made (q() in escape.ts, preview()
   // in redact.ts); this catches a value a check put into a message some other way.
@@ -571,6 +572,7 @@ function demotePointedRules(results: LintResult[], docs: Doc[]): void {
       if (i.rule === "path-rule-matches-nothing" && !globsNameSelf(d)) continue;
       const from = sources.find((s) => s.doc !== d && pointsTo(s.to, d.file.rel))?.doc;
       if (from) {
+        delete i.group; // its message says something of its own
         i.severity = "info";
         i.message = `Read by path, so a note: ${dp(from.path)} tells the agent to load rules and names this one. It loads only when the agent follows that. ${i.message}`;
       } else if (i.rule === "never-applied" && byRequest(d)) {
@@ -655,7 +657,9 @@ function pointsTo(p: Pointers, rel: string): boolean {
 /**
  * name-format errors on skills an app loads itself (maybeAppSkill) become one note. A plugin or
  * marketplace manifest in any folder above means Claude Code, Codex or Cursor may load the skill,
- * so there the error stays.
+ * so there the error stays. For the same reason, missing frontmatter in a SKILL.md that sits with an
+ * app's code (outsideSkillFolders) is a warning: sahajamit/promptwright and lobehub/lobehub read such
+ * files themselves and need no frontmatter, but nothing in the file says so, so it is still reported.
  */
 async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: Sandbox): Promise<void> {
   const at = new Map(docs.map((d) => [d.path, d]));
@@ -675,16 +679,26 @@ async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: 
   };
   for (const r of results) {
     const d = at.get(r.path);
-    if (!d || d.file.root.extra || !r.issues.some((i) => i.rule === "name-format" && i.severity === "error") || !maybeAppSkill(d)) continue;
+    if (!d || d.file.root.extra) continue;
+    const named = maybeAppSkill(d);
+    const outside = outsideSkillFolders(d);
+    const wanted = (i: Issue): boolean => i.severity === "error" && ((named && i.rule === "name-format") || (outside && i.rule === "missing-frontmatter"));
+    if (!r.issues.some(wanted)) continue;
     let plugin = false;
     for (let dir = path.posix.dirname(d.file.rel); !plugin; dir = path.posix.dirname(dir)) {
       plugin = await manifest(dir);
       if (dir === ".") break;
     }
     if (plugin) continue;
-    for (const i of r.issues) if (i.rule === "name-format" && i.severity === "error") {
-      i.severity = "info";
-      i.message = APP_SKILL_NAME;
+    for (const i of r.issues) {
+      if (!wanted(i)) continue;
+      if (i.rule === "name-format") {
+        i.severity = "info";
+        i.message = APP_SKILL_NAME;
+      } else {
+        i.severity = "warning";
+        i.message = "No YAML frontmatter with name and description on line 1. Every agent that loads skills needs it, but none looks in this folder, so it's a warning. If your own code reads this file and doesn't need it, leave it; if an agent should load it, add the frontmatter and move it to a skills folder";
+      }
     }
   }
 }
@@ -719,6 +733,57 @@ function groupRepeatedKeys(results: LintResult[]): void {
     const named = more.slice(0, GROUP_NAMES).map((p) => dp(p)).join(", ");
     const rest = more.length > GROUP_NAMES ? ` and ${more.length - GROUP_NAMES} more` : "";
     issue.message += `. The same ${issue.rule === "name-format" ? "is true of" : "key is in"} ${more.length} other ${more.length === 1 ? "file" : "files"} (${named}${rest}), listed here once`;
+  }
+}
+
+/** Below this many files (after the config and baseline), the findings of a group are listed one by one. */
+const FOLD_MIN: Record<string, number> = { "mdc-outside-rules": 4, "path-rule-matches-nothing": 8 };
+
+/** The one message for a group: where it is, how many files, the first few names, what to do. */
+const FOLDED: Record<string, (group: string, count: string, names: string) => string> = {
+  "mdc-outside-rules": (group, count, names) =>
+    !/(?:^|\/)\.cursor\/[^/]+$/.test(group)
+      ? `${count} .mdc files under ${dp(group)} are Grok Build (formerly Cursor) rule files outside .cursor/rules/, the only folder it reads .mdc rules from, so it loads none of them: ${names}. Listed here once. If any is meant to be a rule, move it to .cursor/rules/; if a script copies them there, ignore this note`
+      : `${count} .mdc files under ${dp(group)} are not in .cursor/rules/, the only folder Grok Build (formerly Cursor) reads .mdc rules from, so none of them is applied, whatever its alwaysApply or globs say: ${names}. Listed here once. Move the ones you want applied to ${dp(`${group.slice(0, group.lastIndexOf("/"))}/rules/`)}. If this is a library you copy rules from, leave it, or turn this rule off for the folder with overrides in .asitisrc.json`,
+  "path-rule-matches-nothing": (_group, count, names) =>
+    `${count} rules here have path patterns that match no file in this project, which is most of its path rules: ${names}. Listed here once. They never load by themselves here. That's expected for a set of rules kept to copy into other projects. If some are for this one, fix each pattern or delete the file`,
+};
+
+/**
+ * Findings that say the same thing about one copied rule library or one rule set become one finding
+ * on the first file, with the count in its message and every other file in `also`. Runs after the
+ * config, inline comments and baseline, so a hidden finding neither counts nor hides the rest, and
+ * --write-baseline takes the fingerprints of the files in `also` too, so a rule folder or
+ * a dead rule added later is still reported. Never for a security rule: FOLDED has none, and foldGroups ignores any other rule.
+ */
+function foldGroups(results: LintResult[]): void {
+  const groups = new Map<string, Array<{ path: string; issue: Issue }>>();
+  for (const r of results) {
+    for (const i of r.issues) {
+      if (i.group === undefined || !FOLDED[i.rule] || i.suppressed) continue;
+      const k = `${i.rule}\0${i.severity}\0${i.group}`;
+      const g = groups.get(k);
+      if (g) g.push({ path: r.path, issue: i });
+      else groups.set(k, [{ path: r.path, issue: i }]);
+    }
+  }
+  const gone = new Set<Issue>();
+  for (const g of groups.values()) {
+    const all = g.flatMap(({ path: p, issue }) => [{ path: p, line: issue.line, fingerprintText: issue.fingerprintText ?? "" }, ...(issue.also ?? [])]);
+    if (g.length < 2 || all.length < FOLD_MIN[g[0]!.issue.rule]!) continue;
+    all.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    // The first file keeps the finding: an old baseline has its fingerprint.
+    const keep = g.reduce((a, b) => (b.path < a.path ? b : a));
+    const rest = all.filter((x) => x.path !== keep.path);
+    const { issue } = keep;
+    const named = [keep, ...rest.slice(0, GROUP_NAMES - 1)].map((x) => dp(x.path)).join(", ");
+    issue.message = FOLDED[issue.rule]!(issue.group!, n(all.length), `${named} and ${n(all.length - GROUP_NAMES)} more`);
+    issue.also = rest;
+    for (const x of g) if (x !== keep) gone.add(x.issue);
+  }
+  for (const r of results) {
+    if (gone.size && r.issues.some((i) => gone.has(i))) r.issues = r.issues.filter((i) => !gone.has(i));
+    for (const i of r.issues) delete i.group;
   }
 }
 

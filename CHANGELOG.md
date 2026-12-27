@@ -13,6 +13,17 @@ More config that doesn't do what it looks like. Every case below was run in Clau
   - `Read(/etc/**)` in `deny` or `ask`. In project settings that's an `etc` folder in the project, not the system one; `Read(//etc/**)` covers that. It stays quiet when the project has the folder.
   - `Read($HOME/.ssh/**)` and `Read($CLAUDE_PROJECT_DIR/**)`. Variables aren't expanded in rules.
 
+### Changed
+- `mdc-outside-rules` reports a rule library copied into `.cursor/` once, with the number of files, not once per folder. One repo had 361 of these. `--format json` and SARIF list every file.
+- `path-rule-matches-nothing` does the same for a set of rules kept for other projects: when 8 or more match nothing and that's most of them, it's one finding.
+- A SKILL.md with no frontmatter is a warning, not an error, when it sits next to an app's own code and no agent looks in that folder.
+
+### Fixed
+- `missing-applyTo` skips a skill's own templates, and stays quiet when the frontmatter has `applyTo` but doesn't parse, which has its own error.
+- `duplicate-rule` skips `.cursorrules` files inside a tool's folder such as `.cursor/`, which nothing loads, and code pasted without a fence.
+- `path-rule-matches-nothing` is a note when the pattern points into a git submodule that isn't checked out.
+- `mdc-outside-rules` went quiet about a whole folder when its first file was a copy of a rule you already have. It reports the others now.
+
 ## [0.4.18] - 2026-12-27
 
 Newcomers were getting very little out of a first run, and one common folder layout got a wrong answer. This release fixes both, and removes a few of the false alarms I found on 100 more repos it had never seen. On those, 0.4.17 was right about 66% of the time in the average repo (95% range 56 to 76), or 86% with all findings counted together (70 to 94). The labels were made with AI help. I haven't measured 0.4.18 on fresh repos.

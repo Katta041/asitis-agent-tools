@@ -8,6 +8,13 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - `agent-name-duplicate` (warning): different files with one `name` under the same `.claude/agents` folder. Names are compared as written. Skips exact copies, nested folders and files with no name or description.
 - `claude-permission-rule-dead`: a `*` before a trailing `:*` in a Bash rule, one leading slash before a system folder (`/etc`, `/Users`) the project doesn't have, in `deny` and `ask` only, and `$HOME` or `$CLAUDE_PROJECT_DIR` in a path rule. Allow rules get no ready-made replacement.
 
+### Changed
+- Findings can have `also`, the other files a grouped finding stands for (`FindingPlace` in `findings.ts`, `foldGroups` in `project.ts`). It's in the JSON report, in SARIF as `relatedLocations`, and in baselines. Used by `mdc-outside-rules` (per tree under a tool's folder) and `path-rule-matches-nothing` (8 or more, and most of the path rules). Never by a security rule. Old baselines keep working.
+- `missing-frontmatter` is a warning for a SKILL.md with no skills folder, dot folder or plugin manifest above it. `name-format` and `sec-skill-allowed-tools` don't change there: `Bash` in `allowed-tools` matters wherever the file ends up, and a repo could pick the folder to hide it.
+
+### Fixed
+- False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`, and a miss in `mdc-outside-rules`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported.
+
 ## [0.4.18] - 2026-12-27
 
 ### Added

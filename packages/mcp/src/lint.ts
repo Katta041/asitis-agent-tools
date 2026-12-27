@@ -18,7 +18,7 @@ import { lineOfByte } from "./text.js";
 import { approxTokens } from "./tokens.js";
 import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
-import { inFixtureTree, inProjectTemplate, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
+import { inFixtureTree, inProjectTemplate, inTemplateFolder, inTestTree, inToolFolder, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs, gitignored } from "./refs.js";
 import { fenceKinds, message as skillFileMessage, reportedLinks, skillLinkTarget } from "./checks/skill-files.js";
@@ -50,6 +50,17 @@ export interface Issue {
    * a subagent with no tools list). applyConfig drops it unless the config says extends: strict.
    */
   strictOnly?: boolean;
+  /** Other files this one finding stands for. The message has the count; JSON and SARIF list them all. */
+  also?: AlsoAt[];
+  /** Findings of one rule with the same group may become one (foldGroups in project.ts), which removes this field. */
+  group?: string;
+}
+
+/** A place a grouped finding stands for, with the fingerprint text it has as a finding of its own. */
+export interface AlsoAt {
+  path: string;
+  line: number;
+  fingerprintText: string;
 }
 
 export interface LintResult {
@@ -288,8 +299,24 @@ export function maybeAppSkill(doc: Doc): boolean {
   if (doc.kind.kind !== "skill" || !data || SPEC_SKILL_DIR.test(rel) || topLevelSkill(rel) || /(?:^|\/)\./.test(rel)) return false;
   return ID_KEYS.some((k) => typeof data[k] === "string" && SKILL_NAME.test(data[k]));
 }
+/**
+ * True for a SKILL.md with no skills folder and no dot folder anywhere above it, and not at the top of
+ * the project: packages/core/src/personas/x/SKILL.md, next to the code that reads it. No agent looks
+ * there. project.ts also checks that no folder above is a plugin or marketplace.
+ */
+export function outsideSkillFolders(doc: Doc): boolean {
+  const { rel } = doc.file;
+  return doc.kind.kind === "skill" && !topLevelSkill(rel) && !/(?:^|\/)(?:skills?|\.[^/]+)\//i.test(rel);
+}
 /** What an app skill's note says. project.ts folds repeats of it into one, so it must not vary by file. */
 export const APP_SKILL_NAME = "name is a display title, not lowercase letters, digits and hyphens. This skill has its own id field and sits outside the folders Agent Skills readers load, so it looks written for this app's own loader and the title is fine there; Codex, the Claude API and claude.ai would reject it if you install it for them";
+
+/** Whether a line of a frontmatter block that could not be read starts with one of the keys. */
+function hasKeyLine(doc: Doc, key: RegExp): boolean {
+  const { startLine, endLine } = doc.frontmatter;
+  for (let i = startLine + 1; startLine >= 0 && i < endLine; i++) if (doc.lines.end(i) - doc.lines.start(i) < 4000 && key.test(doc.lines.line(i))) return true;
+  return false;
+}
 
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
@@ -443,8 +470,14 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     // instructions/ folder to copy there. Elsewhere a name ending in .instructions.md is often an
     // app's prompt fragment, a workflow include or a docs page: 5 of the 6 missing-applyTo findings
     // sampled on the top 1,000 repos (22 Dec 2026) were that, none in an instructions folder.
-    const inDefaultFolder = /(?:^|\/)instructions\//.test(doc.file.rel);
-    if (inDefaultFolder && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+    const own = /(?:^|\/)\.github\/instructions\//.test(doc.file.rel);
+    // Elsewhere, a file inside a skill, template or example folder is that skill's own material:
+    // Hexalith.FrontShell has one design skill with templates/instructions/*.instructions.md copied into
+    // seven tools' folders, 56 warnings (100-repo test, 27 Dec 2026).
+    const inDefaultFolder = own || (/(?:^|\/)instructions\//.test(doc.file.rel) && !notProjectInstructions(doc.file.rel));
+    // Frontmatter that can't be read has its own error. When a key is there, this would name the wrong problem.
+    const unread = !data && fm.problems.length > 0 && hasKeyLine(doc, /^(?:applyTo|description)\s*:/);
+    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {
@@ -974,6 +1007,7 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       if (part.text.replace(/[*_`\s]+$/, "").endsWith(":")) continue;
       const words = norm.split(" ").length;
       const rule = facts.rule;
+      if (!rule && unfencedCode(part.text)) continue;
       // Very short text is a rule only when it reads as one ("Use pnpm", "Never use tabs").
       if (norm.length < 12 && !(rule && words >= 2)) continue;
       // A sentence taken out of a longer paragraph needs four words to be a rule:
@@ -1156,6 +1190,17 @@ function codeOnly(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
 }
 
+/**
+ * Sample code pasted without a fence: a def or function header, or text that ends the way a code block
+ * does (`console.log("Done"); }`). Text with a code span is prose about code, and the caller keeps
+ * anything that reads as an instruction ("Never call exit(1); }").
+ */
+function unfencedCode(text: string): boolean {
+  if (text.includes("`")) return false;
+  const t = text.trim();
+  return /^(?:async\s{1,4})?(?:def|function)\s{1,4}[\w$]{1,80}\s{0,4}\(/.test(t) || /[;)]\s{0,4}\}\)?;?$/.test(t.slice(-12));
+}
+
 /** One line of JSON whose value is a literal: "enabled": true, */
 const JSON_SETTING = /^\s*"[\w$.-]{1,80}"\s*:\s*(?:true|false|null|-?\d[\d.]{0,20})\s*,?\s*$/;
 
@@ -1229,7 +1274,9 @@ function checkRules(doc: Doc, c: Collector): void {
   // not checked for duplicates (it is reference text, not instructions loaded into a session).
   const units: RuleUnit[] = [];
   forEachRule(doc, (u) => void units.push(u));
-  const checkDups = !(doc.kind.kind === "agents-md" && notProjectInstructions(doc.file.rel));
+  // Neither is a .cursorrules inside a tool's own folder: it is read at the top of a project only, so one
+  // under .cursor/rules-sources/ is part of a copied library (32 warnings in one repo, 27 Dec 2026).
+  const checkDups = !(doc.kind.kind === "agents-md" && notProjectInstructions(doc.file.rel)) && !(doc.kind.kind === "cursor-legacy" && inToolFolder(doc.file.rel));
   const firstOf = new Int32Array(units.length).fill(-1);
   if (checkDups) {
     const seen = new Map<string, number>();
@@ -1469,7 +1516,7 @@ const EXTENSIONLESS_FILE = /^(?:Makefile|GNUmakefile|Dockerfile|Containerfile|Ju
 
 /** Submodule folders from the root .gitmodules, read once per sandbox. Empty when there is none or it cannot be read. */
 const submoduleCache = new WeakMap<Sandbox, Promise<string[]>>();
-function submodulesOf(sandbox: Sandbox): Promise<string[]> {
+export function submodulesOf(sandbox: Sandbox): Promise<string[]> {
   let p = submoduleCache.get(sandbox);
   if (!p) {
     p = (async () => {

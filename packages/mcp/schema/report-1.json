@@ -221,6 +221,31 @@
                 }
               }
             }
+          },
+          "also": {
+            "type": "array",
+            "description": "Only on a grouped finding: every other file it stands for.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "line",
+                "fingerprint"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "fingerprint": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
           }
         }
       }

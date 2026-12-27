@@ -10,6 +10,11 @@
  */
 const NOT_PROJECT_DIR = /^(?:templates?|scaffolds?|boilerplates?|starters?|examples?|example[_-]projects?|samples?|demos?|fixtures?|__fixtures__|test-fixtures|testdata|assets|tmp|temp(?:[_-][^/]*)?)$/i;
 
+/** True for a file inside an agent tool's own folder (.cursor/, .claude/, .agents/ and the like), at any depth. */
+export function inToolFolder(rel: string): boolean {
+  return /(?:^|\/)\.(?:cursor|claude|agents?|github|gemini|codex|kiro|opencode|grok|windsurf|copilot)\//.test(rel);
+}
+
 /** Folders that hold tests and their fixtures. */
 const TEST_DIR = /^(?:tests?|__tests__|fixtures?|__fixtures__|test[_-]fixtures|testdata|test[_-]data)$/i;
 

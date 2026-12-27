@@ -51,7 +51,7 @@ export async function loadBaseline(sandbox: Sandbox, p: string): Promise<Set<str
   return new Set(parseBaseline(text, display).fingerprints);
 }
 
-/** The baseline for a run: fingerprints of every finding not already suppressed, sorted, no duplicates. */
+/** The baseline for a run: fingerprints of every finding not already suppressed, and of every file a grouped one stands for, sorted, no duplicates. */
 export function baselineOf(findings: readonly Finding[]): Baseline {
-  return { schemaVersion: 1, fingerprints: [...new Set(findings.flatMap((f) => (f.fingerprint && !f.suppressed ? [f.fingerprint] : [])))].sort() };
+  return { schemaVersion: 1, fingerprints: [...new Set(findings.flatMap((f) => (f.fingerprint && !f.suppressed ? [f.fingerprint, ...(f.also ?? []).map((a) => a.fingerprint)] : [])))].sort() };
 }

@@ -76,6 +76,12 @@ function result(f: Finding, index: ReadonlyMap<string, number>, root: string): R
       },
     },
   ];
+  if (f.also?.length) {
+    out["relatedLocations"] = f.also.map((a, k) => ({
+      id: k + 1,
+      physicalLocation: { artifactLocation: { uri: toUri(workspacePath(root, a.path)), uriBaseId: "%SRCROOT%" }, region: { startLine: positive(a.line) } },
+    }));
+  }
   if (f.fingerprint) out["partialFingerprints"] = { "asitis/v1": f.fingerprint };
   if (f.suppressed) {
     out["suppressions"] = [{ kind: f.suppressed.kind, ...(f.suppressed.justification ? { justification: f.suppressed.justification } : {}) }];

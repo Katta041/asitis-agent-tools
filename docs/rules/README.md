@@ -17,7 +17,7 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [frontmatter-not-mapping](frontmatter-not-mapping.md) | error | Frontmatter is valid YAML but not a key: value mapping |
 | [frontmatter-too-large](frontmatter-too-large.md) | error | Frontmatter is too large to parse safely |
 | [frontmatter-value-cut](frontmatter-value-cut.md) | warning | An unquoted value is cut short at " #" |
-| [missing-frontmatter](missing-frontmatter.md) | error | A file that needs frontmatter has none |
+| [missing-frontmatter](missing-frontmatter.md) | error, varies | A file that needs frontmatter has none |
 | [missing-name](missing-name.md) | error, varies | Required name field is missing |
 | [missing-description](missing-description.md) | error, varies | Required description field is missing |
 | [field-type](field-type.md) | error | A frontmatter field has the wrong type or a value the tool does not know |
