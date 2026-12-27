@@ -64,10 +64,24 @@ export interface BudgetDiff {
 const name = (t: string): string => TOOL_NAME[t] ?? t;
 const short = (sha: string): string => sha.slice(0, 7);
 
+/**
+ * What to put after "git fetch origin" for a ref. "origin/main" is this clone's name for the remote's
+ * main, so the remote is asked for main. The part after the colon creates origin/main here: without it,
+ * a clone of a single branch fetches the commit and still has no origin/main.
+ */
+function fetchArg(ref: string): string {
+  if (!pasteable(ref)) return "";
+  const branch = /^(?:refs\/remotes\/)?origin\/(.+)$/.exec(ref)?.[1];
+  if (branch === undefined) return ` ${ref}`;
+  return branch === "HEAD" || !pasteable(branch) ? "" : ` ${branch}:refs/remotes/origin/${branch}`;
+}
 /** "git fetch origin main" for a name or SHA; a rev with ~ or ^ steps cannot be fetched by name. */
-const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow${pasteable(rev) ? ` (or git fetch origin ${rev})` : ""}`);
+const fetchHint = (rev: string): string => {
+  const arg = /[~^]|\.\.\./.test(rev) ? "" : fetchArg(rev);
+  return `git fetch --unshallow${arg ? ` (or git fetch origin${arg})` : ""}`;
+};
 /** "git fetch origin main", or without the name when a shell could read something else in it. */
-const fetchRef = (ref: string): string => (pasteable(ref) ? `git fetch origin ${ref}` : "git fetch origin");
+const fetchRef = (ref: string): string => `git fetch origin${fetchArg(ref)}`;
 
 function missingMessage(repo: GitRepo, flag: string, rev: string): string {
   if (repo.skippedAlternates) return `${flag} ${rev}: this clone borrows objects from another repository (objects/info/alternates), which asitis does not read; run git repack -a -d to copy them in, then try again`;

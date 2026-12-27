@@ -17,6 +17,8 @@ More config that doesn't do what it looks like. Every case below was run in Clau
 - `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
 - `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
 - `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
+- `budget --base origin/main` in a clone without that branch told you to run `git fetch origin origin/main`, which fails. It now gives a command that works, in a single-branch or shallow clone too.
+- Docs: what to do when npm stops with `EBADDEVENGINES` or `ETARGET`, run `lint --fix-preview=safe | git apply` from the repo root, and two wrong statements in the Cursor plugin README and the GitLab section of `docs/ci.md`.
 
 ## [0.4.18] - 2026-12-27
 

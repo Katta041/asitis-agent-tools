@@ -10,6 +10,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ### Fixed
 - False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.
+- `budget --base origin/<branch>` suggests `git fetch origin <branch>:refs/remotes/origin/<branch>` when the branch isn't in the clone. It used to suggest `git fetch origin origin/<branch>`.
 
 ## [0.4.18] - 2026-12-27
 

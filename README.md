@@ -29,6 +29,8 @@ There's no version in that command on purpose: some repos make npm wait a few da
 
 If it says `No steering files found`, `cd` to the repo root and run it again. It needs Node 22.13 or later. No terminal handy? Paste one file into the [browser checker](https://asitis.app/tools/steering-file-checker); it's the same linter and nothing is uploaded.
 
+If npm stops with `EBADDEVENGINES`, the project's `package.json` asks for another package manager, such as pnpm, through `devEngines`. `npx --prefix=~/ -y asitis lint` gets past it. If it stops with `ETARGET`, you pinned a version newer than the repo's `min-release-age` allows. Leave the version out, or pin an older one. `--prefix=~/` works there too, but it skips the wait the repo chose.
+
 If it caught something in your repo, a star helps other people find it.
 
 <p align="center"><img src="https://raw.githubusercontent.com/Katta041/asitis-agent-tools/main/docs/img/agents-md-shadowed.png" width="640" alt="Cartoon: a bouncer labelled Claude Code lets a three-line CLAUDE.md into a club and stops AGENTS.md at the rope, saying &quot;Not tonight. There's a CLAUDE.md.&quot; Caption: 88 of 386 popular repos with both files never import AGENTS.md. Fix: add @AGENTS.md to CLAUDE.md."></p>
@@ -469,14 +471,14 @@ The package also has an `asitis` command for scripts, CI and pre-commit. It lint
 npx -y asitis lint                      # every steering file under the current folder
 npx -y asitis lint CLAUDE.md AGENTS.md  # only these files
 npx -y asitis lint --format sarif > asitis.sarif
-npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes yourself
+npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes, from the repo root
 npx -y asitis budget                    # tokens each agent loads every session
 npx -y asitis budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis loads packages/api        # what each agent loads when it starts in packages/api (--all for every file)
 npx -y asitis sends                     # every outside host the agent setup here can send data to
 ```
 
-Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
+Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. Pipe it to `git apply` from the repo root: in a subfolder git skips the patch without saying so. `asitis lint --help` and `asitis budget --help` list each command's options.
 
 ```text
 $ npx -y asitis lint --include skills

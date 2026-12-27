@@ -16,6 +16,8 @@ Linted 2 files: 0 errors, 1 warning, 0 notes.
 
 If it says `No steering files found`, run it at the root of your repo. `asitis loads` shows what each agent reads when a session starts, and `asitis budget` shows the tokens. Needs Node 22.13 or later.
 
+If npm stops with `EBADDEVENGINES`, the project's `package.json` asks for another package manager, such as pnpm, through `devEngines`. `npx --prefix=~/ -y asitis lint` gets past it. If it stops with `ETARGET`, you pinned a version newer than the repo's `min-release-age` allows. Leave the version out, or pin an older one. `--prefix=~/` works there too, but it skips the wait the repo chose.
+
 This package only points at [@asitis/mcp](https://www.npmjs.com/package/@asitis/mcp), pinned to the same version, where the CLI and the MCP server live. Docs, the rule list, the GitHub Action and the Claude Code plugin are in the [main repo](https://github.com/Katta041/asitis-agent-tools). If it catches something in your repo, a star there helps other people find it.
 
 In CI on pull requests from people you don't trust, add `--prefix=~/` so npx doesn't run a copy committed in the project's `node_modules`. [docs/ci.md](https://github.com/Katta041/asitis-agent-tools/blob/main/docs/ci.md) explains why.

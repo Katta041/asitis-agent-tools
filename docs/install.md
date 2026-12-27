@@ -8,7 +8,7 @@ Every config here starts the same server, `npx --prefix=~/ -y @asitis/mcp@0.4.18
 - **Keep `--prefix=~/`.** Many clients start the server inside the project, and there npx would run a `node_modules/@asitis/mcp` (or read an `.npmrc`) that the repo commits. `--prefix=~/` makes npx look in your home folder instead.
 - **Give `--root` the project folder as an absolute path**, unless the tool fills it in for you (Cursor does, with `${workspaceFolder}`). Most clients start servers from somewhere other than your project, and the server refuses your home folder and the filesystem root on purpose.
 
-If the server can't start, it prints one line saying why, for example `Refusing your home folder (/Users/you) as the allowed folder`. Your client's MCP log shows that line.
+If the server can't start, it prints one line saying why, for example `Refusing your home folder (/Users/you) as the allowed folder`. Your client's MCP log shows that line. If the log has npm's `ETARGET` instead, your own `~/.npmrc` probably sets `min-release-age` and the pinned version is newer than that. `--prefix=~/` doesn't help there, since that's the file it reads: pin an older version, or wait.
 
 ## Cursor
 

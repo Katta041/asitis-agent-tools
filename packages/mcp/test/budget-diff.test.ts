@@ -357,6 +357,12 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
     expectLine(cli(["budget", "--root", r.dir, "--base", "main....HEAD"], r.dir), /--base main\.\.\.\.HEAD: too many dots; pass one commit, or two with exactly three dots/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "main...nope"], r.dir), /--base main\.\.\.nope: nope is not a branch, tag or commit here; check the spelling, or run git fetch origin nope first/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "nope~2"], r.dir), /--base nope~2: nope is not a branch, tag or commit here; .* git fetch origin nope first/);
+    // origin/main is this clone's name for it: the remote only knows main, and a single-branch clone
+    // gets no origin/main from "git fetch origin main".
+    const origin = /run git fetch origin main:refs\/remotes\/origin\/main first\n$/;
+    for (const rev of ["origin/main", "refs/remotes/origin/main", "origin/main~2", "origin/main...HEAD"]) expectLine(cli(["budget", "--root", r.dir, "--base", rev], r.dir), origin);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "origin/HEAD"], r.dir), /run git fetch origin first\n$/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "origin/-x"], r.dir), /run git fetch origin first\n$/);
     expectLine(cli(["budget", "--root", r.dir, "--base", ".git/config"], r.dir), /no branch, tag or commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD~3"], r.dir), /HEAD~3 goes back past the first commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "config"], r.dir), /no branch, tag or commit/);

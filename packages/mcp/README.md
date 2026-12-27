@@ -14,6 +14,8 @@ AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md becaus
 Linted 2 files: 0 errors, 1 warning, 0 notes.
 ```
 
+If npm stops with `EBADDEVENGINES`, the project's `package.json` asks for another package manager, such as pnpm, through `devEngines`. `npx --prefix=~/ -y asitis lint` gets past it. If it stops with `ETARGET`, you pinned a version newer than the repo's `min-release-age` allows. Leave the version out, or pin an older one. `--prefix=~/` works there too, but it skips the wait the repo chose.
+
 If it catches something in your repo, a [star on GitHub](https://github.com/Katta041/asitis-agent-tools) helps other people find it.
 
 It gives your coding agent eight tools to read, outline, lint, budget, list where data goes and suggest fixes for `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`, subagents, commands, rules, Cursor `.mdc` rules, Copilot instructions and memory files, without being able to change any of them. The same package has an `asitis` command for CI and pre-commit.
@@ -144,14 +146,14 @@ The package also has an `asitis` command for scripts, CI and pre-commit. It lint
 npx -y asitis lint                      # every steering file under the current folder
 npx -y asitis lint CLAUDE.md AGENTS.md  # only these files
 npx -y asitis lint --format sarif > asitis.sarif
-npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes yourself
+npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes, from the repo root
 npx -y asitis budget                    # tokens each agent loads every session
 npx -y asitis budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis loads packages/api        # what each agent loads when it starts in packages/api (--all for every file)
 npx -y asitis sends                     # every outside host the agent setup here can send data to
 ```
 
-Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
+Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. Pipe it to `git apply` from the repo root: in a subfolder git skips the patch without saying so. `asitis lint --help` and `asitis budget --help` list each command's options.
 
 ```text
 $ npx -y asitis lint --include skills
