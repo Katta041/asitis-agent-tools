@@ -1,5 +1,5 @@
 ## Catches
-A file that tools only use through its frontmatter and has none: a `SKILL.md`, a Claude Code subagent in `.claude/agents/`, a Cursor `.mdc` rule, or a memory topic file. The severity depends on what the file loses: error for skills and subagents, warning for Cursor rules (they still work when @-mentioned), note for memory topics. A `SKILL.md` that isn't in any skills folder, dot folder or plugin, say `packages/core/src/personas/x/SKILL.md`, is a warning: no agent looks there, and the app that reads it may not need frontmatter.
+A file that tools only use through its frontmatter and has none: a `SKILL.md`, a Claude Code subagent in `.claude/agents/`, a Cursor `.mdc` rule, or a memory topic file. The severity depends on what the file loses: error for skills and subagents, warning for Cursor rules (they still work when @-mentioned), note for memory topics.
 
 ## Bad
 ```markdown

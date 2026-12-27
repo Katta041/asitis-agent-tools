@@ -61,16 +61,6 @@ export interface Finding {
   fingerprint?: string;
   suppressed?: Suppression;
   fix?: FindingFix;
-  /** Only on a grouped finding: every other file it stands for. The message has the count. */
-  also?: FindingPlace[];
-}
-
-export interface FindingPlace {
-  /** As Finding.path. */
-  path: string;
-  line: number;
-  /** The fingerprint this file has as a finding of its own, so a baseline covers it either way. */
-  fingerprint: string;
 }
 
 export interface LintSummary {
@@ -189,7 +179,7 @@ export function toFindings(sources: FindingSource[], category: (ruleId: string) 
   return out.sort(compareFindings);
 }
 
-function issueToFinding(i: Issue, path: string, text: string, print: string, category: Category): Finding {
+function issueToFinding(i: Issue, path: string, text: string, fingerprint: string, category: Category): Finding {
   const f: Finding = {
     ruleId: i.rule,
     severity: toFindingSeverity(i.severity),
@@ -200,12 +190,10 @@ function issueToFinding(i: Issue, path: string, text: string, print: string, cat
     endLine: i.endLine ?? i.line,
     endColumn: i.endColumn ?? text.length + 1,
     message: i.message,
-    fingerprint: print,
+    fingerprint,
   };
   if (i.suppressed) f.suppressed = i.suppressed;
   if (i.fix) f.fix = i.fix;
-  // Rules that group report a file at most once, so the occurrence is always 0.
-  if (i.also?.length) f.also = i.also.map((a) => ({ path: a.path, line: a.line, fingerprint: fingerprint(i.rule, a.path, a.fingerprintText, 0) }));
   return f;
 }
 

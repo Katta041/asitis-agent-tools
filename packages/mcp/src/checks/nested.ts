@@ -105,26 +105,43 @@ async function intoIgnored(ctx: CheckContext, pattern: string, bases: readonly s
   return false;
 }
 
-/** Whether a pattern points into one of these submodule folders. A leading ** could mean any folder, so it doesn't count. */
-function intoSubmodule(empty: readonly string[], pattern: string, bases: readonly string[]): boolean {
-  if (!empty.length || /^\.?\/?\*\*/.test(pattern)) return false;
-  const lit = namedFolders(pattern).join("/");
-  return !!lit && bases.some((b) => empty.some((s) => `${b ? `${b}/` : ""}${lit}/`.startsWith(`${s}/`)));
+/** Files between two looks at the clock. */
+const CLOCK_EVERY = 8192;
+
+/**
+ * Submodule folders with no file in them: a plain clone leaves them empty. Null when time ran out.
+ * One pass over the names with a set, because .gitmodules can name thousands of folders.
+ */
+async function emptySubmodules(ctx: CheckContext, names: readonly string[]): Promise<Set<string> | null> {
+  const empty = new Set(await submodulesOf(ctx.sandbox));
+  let last = "";
+  for (let k = 0; k < names.length && empty.size; k++) {
+    if (k % CLOCK_EVERY === 0 && ctx.deadline.expired) return null;
+    const dir = dirOf(names[k]!);
+    if (dir === last) continue;
+    last = dir;
+    for (let at = dir.length; at > 0; at = dir.lastIndexOf("/", at - 1)) empty.delete(dir.slice(0, at));
+  }
+  return empty;
 }
 
-/** From this many dead path rules on, and only when they are most of the project's path rules, they are reported as one. */
-const RULE_SET_MIN = 8;
+/** Whether a pattern points into one of these submodule folders. A leading ** could mean any folder, so it doesn't count. */
+function intoSubmodule(empty: ReadonlySet<string>, pattern: string, bases: readonly string[]): boolean {
+  if (!empty.size || /^\.?\/?\*\*/.test(pattern)) return false;
+  const lit = namedFolders(pattern);
+  if (!lit.length || lit.length > 16) return false;
+  return bases.some((b) => {
+    const dir = [...(b ? [b] : []), ...lit].join("/");
+    for (let at = dir.length; at > 0; at = dir.lastIndexOf("/", at - 1)) if (empty.has(dir.slice(0, at))) return true;
+    return false;
+  });
+}
 
 async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
   const w = ctx.walk;
   if (!ctx.discovered || !w || w.cut.size || w.cut.time || w.unreadable.length) return;
   const source = { names: w.names ?? null, walk: w };
-  // Submodules that aren't checked out: a plain clone leaves the folder empty.
-  const names = w.names ?? [];
-  const empty = (await submodulesOf(ctx.sandbox)).filter((s) => !names.some((x) => x.startsWith(`${s}/`)));
-  let checked = 0;
-  let dead = 0;
-  const reported: Issue[] = [];
+  let empty: Set<string> | null = null; // filled at the first dead rule
   for (const d of ctx.docs) {
     if (ctx.deadline.expired) return;
     if (d.file.root.extra || !d.frontmatter.present || !d.frontmatter.data) continue;
@@ -170,10 +187,7 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     const patterns = kiro ? kiroPatterns(data[key]) : patternList(data[key]);
     if (!patterns.length) continue;
     const m = countMatches(source, patterns, base);
-    if (m.unreadable.length || (m.count === 0 && !m.complete)) continue;
-    checked++;
-    if (m.count !== 0) continue;
-    dead++;
+    if (m.count !== 0 || !m.complete || m.unreadable.length) continue;
     // Only patterns that name a place ("src/legacy/**", ".github/workflows/*.yml"). A language pack
     // copied in ("**/*.py" in a repo with no Python) never loads either, but that is harmless, and the
     // real-repo review found nothing worth fixing among them.
@@ -182,6 +196,8 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     // known (TACC/HPCPerfStats, .unlazy/**): a note. One pattern git doesn't ignore keeps the warning,
     // since that one is dead here whatever the others do (theinterneti/TTA.dev, src/ ignored, tests/ not).
     // The same goes for a folder that is a git submodule and empty here (Typeir/Ikuisuus, src/content).
+    empty ??= await emptySubmodules(ctx, w.names ?? []);
+    if (!empty) return;
     let ignored = true;
     let submodule = false;
     for (const p of patterns) {
@@ -189,21 +205,15 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       else if (!(await intoIgnored(ctx, p, base))) { ignored = false; break; }
     }
     const shown = patterns.slice(0, 3).map((p) => q(p, 80)).join(", ");
-    const issue: Issue = {
+    ctx.report(d.path, {
       // A note for Kiro until a canary run shows how it anchors patterns; the docs only give examples.
       severity: kiro || ignored ? "info" : "warning",
       rule: "path-rule-matches-nothing",
       message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern or delete the file" : ignored && submodule ? "It points into a git submodule that isn't checked out here, so the files may be there in a full checkout. If they are, leave it as it is" : ignored ? "Git ignores the folders it names, so the files may exist on your machine and not in a fresh clone. If they do, leave it as it is" : "Fix the pattern or delete the file"}`,
       line: keyLine(d, key),
       fingerprintText: `${key}: ${patterns.join(",")}`,
-    };
-    if (issue.severity === "warning") reported.push(issue);
-    ctx.report(d.path, issue);
+    });
   }
-  // A rule set kept here for other projects (a Go rule, a Laravel rule and twenty more in a Python repo)
-  // is one thing to know, not twenty (HaymayndzUltra/AdvancedRules, 23 warnings). A repo whose folders
-  // moved has fewer, or most of its rules still match, and keeps one finding per rule.
-  if (reported.length >= RULE_SET_MIN && dead * 2 > checked) for (const i of reported) i.group = "path-rules";
 }
 
 async function nestedPairs(ctx: CheckContext, files: FileIndex): Promise<void> {

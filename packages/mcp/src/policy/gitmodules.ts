@@ -22,5 +22,5 @@ export function submodulePaths(text: string): string[] {
     const m = /^\s*path\s*=\s*(.+?)\s*$/.exec(line);
     if (m) out.push(m[1]!.replace(/^"(.*)"$/, "$1").replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, ""));
   }
-  return out.filter(Boolean);
+  return [...new Set(out.filter(Boolean))];
 }

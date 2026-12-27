@@ -66,11 +66,6 @@ export function groupRepeats<T>(items: readonly T[], row: (t: T) => Row): Groupe
   return out;
 }
 
-/** After a grouped finding that stands for other files (Finding.also): where the whole list is. */
-export function alsoHint(also: readonly unknown[] | undefined): string {
-  return also?.length ? ` (--format json lists ${also.length === 1 ? "the other file" : `all ${(also.length + 1).toLocaleString("en-US")} files`})` : "";
-}
-
 /** " (and 12 more lines: 14, 15, 18 ...)", all of them up to 60. */
 export function moreLines(lines: readonly number[]): string {
   const cut = lines.length > 60 ? ` and ${lines.length - 60} others` : "";

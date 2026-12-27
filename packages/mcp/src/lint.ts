@@ -50,17 +50,6 @@ export interface Issue {
    * a subagent with no tools list). applyConfig drops it unless the config says extends: strict.
    */
   strictOnly?: boolean;
-  /** Other files this one finding stands for. The message has the count; JSON and SARIF list them all. */
-  also?: AlsoAt[];
-  /** Findings of one rule with the same group may become one (foldGroups in project.ts), which removes this field. */
-  group?: string;
-}
-
-/** A place a grouped finding stands for, with the fingerprint text it has as a finding of its own. */
-export interface AlsoAt {
-  path: string;
-  line: number;
-  fingerprintText: string;
 }
 
 export interface LintResult {
@@ -298,15 +287,6 @@ export function maybeAppSkill(doc: Doc): boolean {
   const data = doc.frontmatter.data;
   if (doc.kind.kind !== "skill" || !data || SPEC_SKILL_DIR.test(rel) || topLevelSkill(rel) || /(?:^|\/)\./.test(rel)) return false;
   return ID_KEYS.some((k) => typeof data[k] === "string" && SKILL_NAME.test(data[k]));
-}
-/**
- * True for a SKILL.md with no skills folder and no dot folder anywhere above it, and not at the top of
- * the project: packages/core/src/personas/x/SKILL.md, next to the code that reads it. No agent looks
- * there. project.ts also checks that no folder above is a plugin or marketplace.
- */
-export function outsideSkillFolders(doc: Doc): boolean {
-  const { rel } = doc.file;
-  return doc.kind.kind === "skill" && !topLevelSkill(rel) && !/(?:^|\/)(?:skills?|\.[^/]+)\//i.test(rel);
 }
 /** What an app skill's note says. project.ts folds repeats of it into one, so it must not vary by file. */
 export const APP_SKILL_NAME = "name is a display title, not lowercase letters, digits and hyphens. This skill has its own id field and sits outside the folders Agent Skills readers load, so it looks written for this app's own loader and the title is fine there; Codex, the Claude API and claude.ai would reject it if you install it for them";
@@ -1007,7 +987,6 @@ export function forEachRule(doc: Doc, visit: (u: RuleUnit) => void): void {
       if (part.text.replace(/[*_`\s]+$/, "").endsWith(":")) continue;
       const words = norm.split(" ").length;
       const rule = facts.rule;
-      if (!rule && unfencedCode(part.text)) continue;
       // Very short text is a rule only when it reads as one ("Use pnpm", "Never use tabs").
       if (norm.length < 12 && !(rule && words >= 2)) continue;
       // A sentence taken out of a longer paragraph needs four words to be a rule:
@@ -1191,14 +1170,14 @@ function codeOnly(text: string): boolean {
 }
 
 /**
- * Sample code pasted without a fence: a def or function header, or text that ends the way a code block
- * does (`console.log("Done"); }`). Text with a code span is prose about code, and the caller keeps
- * anything that reads as an instruction ("Never call exit(1); }").
+ * Sample code pasted without a fence: a whole def or function header ("def total(price): ..."), or text
+ * that ends with a statement and its closing brace (`console.log("Done"); }`). A brace alone isn't
+ * enough: "secrets come from the vault client {getSecret(name)}" is prose. Neither is text with a code span.
  */
 function unfencedCode(text: string): boolean {
   if (text.includes("`")) return false;
   const t = text.trim();
-  return /^(?:async\s{1,4})?(?:def|function)\s{1,4}[\w$]{1,80}\s{0,4}\(/.test(t) || /[;)]\s{0,4}\}\)?;?$/.test(t.slice(-12));
+  return /^(?:async\s{1,4})?(?:def|function)\s{1,4}[\w$]{1,80}\s{0,4}\([^()]{0,300}\)\s{0,4}(?:->[^:{]{0,80})?[:{]/.test(t) || /;\s{0,4}\}\)?;?$/.test(t.slice(-12));
 }
 
 /** One line of JSON whose value is a literal: "enabled": true, */
@@ -1372,6 +1351,8 @@ function checkRules(doc: Doc, c: Collector): void {
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
     if (inOtherSpec(j, f)) continue;
+    // Only here: the contradiction and cross-file checks still read these lines.
+    if (!rule && !u.pol && unfencedCode(u.preview)) continue;
     if (structural || isPlaceholder(u.preview) || (rel === "same" && u.block !== first.block && codeOnly(u.preview)) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
     if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";

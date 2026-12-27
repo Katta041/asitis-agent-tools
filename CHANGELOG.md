@@ -13,16 +13,10 @@ More config that doesn't do what it looks like. Every case below was run in Clau
   - `Read(/etc/**)` in `deny` or `ask`. In project settings that's an `etc` folder in the project, not the system one; `Read(//etc/**)` covers that. It stays quiet when the project has the folder.
   - `Read($HOME/.ssh/**)` and `Read($CLAUDE_PROJECT_DIR/**)`. Variables aren't expanded in rules.
 
-### Changed
-- `mdc-outside-rules` reports a rule library copied into `.cursor/` once, with the number of files, not once per folder. One repo had 361 of these. `--format json` and SARIF list every file.
-- `path-rule-matches-nothing` does the same for a set of rules kept for other projects: when 8 or more match nothing and that's most of them, it's one finding.
-- A SKILL.md with no frontmatter is a warning, not an error, when it sits next to an app's own code and no agent looks in that folder.
-
 ### Fixed
-- `missing-applyTo` skips a skill's own templates, and stays quiet when the frontmatter has `applyTo` but doesn't parse, which has its own error.
-- `duplicate-rule` skips `.cursorrules` files inside a tool's folder such as `.cursor/`, which nothing loads, and code pasted without a fence.
-- `path-rule-matches-nothing` is a note when the pattern points into a git submodule that isn't checked out.
-- `mdc-outside-rules` went quiet about a whole folder when its first file was a copy of a rule you already have. It reports the others now.
+- `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
+- `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
+- `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
 
 ## [0.4.18] - 2026-12-27
 

@@ -13,7 +13,6 @@
 import { workspacePath } from "./workspace.js";
 import { esc } from "../escape.js";
 import type { FindingSeverity, LintReport } from "../findings.js";
-import { alsoHint } from "./group.js";
 import { positive } from "./sarif.js";
 import { summaryLine } from "./text.js";
 
@@ -64,7 +63,7 @@ export function formatGithub(report: LintReport, opts: GithubOptions = {}): stri
       `endColumn=${positive(f.endColumn)}`,
       `title=${escapeProperty(`asitis(${f.ruleId})`)}`,
     ].join(",");
-    lines.push(`::${COMMAND[f.severity]} ${props}::${escapeData(esc(f.message, 1000) + alsoHint(f.also))}`);
+    lines.push(`::${COMMAND[f.severity]} ${props}::${escapeData(esc(f.message, 1000))}`);
   }
   for (const a of opts.alerts ?? []) lines.push(`::warning title=${escapeProperty("asitis: security findings hidden")}::${escapeData(esc(a, 800))}`);
   if (opts.partial) lines.push(`::warning title=${escapeProperty("asitis: partial run")}::${escapeData(esc(opts.partial, 800))}`);
