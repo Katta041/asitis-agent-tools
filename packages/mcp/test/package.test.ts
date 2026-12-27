@@ -383,7 +383,12 @@ describe("Cursor plugin", () => {
     const links = [path.join(REPO, "README.md"), path.join(REPO, "docs/install.md")]
       .flatMap((d) => [...read(d).matchAll(/cursor\.com\/install-mcp\?name=asitis&config=([^)\s"]+)/g)].map((m) => m[1]!));
     expect(links.length).toBeGreaterThan(0);
-    for (const l of links) expect(JSON.parse(Buffer.from(decodeURIComponent(l), "base64").toString("utf8"))).toEqual(mcp.mcpServers.asitis);
+    for (const l of links) {
+      // Read as a query string, where a bare + is a space. The base64 of "=~/" has one, so it has to be written %2B.
+      const config = new URLSearchParams(`config=${l}`).get("config")!;
+      expect(config).toMatch(/^[A-Za-z0-9+/]+=*$/);
+      expect(JSON.parse(Buffer.from(config, "base64").toString("utf8"))).toEqual(mcp.mcpServers.asitis);
+    }
   });
   test("the skill matches the Claude Code plugin's apart from the command names", () => {
     const claude = read(path.join(PLUGIN, "skills/markdown-byte-clean/SKILL.md")).replaceAll("/asitis:md-", "/md-");
