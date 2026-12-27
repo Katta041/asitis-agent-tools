@@ -31,16 +31,15 @@ export function checkedLine(p: Pick<ProjectResult, "discovered" | "results">, op
 /**
  * For a run that found no steering files: the agent settings and MCP files here that asitis reads only
  * when asked, and the command that reads them. "" when there are none. Looks at names and sizes, and
- * opens nothing. `rootArg` null: the root can't go in a command, so the line says what to add instead.
+ * opens nothing. Files at the root only: that's all --include config reads when nothing else is linted.
+ * `rootArg` null: the root can't go in a command, so the line says what to add instead.
  */
-export async function configHint(sandbox: Sandbox, project: Pick<ProjectResult, "walk">, rootArg: string | null): Promise<string> {
+export async function configHint(sandbox: Sandbox, rootArg: string | null): Promise<string> {
   const here: string[] = [];
   for (const rel of [...AGENT_CONFIG_FILES, ...UNREAD_MCP_FILES]) {
     const p = await sandbox.probe(rel, sandbox.primary.real);
     if (p.state === "ok" && p.size) here.push(rel);
   }
-  // Settings of a project in a subfolder, which the scan reads too.
-  for (const rel of project.walk?.names ?? []) if (/\/\.claude\/settings\.json$/.test(rel)) here.push(rel);
   if (!here.length) return "";
   const names = here.slice(0, 3).map(dp);
   const more = here.length - names.length;

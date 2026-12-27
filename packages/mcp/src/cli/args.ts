@@ -240,7 +240,7 @@ export function parse(argv: string[]): Parsed {
         if (!tools.includes(k)) tools.push(k);
       }
       const format = pick("--format", single("--format", v.format), ["text", "json"] as const, "text");
-      if (v.all && format !== "text") throw new UserError("--all only applies to --format text; json always has the full plan");
+      if (v.all && format !== "text") throw new UserError("--all only applies to --format text");
       return { command: "loads", dir: rest[0], root, tools, all: !!v.all, format, maxFileBytes, allowBroadRoot };
     }
     if (rest.length > 1) throw new UserError("asitis budget takes at most one file; leave it out for the whole folder");

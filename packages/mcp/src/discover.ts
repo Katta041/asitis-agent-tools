@@ -196,7 +196,9 @@ export async function walk(sandbox: Sandbox, opts: { maxDepth?: number; includeA
   const names: string[] | null = opts.collectNames ? (out.names = []) : null;
   const skippedDirs: string[] | null = opts.collectNames ? (out.skippedDirs = []) : null;
   for (const root of sandbox.roots) {
-    const rootReal = await fsp.realpath(root.real).catch(() => root.real);
+    // Spelled as sandbox.probe and open spell it, not as the OS does (RUNNER~1 or runneradmin on
+    // Windows, other capitals on a Mac): Found.real is compared with paths from both.
+    const rootReal = (await sandbox.probe(root.real, root.real).catch(() => null))?.real ?? root.real;
     // real: the folder with links resolved. trail: the real folders of the links followed to get here.
     interface Step { dir: string; real: string; rel: string; depth: number; trail: readonly string[] }
     const queue: Step[] = [{ dir: root.real, real: rootReal, rel: "", depth: 0, trail: [] }];
@@ -254,7 +256,7 @@ export async function walk(sandbox: Sandbox, opts: { maxDepth?: number; includeA
           const st = probe?.state === "ok" && probe.real ? await fsp.stat(probe.real).catch(() => null) : null;
           if (!st || !probe?.real) { if (!second) out.skippedSymlinks++; continue; }
           if (st.isDirectory()) {
-            const target = await fsp.realpath(probe.real).catch(() => probe.real!);
+            const target = probe.real;
             childTrail = [real, ...trail];
             const key = linkKey(childRel, target);
             if (visited.has(target)) {

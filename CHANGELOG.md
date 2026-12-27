@@ -13,7 +13,7 @@ Newcomers were getting very little out of a first run, and one common folder lay
 - `sec-remote-exec` finds a shell inside a substitution after a download, such as `curl ... | echo $(bash|cat)`.
 
 ### Changed
-- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
+- `asitis lint` lists errors first, then warnings, then notes. In a terminal, more than 10 notes under errors or warnings become a count, except security notes and links that leave the project, which are always listed, and repeats of `duplicate-across-files` and `sec-skill-allowed-tools` are grouped. `--notes` lists everything. Pipes still get one line per finding, and JSON and SARIF haven't changed.
 - `asitis loads` prints a short summary per agent. `--all` or `--tool` lists every file, without the old 60-step cut.
 - With no steering files but a `.claude/settings.json`, `.mcp.json` or similar, `asitis lint` says so and gives the command that checks them.
 - Commands that asitis prints for you to paste leave out any folder, ref or skill name a shell could read as something else, and say in words where to run them.
