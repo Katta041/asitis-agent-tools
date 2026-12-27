@@ -319,9 +319,9 @@ describe("claude-permission-rule-dead: patterns that miss (0.4.19)", () => {
   });
 
   test("one leading slash is the project folder, not the disk", async () => {
-    const f = await rules({ deny: ["Read(/etc/**)", "Edit(/home/me/notes/**)"], allow: ["Read(/tmp/**)"] });
+    const f = await rules({ deny: ["Read(/etc/**)", "Edit(/usr/local/notes/**)"], allow: ["Read(/tmp/**)"] });
     expect(ids(f)).toEqual(Array(3).fill("claude-permission-rule-dead:warning"));
-    expect(f.map((x) => /Write "([^"]+)"/.exec(x.message)![1]).sort()).toEqual(["Edit(//home/me/notes/**)", "Read(//etc/**)", "Read(//tmp/**)"]);
+    expect(f.map((x) => /Write "([^"]+)"/.exec(x.message)![1]).sort()).toEqual(["Edit(//usr/local/notes/**)", "Read(//etc/**)", "Read(//tmp/**)"]);
   });
 
   test("project folders, a project's own etc or tmp, and // or ~ paths pass", async () => {
