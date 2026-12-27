@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { budgetFromContext, projectBudget } from "../src/budget.js";
 import { GitRepo, validRefName } from "../src/git/repo.js";
@@ -348,6 +349,26 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
     expectLine(cli(["budget", "--root", t.dir, "--base", "main"], t.dir), /--base needs a git repository, and there is no \.git folder/);
   });
 
+  test("following the hint for a plain branch name works in a single-branch clone, shallow or not", () => {
+    const r = new Repo();
+    r.write({ "CLAUDE.md": "x\n" }).commit();
+    const git = (cwd: string, ...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8" });
+    const base = git(r.dir, "rev-parse", "--abbrev-ref", "HEAD").stdout.trim();
+    git(r.dir, "checkout", "-qb", "feature");
+    r.write({ "CLAUDE.md": "x\ny\n" }).commit();
+    for (const depth of [[], ["--depth", "1"]]) {
+      const t = tempDir("asitis-bdiff-single-");
+      cleanups.push(t.cleanup);
+      expect(git(t.dir, "clone", "-q", "--single-branch", ...depth, "-b", "feature", pathToFileURL(r.dir).href, "c").status).toBe(0);
+      const c = path.join(t.dir, "c");
+      const before = cli(["budget", "--root", c, "--base", base], c);
+      expectLine(before, /, then pass --base FETCH_HEAD\n$/);
+      const cmd = /run git (fetch origin \S+?)(?: first)?, then/.exec(before.err)![1]!;
+      expect(git(c, ...cmd.split(" ")).status).toBe(0);
+      expect(cli(["budget", "--root", c, "--base", "FETCH_HEAD"], c).code).toBe(0);
+    }
+  });
+
   test("unknown ref, empty repo, range, bad names", () => {
     const r = new Repo();
     expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD"], r.dir), /--base HEAD: HEAD does not point at a commit here; make a first commit, or check out a branch that has one/);
@@ -362,6 +383,7 @@ describe.skipIf(!hasGit)("budget --base errors are one actionable line", () => {
     const origin = /run git fetch origin main:refs\/remotes\/origin\/main first\n$/;
     for (const rev of ["origin/main", "refs/remotes/origin/main", "origin/main~2", "origin/main...HEAD"]) expectLine(cli(["budget", "--root", r.dir, "--base", rev], r.dir), origin);
     expectLine(cli(["budget", "--root", r.dir, "--base", "origin/HEAD"], r.dir), /run git fetch origin first\n$/);
+    expectLine(cli(["budget", "--root", r.dir, "--base", "nope"], r.dir), /run git fetch origin nope first, then pass --base FETCH_HEAD\n$/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "origin/-x"], r.dir), /run git fetch origin first\n$/);
     expectLine(cli(["budget", "--root", r.dir, "--base", ".git/config"], r.dir), /no branch, tag or commit/);
     expectLine(cli(["budget", "--root", r.dir, "--base", "HEAD~3"], r.dir), /HEAD~3 goes back past the first commit/);

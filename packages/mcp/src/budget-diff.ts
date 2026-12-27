@@ -108,8 +108,11 @@ function resolveRev(repo: GitRepo, flag: string, rev: string): string {
   const ref = side.replace(/[~^].*$/, "") || "HEAD";
   if (ref === "HEAD" || ref === "@") throw new UserError(`${flag} ${rev}: HEAD does not point at a commit here; make a first commit, or check out a branch that has one`);
   const which = ref === rev ? "" : `${ref} is `;
-  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchRef(ref)}`);
-  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run ${fetchRef(ref)} first`);
+  // "git fetch origin main" in a clone of another branch makes no main here, only FETCH_HEAD.
+  const arg = fetchArg(ref);
+  const then = ref === rev && arg && !arg.includes(":") ? `, then pass ${flag} FETCH_HEAD` : "";
+  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchRef(ref)}${then}`);
+  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run ${fetchRef(ref)} first${then}`);
 }
 
 /**
