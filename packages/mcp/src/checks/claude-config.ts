@@ -615,7 +615,12 @@ function starsQuoted(command: string): boolean {
 function starFix(before: string, list: "allow" | "ask" | "deny", secret: boolean): string {
   if (list === "allow" || secret || before.endsWith("*")) return 'For a wildcard, use * on its own, without ":*"';
   // "git push * :*": a colon and then anything (delete a remote branch), or just anything.
-  if (/\s$/.test(before)) return `If the colon is meant, write ${q(`Bash(${before}:**)`, 70)}; if you meant any arguments, ${q(`Bash(${before.trimEnd().replace(/\s\*$/, "")} *)`, 70)}`;
+  if (/\s$/.test(before)) {
+    // " *" at the end matches the command without arguments only when it is the rule's one wildcard.
+    const command = before.trimEnd().replace(/\s\*$/, "");
+    const any = `${command}${/(?:^|[^\\])\*/.test(command) ? "" : " "}*`;
+    return `If the colon is meant, write ${q(`Bash(${before}:**)`, 70)}; if you meant any arguments, ${q(`Bash(${any})`, 70)}`;
+  }
   return `Write ${q(`Bash(${before}*)`, 70)}`;
 }
 

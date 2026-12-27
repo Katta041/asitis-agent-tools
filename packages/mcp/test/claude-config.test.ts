@@ -304,6 +304,13 @@ describe("claude-permission-rule-dead: patterns that miss (0.4.19)", () => {
     expect(by("Bash(.nox").match(/Bash\(/g)).toHaveLength(1);
   });
 
+  // Bash(git push * main *) let "git push origin main" run and Bash(git push * main*) refused it: a
+  // trailing " *" matches the bare command only when it is the one wildcard in the rule.
+  test("with a star left earlier in the rule, the any-arguments reading has no space before its last *", async () => {
+    const [f] = await rules({ deny: ["Bash(git push * main :*)"] });
+    expect(f!.message).toContain('if you meant any arguments, "Bash(git push * main*)"');
+  });
+
   test("a colon after a space can be read two ways, and both are given; a doubled wildcard gets none", async () => {
     const f = await rules({ deny: ["Bash(git push * :*)", "Bash(npm run *:*)"], allow: ["Bash(sudo * :*)"] });
     const deny = f.filter((x) => !x.message.startsWith('"Bash(sudo'));
