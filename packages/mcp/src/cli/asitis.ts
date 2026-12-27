@@ -416,7 +416,7 @@ async function lint(a: LintArgs, io: CliIO): Promise<number> {
   const nothing = nothingLinted(project, rootShown);
   const rootArg = pasteArgs(a);
   if (nothing && !project.foundCount && !project.failures.length && !project.include.has("config")) {
-    const hint = await configHint(sandbox, project, rootArg);
+    const hint = await configHint(sandbox, rootArg);
     if (hint) notes.unshift(hint);
   }
   switch (a.format) {

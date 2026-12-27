@@ -130,14 +130,14 @@ describe("order, and many notes", () => {
     expect(at([warn, ...notes(10), finding("b.md", 99, "note", "x", true)])).not.toContain("not listed");
     expect(formatText(report([warn, ...notes(50)]))).not.toContain("not listed");
   });
-  test("security notes are never folded", () => {
+  test("security notes and links out of the project are never folded", () => {
     const warn = finding("a.md", 1, "warning", "w");
-    const kept = [finding("s/SKILL.md", 3, "note", "sec-script-instruction"), finding("c/CLAUDE.md", 9, "note", "not-a-rule-we-know")];
+    const kept = [finding("s/SKILL.md", 3, "note", "sec-script-instruction"), finding("c/CLAUDE.md", 9, "note", "not-a-rule-we-know"), finding("d/CLAUDE.md", 2, "note", "link-outside-root")];
     const out = formatText(report([warn, ...notes(30), ...kept]), { foldNotes: true });
     for (const k of kept) expect(out).toContain(`${k.path}:${k.line}:1 note ${k.ruleId} m`);
     expect(out).toContain("\n30 notes not listed: ");
     expect(out).not.toMatch(/not listed:.*sec-/);
-    expect(out).toContain("1 warning, 32 notes.");
+    expect(out).toContain("1 warning, 33 notes.");
     // The kept ones don't count towards the limit.
     expect(formatText(report([warn, ...notes(NOTES_LISTED), ...kept]), { foldNotes: true })).not.toContain("not listed");
   });
@@ -166,6 +166,12 @@ describe("order, and many notes", () => {
 
 describe("no steering files, but agent config is here", () => {
   const HINT_TAIL = "which asitis reads only when you ask: npx -y asitis lint --include config";
+  test("says nothing about settings in a subfolder, which that command doesn't read", async () => {
+    const root = repo({ "pkg/.claude/settings.json": '{"permissions":{"allow":["Bash(*)"]}}\n' });
+    expect((await lint(root)).out).not.toContain("--include config");
+    expect((await lint(root, ["--include", "config"])).out).toContain("there was nothing to check");
+    expect((await lint(path.join(root, "pkg"))).out).toContain("There is .claude/settings.json, ");
+  });
   test("names the files and the command, in every format", async () => {
     const root = repo({ ".mcp.json": "{}\n", ".claude/settings.json": "{}\n" });
     const line = `There are .claude/settings.json and .mcp.json, ${HINT_TAIL}`;
@@ -181,9 +187,8 @@ describe("no steering files, but agent config is here", () => {
     }
     expect((await lint(root, ["--fix-preview"])).err).toContain(line);
   });
-  test("one file, many files, a subfolder's settings, and --root", async () => {
+  test("one file, many files, and --root", async () => {
     expect((await lint(repo({ ".vscode/mcp.json": "{}\n" }))).out).toContain(`There is .vscode/mcp.json, ${HINT_TAIL}\n`);
-    expect((await lint(repo({ "app/.claude/settings.json": "{}\n" }))).out).toContain("There is app/.claude/settings.json,");
     const many = repo({ "x/.mcp.json": "{}\n", "x/.cursor/mcp.json": "{}\n", "x/.vscode/mcp.json": "{}\n", "x/.gemini/settings.json": "{}\n" });
     expect((await lint(many, ["--root", "x"])).out).toMatch(/There are .mcp.json, .cursor\/mcp.json, .vscode\/mcp.json and 1 more, .* --include config --root x\n/);
     const abs = await lint(FIXTURE_REPO, ["--root", path.join(many, "x"), "--format", "github"]);

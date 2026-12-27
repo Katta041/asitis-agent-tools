@@ -43,7 +43,7 @@ if (!tags.size) {
 async function published(name, version) {
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const res = await fetch(`${REGISTRY}/${name.replace("/", "%2f")}/${version}`, { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch(`${REGISTRY}/${name.replaceAll("/", "%2f")}/${version}`, { signal: AbortSignal.timeout(15_000) });
       if (res.status === 404) return false;
       if (res.ok) return (await res.json()).version === version;
     } catch {

@@ -4,7 +4,7 @@
 // 2.1.357 does. What each case expects here I checked in throwaway folders on 26 December 2026 with
 // Claude Code 2.1.357 and Codex 0.179.0 (codex debug prompt-input), except where it says otherwise.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { run } from "../src/cli/asitis.js";
@@ -171,6 +171,23 @@ describe("one file counts once for one tool", () => {
     };
     expect(await named({ ".claude/rules/a": "../../shared", ".cursor/rules/a": "../../shared" })).not.toContain("mdc-outside-rules");
     expect(await named({ ".claude/rules/a": "../../shared" })).toContain("mdc-outside-rules");
+  });
+
+  // GitHub's Windows runners hand out C:\\Users\\RUNNER~1, and the OS resolves it to C:\\Users\\runneradmin.
+  // A Mac does the same with capitals, so the bug shows there too.
+  test("a root spelled another way than the OS spells it", async (ctx) => {
+    const rule = "---\nalwaysApply: true\n---\n\nUse tabs.\n";
+    const root = project(
+      { "shared/r.mdc": rule, "shared/r.md": "Use tabs.\n", "lib/one/SKILL.md": skill("one") },
+      { ".claude/rules/a": "../../shared", ".cursor/rules/a": "../../shared", ".claude/skills": "../lib", ".agents/skills": "../lib" },
+    );
+    const other = path.join(path.dirname(root), "PROJ");
+    if (!existsSync(other)) return ctx.skip();
+    const sandbox = await Sandbox.create([other]);
+    const w = await walk(sandbox);
+    for (const f of [...w.files, ...w.aliases]) expect(f.real).toBe((await sandbox.probe(f.abs, sandbox.primary.real)).real);
+    expect((await lintProject(sandbox, { deadline: new Deadline(60_000) })).results.flatMap((r) => r.issues.map((i) => i.rule))).not.toContain("mdc-outside-rules");
+    for (const t of ["claude-code", "codex"] as const) expect(launch(await plans(other, t)), t).toEqual(launch(await plans(root, t)));
   });
 
   test("CLAUDE.md and .claude/CLAUDE.md linked to AGENTS.md", async () => {
