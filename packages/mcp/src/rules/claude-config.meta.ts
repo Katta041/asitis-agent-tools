@@ -24,10 +24,10 @@ export const CLAUDE_CONFIG_RULES: RuleMeta[] = [
     category: "config",
     defaultSeverity: "error",
     scope: "project",
-    summary: "A hooks block Claude Code skips, or that stops the settings file or subagent loading",
-    why: "A subagent in .claude/agents with hooks it cannot read (hooks: [], or an event with no list of groups) is not loaded at all (tested on 2.1.357). In settings, tested on 2.1.355: a matcher group with no \"hooks\" list (the old flat {command, toolFilter} shape) makes Claude Code drop the whole settings file, permission rules included. An event that is not a list, a matcher that is not a string and a handler with no type are each skipped with a warning only claude -p shows.",
+    summary: "A hooks block in a shape Claude Code skips, or that stops the whole settings file loading",
+    why: "Tested on 2.1.355: a matcher group with no \"hooks\" list (the old flat {command, toolFilter} shape) makes Claude Code drop the whole settings file, permission rules included. An event that is not a list, a matcher that is not a string and a handler with no type are each skipped with a warning only claude -p shows.",
     source: SRC.hooks,
-    severityVaries: "an error when the whole settings file or the subagent stops loading; a warning when one event, group or handler is skipped",
+    severityVaries: "an error when the whole file stops loading; a warning when one event, group or handler is skipped",
   }),
   rule({
     id: "hook-script-missing",
@@ -64,8 +64,8 @@ export const CLAUDE_CONFIG_RULES: RuleMeta[] = [
     category: "config",
     defaultSeverity: "warning",
     scope: "project",
-    summary: "A permission rule that is skipped or can never match",
-    why: "Tested on 2.1.355: mcp__server__:* in allow matched nothing (\":*\" is a Bash suffix), an allow rule with a glob in the MCP server part and a rule with text after the closing parenthesis were skipped, and Write(path) did not allow a write (only Edit and Read rules are checked against paths). On 2.1.357, deny rules Bash(git push * main:*), Read(/etc/hosts) and Read($HOME/file) each let the call through. A dead deny rule blocks nothing.",
+    summary: "A permission rule that is skipped, never matches or covers less than it seems to",
+    why: "Tested on 2.1.355: mcp__server__:* in allow matched nothing (\":*\" is a Bash suffix), an allow rule with a glob in the MCP server part and a rule with text after the closing parenthesis were skipped, and Write(path) did not allow a write (only Edit and Read rules are checked against paths). On 2.1.357, three deny rules let the call through: Bash(git push * main:*) for a push to main, Read(/etc/hosts) for the system file, and Read($HOME/file). A dead deny rule blocks nothing.",
     source: PERMISSIONS_DOC,
   }),
   rule({
@@ -74,7 +74,7 @@ export const CLAUDE_CONFIG_RULES: RuleMeta[] = [
     defaultSeverity: "warning",
     scope: "project",
     summary: "Two different subagents in one .claude/agents folder share a name, so one is never loaded",
-    why: "A subagent is known only by its name field, and subfolders don't count. With two files of the same name Claude Code loads one and drops the other, and only its debug log says so (tested on 2.1.357). Exact copies and nested .claude/agents folders are not flagged.",
+    why: "A subagent is known only by its name field, and subfolders don't count. With two files of the same name Claude Code loads one and drops the other. claude -p says nothing about it (tested on 2.1.357); the docs say /doctor reports it. Exact copies and nested .claude/agents folders are not flagged.",
     source: SRC.subagents,
   }),
   rule({

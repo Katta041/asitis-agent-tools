@@ -150,11 +150,11 @@ Problems in asitis's own configuration and suppression comments.
 | [config-json-invalid](config-json-invalid.md) | error | Agent config file is not valid JSON |
 | [hook-event-unknown](hook-event-unknown.md) | warning | Hook event name is not a documented event |
 | [claude-tool-name-unknown](claude-tool-name-unknown.md) | warning, varies | A name in a hook matcher, tools list, allowed-tools or permission rule is not a Claude Code tool |
-| [claude-hook-shape](claude-hook-shape.md) | error, varies | A hooks block Claude Code skips, or that stops the settings file or subagent loading |
+| [claude-hook-shape](claude-hook-shape.md) | error, varies | A hooks block in a shape Claude Code skips, or that stops the whole settings file loading |
 | [hook-script-missing](hook-script-missing.md) | warning, varies | A hook command runs a script that is not in the repo or plugin |
 | [hook-script-not-executable](hook-script-not-executable.md) | warning, varies | A hook command runs a script directly that does not have the execute bit |
 | [claude-settings-key-ignored](claude-settings-key-ignored.md) | note, varies | A settings.json key Claude Code does not read here: unknown, misplaced, deprecated or wrong scope |
-| [claude-permission-rule-dead](claude-permission-rule-dead.md) | warning | A permission rule that is skipped or can never match |
+| [claude-permission-rule-dead](claude-permission-rule-dead.md) | warning | A permission rule that is skipped, never matches or covers less than it seems to |
 | [agent-name-duplicate](agent-name-duplicate.md) | warning | Two different subagents in one .claude/agents folder share a name, so one is never loaded |
 | [agent-skill-missing](agent-skill-missing.md) | note | A subagent's skills list names a skill this repo does not have |
 | [mcp-root-key](mcp-root-key.md) | warning, varies | MCP servers are under a top-level key this tool does not read |

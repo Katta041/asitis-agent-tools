@@ -36,7 +36,7 @@ const READ_ON_BY_RULE = Object.fromEntries(["skill-description-vague", "skill-de
 for (const id of ["claude-tool-name-unknown", "claude-hook-shape", "hook-event-unknown", "hook-script-missing", "hook-script-not-executable", "claude-settings-key-ignored", "claude-permission-rule-dead", "agent-skill-missing"]) READ_ON_BY_RULE[id] = "23 December 2026";
 READ_ON_BY_RULE["skill-field-ignored"] = "23 December 2026";
 // Read again and tested on Claude Code 2.1.357 for 0.4.19.
-for (const id of ["claude-hook-shape", "claude-permission-rule-dead", "agent-name-duplicate"]) READ_ON_BY_RULE[id] = "27 December 2026";
+for (const id of ["claude-permission-rule-dead", "agent-name-duplicate"]) READ_ON_BY_RULE[id] = "27 December 2026";
 // Plugin manifest rules (src/rules/plugin-manifest.meta.ts), read and tested 23 December 2026.
 for (const id of ["plugin-source-missing", "plugin-path-missing", "plugin-component-misplaced", "plugin-loads-nothing", "plugin-skill-too-deep", "plugin-script-path", "plugin-script-missing", "plugin-name-mismatch"]) READ_ON_BY_RULE[id] = "23 December 2026";
 

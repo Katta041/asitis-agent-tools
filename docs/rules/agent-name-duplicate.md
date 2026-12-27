@@ -10,13 +10,13 @@ Two different subagents in one .claude/agents folder share a name, so one is nev
 
 Two or more files under the same `.claude/agents` folder, subfolders included, with the same `name` and different content. Claude Code knows a subagent only by its `name`, loads one of the files and drops the rest.
 
-Tested with `claude -p` on Claude Code 2.1.357 (27 December 2026): of `aa.md` and `zz.md`, both named `twin`, `zz.md` answered. The only trace was a `Duplicate agent name` line in the debug log. The [docs](https://code.claude.com/docs/en/sub-agents) say one is loaded and don't say which, so neither does this rule.
+Tested with `claude -p` on Claude Code 2.1.357 (27 December 2026): of `aa.md` and `zz.md`, both named `twin`, `zz.md` answered. `claude -p` printed nothing; the debug log had a `Duplicate agent name` line. The [docs](https://code.claude.com/docs/en/sub-agents) say one is loaded, without saying which, and that `/doctor` reports the clash.
 
-Not flagged: exact copies, names that differ in case (those are two subagents), a nested `.claude/agents` that overrides one higher up, and files Claude Code doesn't load anyway.
+Not flagged: exact copies, names that differ in case or in quoted spaces (those are two subagents), a nested `.claude/agents` that overrides one higher up, and files with no `name` or no `description`, which Claude Code doesn't load.
 
 ## Why it matters
 
-A subagent is known only by its name field, and subfolders don't count. With two files of the same name Claude Code loads one and drops the other, and only its debug log says so (tested on 2.1.357). Exact copies and nested .claude/agents folders are not flagged.
+A subagent is known only by its name field, and subfolders don't count. With two files of the same name Claude Code loads one and drops the other. claude -p says nothing about it (tested on 2.1.357); the docs say /doctor reports it. Exact copies and nested .claude/agents folders are not flagged.
 
 ## Bad example
 
