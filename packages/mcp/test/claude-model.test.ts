@@ -195,3 +195,15 @@ test("the closing line counts AGENTS.md when the CLAUDE.md is blank, and only th
   expect(await budgetFiles(cwd)).toEqual(["CLAUDE.md"]);
   expect(await shadowed(cwd)).toEqual(["AGENTS.md"]);
 });
+
+test("a byte order mark right before a comment on line 1: Claude Code keeps the comment, so the CLAUDE.md counts", async () => {
+  const cwd = repo({ "CLAUDE.md": "\uFEFF<!-- todo -->\n", "AGENTS.md": AG });
+  expect(await loads(cwd, "CLAUDE.md")).toBe("launch");
+  expect((await why(cwd, "CLAUDE.md")).answer).toBe("yes");
+  expect((await why(cwd, "AGENTS.md")).answer).toBe("no");
+  expect(await shadowed(cwd)).toEqual(["AGENTS.md"]);
+  // With anything else blank after the mark, AGENTS.md loads.
+  for (const body of ["", "\n  \n", "---\na: b\n---\n", "\n<!-- x -->\n", "---\na: b\n---\n<!-- x -->\n"]) {
+    expect(await loads(repo({ "CLAUDE.md": `\uFEFF${body}`, "AGENTS.md": AG }), "AGENTS.md"), JSON.stringify(body)).toBe("launch");
+  }
+});

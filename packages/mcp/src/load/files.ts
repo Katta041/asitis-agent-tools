@@ -206,6 +206,8 @@ export function nothingToLoad(doc: Doc): boolean {
   if (empty === undefined) {
     const text = stripBlockComments(doc);
     empty = (doc.frontmatter.present ? text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)?---[ \t]*(?:\r?\n|$)/, "") : text).trim() === "";
+    // 2.1.357 keeps a comment that follows a byte order mark on line 1, and so counts the file.
+    if (/^\uFEFF<!--/.test(doc.text)) empty = false;
     nothing.set(doc.fence, empty);
   }
   return empty;
