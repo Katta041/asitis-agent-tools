@@ -76,7 +76,8 @@ import {
   stripBlockComments,
   within,
   type ImportHit, docTokens } from "./files.js";
-import { countMatches } from "./match.js";
+import { claudePaths, deadWords } from "./claude-paths.js";
+import { countClaude } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
 import type { Cut, ItemPlace, LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
 
@@ -198,6 +199,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     }
     if (seen.has(d.file.real)) continue;
     seen.add(d.file.real);
+    if (nothingToLoad(d)) {
+      skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+      continue;
+    }
     const t = bodyTokens(d, true);
     const raw = docTokens(d);
     const stripped = raw > t ? `; the file is about ${fmt(raw)} tokens, but Claude Code strips block HTML comments before loading` : "";
@@ -249,6 +254,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         if (!other) skipped.push({ path: d.path, reason: RULE_ENDING, ...behaviour(TOOL, "rule-ending", "documented", DOC.claudeRules) });
         continue;
       }
+      if (nothingToLoad(d)) {
+        skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+        continue;
+      }
       const patterns = rulePatterns(d);
       const scoped = patterns.length > 0;
       const onChain = within(cwd, scope);
@@ -282,10 +291,13 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         warnings.push(...missingImportWarnings(hits));
         continue;
       }
-      const m = countMatches(ctx, patterns, scope);
+      const c = claudePaths(patterns);
+      const never = !c.lines.some((l) => !l.negated) && !c.unsure.length;
+      const m = countClaude(ctx, patterns, scope, cwd);
       const b = behaviour(TOOL, "path-rules-on-match", "documented", DOC.claudePathRules);
       const shown = patterns.slice(0, 5).join(", ");
-      steps.push({
+      if (never) skipped.push({ path: d.path, reason: c.dead.length ? `paths ${c.dead.slice(0, 2).map(deadWords).join("; ")}` : "its paths name no files to match, only comments or files to leave out", ...behaviour(TOOL, "path-rules-dead", "documented", DOC.claudePathRules) });
+      else steps.push({
         path: d.path,
         kind: "file",
         trigger: "on-match",
@@ -298,6 +310,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         ...b,
         note: "rule with paths",
       });
+      if (never) seen.add(d.file.real);
       const hits = await expandImports(sandbox, d, seen, 1, deadline);
       pushImports(hits, onChain ? "launch" : "on-read", onChain ? launchWhen : readWhen(scope), scope, onChain, !onChain);
       warnings.push(...missingImportWarnings(hits));
@@ -428,7 +441,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     for (const d of ds) {
       if (seen.has(d.file.real)) continue;
       const isAgents = d.file.rel.endsWith("AGENTS.md");
-      if (!isAgents && nothingToLoad(d)) {
+      if (nothingToLoad(d)) {
         skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
         continue;
       }

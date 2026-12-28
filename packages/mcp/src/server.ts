@@ -463,7 +463,9 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
 
   /** load_plan with a file: the same answer as asitis why. */
   const whyResult = async (ctx: LoadContext, file: string, start: string, tool: ToolId | undefined) => {
-    const rel = sandbox.lexical(file)!.rel;
+    const at = sandbox.lexical(file)!;
+    if (at.root !== sandbox.primary) throw new UserError(`File in another allowed folder: ${dp(file)}. load_plan answers for ${dp(sandbox.primary.real)} only; start the server in that other folder to ask about it.`);
+    const rel = at.rel;
     const target = await whyTarget(ctx, rel === "." ? "" : rel).catch((e: unknown) => {
       throw e instanceof UserError ? new UserError(`${dp(file)}: ${e.message}`) : e;
     });

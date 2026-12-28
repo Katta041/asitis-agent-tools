@@ -1,6 +1,7 @@
 // Counts the files in the tree that a rule's path patterns match, from the walk's name list.
 
 import { Budget, compileGlob, globMatches, type CompiledGlob } from "./glob.js";
+import { claudeMatcher, claudePaths, reachesInto } from "./claude-paths.js";
 import type { LoadContext } from "./context.js";
 
 /** Matching steps one rule may spend; past it the count is unknown. */
@@ -80,4 +81,51 @@ function count(ctx: NameSource, patterns: readonly string[], bases: readonly str
     if (hit) hits++;
   }
   return { count: hits, compiled, unreadable, complete };
+}
+
+export interface ClaudeCount {
+  /** Files that match now, or null when it can't be told. */
+  count: number | null;
+  /** True when no file that could match was left out, so a count of 0 means none. */
+  complete: boolean;
+}
+
+/**
+ * Files a Claude Code paths value matches: patterns relative to `base` (the folder that holds .claude, or
+ * the start folder for a skill), and only files in the start folder or below it.
+ */
+export function countClaude(ctx: NameSource, patterns: readonly string[], base: string, start: string): ClaudeCount {
+  let seen = countedClaude.get(ctx);
+  if (!seen) countedClaude.set(ctx, (seen = new Map()));
+  const key = JSON.stringify([patterns, base, start]);
+  let out = seen.get(key);
+  if (!out) seen.set(key, (out = countPaths(ctx, patterns, base, start)));
+  return out;
+}
+
+const countedClaude = new WeakMap<NameSource, Map<string, ClaudeCount>>();
+
+function countPaths(ctx: NameSource, patterns: readonly string[], base: string, start: string): ClaudeCount {
+  const c = claudePaths(patterns);
+  if (ctx.launchOnly || !ctx.names) return { count: null, complete: false };
+  const inside = (f: string, d: string): boolean => d === "" || f.startsWith(`${d}/`);
+  const budget = new Budget(STEPS_PER_RULE);
+  const at = base ? base.length + 1 : 0;
+  let complete = !c.unsure.length;
+  // node_modules, dist and the like: a pattern that names one, or reaches into it, may match files nobody listed.
+  for (const s of ctx.walk.skippedDirs ?? []) {
+    if (!complete) break;
+    if (!inside(s, start) && !inside(start, s)) continue;
+    if (inside(base, s) || (inside(s, base) && reachesInto(c, s.slice(at), budget))) complete = false;
+  }
+  let count = 0;
+  const matches = claudeMatcher(c);
+  for (const n of ctx.names) {
+    if (!inside(n, base) || !inside(n, start)) continue;
+    const m = matches(n.slice(at), budget);
+    if (m === null) return { count: null, complete: false };
+    if (m) count++;
+  }
+  // With a pattern asitis can't read, what the others match is only part of it.
+  return { count: c.unsure.length ? null : count, complete };
 }

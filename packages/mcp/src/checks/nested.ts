@@ -24,10 +24,11 @@ import { inTestTree, notProjectInstructions } from "../places.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { gitignored } from "../refs.js";
-import { dirOf, FileIndex, importTargets, parentOf } from "../load/files.js";
+import { dirOf, namedInRules, FileIndex, importTargets, parentOf } from "../load/files.js";
 import { patternList } from "../load/glob.js";
 import { kiroPatterns } from "../load/kiro-refs.js";
-import { countMatches } from "../load/match.js";
+import { claudePaths, claudePatterns, deadWords, type ClaudePaths } from "../load/claude-paths.js";
+import { countClaude, countMatches } from "../load/match.js";
 import { emitGroup, lineSimilarity, rulesOf, type Pending, type Rules } from "./drift.js";
 
 const fmt = (x: number): string => x.toLocaleString("en-US");
@@ -137,9 +138,36 @@ function intoSubmodule(empty: ReadonlySet<string>, pattern: string, bases: reado
   });
 }
 
+/** A Claude Code pattern that no file can match, whatever is in the project. One finding per file. */
+function reportDead(ctx: CheckContext, d: Doc, written: readonly string[], c: ClaudePaths): boolean {
+  if (!c.dead.length) return false;
+  const alone = !c.unsure.length && c.lines.every((l) => l.negated);
+  const what = d.kind.kind === "skill" ? "skill" : "rule";
+  ctx.report(d.path, {
+    severity: "warning",
+    rule: "path-rule-matches-nothing",
+    message: `paths ${c.dead.slice(0, 3).map(deadWords).join("; ")}${c.dead.length > 3 ? `; and ${fmt(c.dead.length - 3)} more like it` : ""}. ${alone ? `Claude Code never ${what === "skill" ? "lists this skill" : "loads this rule"} as it is` : `Only the other pattern${written.length - c.dead.length === 1 ? "" : "s"} in this ${what} can bring it in`}. Claude Code reads paths like the lines of a .gitignore, from ${what === "skill" ? "the folder the session starts in" : "the folder that holds .claude"}`,
+    line: keyLine(d, "paths"),
+    fingerprintText: `paths: ${written.join(",")}`,
+  });
+  return true;
+}
+
+/** Whether a pattern names a folder or a place, and not only a kind of file. */
+const namesPlace = (c: ClaudePaths): boolean => c.lines.some((l) => !l.negated && (l.prefix.length > 1 || (l.prefix.length === 1 && l.segs.length > 1) || (/^[^*]*\/(?:\*\*)?$/.test(l.source) && l.names.length > 0)));
+
+/** The same patterns with [id] read as a folder's name, when that finds files: a Next.js route in brackets. */
+function escaped(source: Parameters<typeof countClaude>[0], written: readonly string[], base: string): string | null {
+  const out = written.map((p) => p.replace(/(?<!\\)\[([\w.-]+)\]/g, "\\[$1\\]"));
+  const at = out.findIndex((p, i) => p !== written[i]);
+  return at >= 0 && (countClaude(source, out, base, "").count ?? 0) > 0 && /^[\w./*{},[\]\\-]{1,120}$/.test(out[at]!) ? out[at]! : null;
+}
+
 async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
   const w = ctx.walk;
-  if (!ctx.discovered || !w || w.cut.size || w.cut.time || w.unreadable.length) return;
+  if (!ctx.discovered || !w) return;
+  // Without every file name there's no saying that none matches. A pattern that can't match at all needs no names.
+  const whole = !w.cut.size && !w.cut.time && !w.unreadable.length;
   const source = { names: w.names ?? null, walk: w };
   let empty: Set<string> | null = null; // filled at the first dead rule
   for (const d of ctx.docs) {
@@ -147,24 +175,29 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     if (d.file.root.extra || !d.frontmatter.present || !d.frontmatter.data) continue;
     const rel = d.file.rel;
     // A template or example rule is written for the project it gets copied into.
-    if (notProjectInstructions(rel) || inTestTree(rel) || (await files.inSkill(dirOf(rel)))) continue;
+    if (inTestTree(rel) || (d.kind.kind !== "skill" && (notProjectInstructions(rel) || (await files.inSkill(dirOf(rel)))))) continue;
     const data = d.frontmatter.data;
     let key: string;
     let tool: string;
     let base: string[];
+    let claude: ClaudePaths | null = null;
     const holder = (marker: string): string => {
       const at = rel.lastIndexOf(`${marker}/`);
       return at <= 0 ? "" : rel.slice(0, at - 1);
     };
-    if (d.kind.kind === "claude-rule") {
+    if (d.kind.kind === "claude-rule" || namedInRules(rel) || (d.kind.kind === "skill" && /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(rel))) {
+      const written = claudePatterns(data["paths"]);
+      const c = claudePaths(written);
+      if (reportDead(ctx, d, written, c) || d.kind.kind === "skill" || c.all || c.unsure.length) continue;
+      claude = c;
       key = "paths";
-      tool = "Claude Code loads this rule only when it reads a matching file, so it never loads";
+      tool = "Claude Code loads this rule only when it reads a matching file, so it doesn't load now";
       // Claude Code memory docs: patterns are relative to the folder that holds .claude.
       base = [holder(".claude")];
     } else if (d.kind.kind === "cursor-rule") {
       if (data["alwaysApply"] === true || data["alwaysApply"] === "true") continue;
       key = "globs";
-      tool = "Cursor attaches this rule only when a matching file is in context, so it never attaches by itself";
+      tool = "Cursor attaches this rule only when a matching file is in context, so it doesn't attach by itself now";
       // The Cursor docs do not say what a nested rule's globs are relative to: try both readings.
       base = [holder(".cursor"), ""];
     } else if (d.kind.kind === "copilot-scoped") {
@@ -172,26 +205,27 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       // same); a file elsewhere, as in an instructions collection, is not applied to this repo at all.
       if (!/(^|\/)\.github\/instructions\//.test(rel)) continue;
       key = "applyTo";
-      tool = "Copilot applies these instructions only to matching files, so they never apply";
+      tool = "Copilot applies these instructions only to matching files, so they don't apply now";
       // Relative to the workspace root; a nested .github is its own workspace when that folder is opened.
       base = ["", holder(".github")];
     } else if (d.kind.kind === "kiro-steering") {
       if (data["inclusion"] !== "fileMatch") continue;
       key = "fileMatchPattern";
-      tool = "Kiro loads this steering file only when it works with a matching file, so it never loads";
+      tool = "Kiro loads this steering file only when it works with a matching file, so it doesn't load now";
       // Kiro steering docs: workspace steering lives in .kiro/steering/ of the folder Kiro opens. They
       // do not say what the pattern is relative to, so try that folder and the project root.
       base = [holder(".kiro"), ""];
     } else continue;
     const kiro = d.kind.kind === "kiro-steering";
-    const patterns = kiro ? kiroPatterns(data[key]) : patternList(data[key]);
-    if (!patterns.length) continue;
-    const m = countMatches(source, patterns, base);
-    if (m.count !== 0 || !m.complete || m.unreadable.length) continue;
+    const patterns = claude ? claude.written : kiro ? kiroPatterns(data[key]) : patternList(data[key]);
+    if (!patterns.length || !whole) continue;
+    const other = claude ? null : countMatches(source, patterns, base);
+    const m = other ?? countClaude(source, patterns, base[0]!, "");
+    if (m.count !== 0 || !m.complete || other?.unreadable.length) continue;
     // Only patterns that name a place ("src/legacy/**", ".github/workflows/*.yml"). A language pack
     // copied in ("**/*.py" in a repo with no Python) never loads either, but that is harmless, and the
     // real-repo review found nothing worth fixing among them.
-    if (!m.compiled.some((g) => g.prefix)) continue;
+    if (claude ? !namesPlace(claude) : !other!.compiled.some((g) => g.prefix)) continue;
     // Files git ignores exist on a developer's machine and not in this checkout, so "no file" is not
     // known (TACC/HPCPerfStats, .unlazy/**): a note. One pattern git doesn't ignore keeps the warning,
     // since that one is dead here whatever the others do (theinterneti/TTA.dev, src/ ignored, tests/ not).
@@ -204,12 +238,13 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       if (intoSubmodule(empty, p, base)) submodule = true;
       else if (!(await intoIgnored(ctx, p, base))) { ignored = false; break; }
     }
+    const literal = claude ? escaped(source, patterns, base[0]!) : null;
     const shown = patterns.slice(0, 3).map((p) => q(p, 80)).join(", ");
     ctx.report(d.path, {
       // A note for Kiro until a canary run shows how it anchors patterns; the docs only give examples.
       severity: kiro || ignored ? "info" : "warning",
       rule: "path-rule-matches-nothing",
-      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern or delete the file" : ignored && submodule ? "It points into a git submodule that isn't checked out here, so the files may be there in a full checkout. If they are, leave it as it is" : ignored ? "Git ignores the folders it names, so the files may exist on your machine and not in a fresh clone. If they do, leave it as it is" : "Fix the pattern or delete the file"}`,
+      message: `No file in this project matches ${key} ${shown}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}${base[0] ? ` (relative to ${dp(base[0])})` : ""}. ${tool}. ${kiro ? "This takes the pattern as relative to the workspace root, which the Kiro docs do not spell out. If that is how you meant it, fix the pattern" : ignored && submodule ? "It points into a git submodule that isn't checked out here, so the files may be there in a full checkout. If they are, leave it as it is" : ignored ? "Git ignores the folders it names, so the files may exist on your machine and not in a fresh clone. If they do, leave it as it is" : literal !== null ? `[ ] is a set of characters here, so a folder with brackets in its name needs a backslash before each: '${literal}'` : "Fix the pattern"}`,
       line: keyLine(d, key),
       fingerprintText: `${key}: ${patterns.join(",")}`,
     });

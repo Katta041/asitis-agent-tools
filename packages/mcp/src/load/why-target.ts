@@ -72,6 +72,7 @@ export async function whyTarget(ctx: LoadContext, given: string): Promise<Target
     if (/symlink that resolves outside/.test(e.message)) throw new MissingTarget("a symlink that points outside the root folder, so asitis doesn't read it; pass a --root that holds both");
     if (/^Symlink loop/.test(e.message)) throw new MissingTarget("a symlink that points back to itself");
     if (!/^File not found/.test(e.message)) throw e;
+    if (await files.hasEntry(dirOf(given), path.posix.basename(given))) throw new MissingTarget("a symlink to a file that isn't there");
     const like = near(ctx, given).map(dp);
     throw new MissingTarget(`file not found${like.length ? `; did you mean ${like.length > 1 ? `${like.slice(0, -1).join(", ")} or ${like[like.length - 1]}` : like[0]}?` : ""}`);
   }

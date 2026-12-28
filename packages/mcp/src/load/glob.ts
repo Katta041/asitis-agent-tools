@@ -1,12 +1,12 @@
-// Path globs from rule frontmatter (Claude Code paths, Cursor globs, Copilot applyTo), matched
-// against file names. No regex is built from the pattern: segments are matched with the usual
+// Path globs from rule frontmatter (Cursor globs, Copilot applyTo, Kiro fileMatchPattern), matched
+// against file names. Claude Code's paths follow other rules: claude-paths.ts. No regex is built from the pattern: segments are matched with the usual
 // two-pointer wildcard algorithm, and every call has a step budget, so a hostile pattern costs a
 // bounded amount of work and comes back "unknown" instead of hanging.
 //
-// The dialect is the permissive union of the three tools, because the one rule built on it
+// The dialect is a permissive union, from docs and not from runs, because the one rule built on it
 // (path-rule-matches-nothing) must never claim "matches nothing" when some tool would match:
-// - a pattern with no slash matches the file name at any depth (Claude Code memory docs: "*.md"
-//   matches .md files anywhere under the base directory); a leading "/" anchors it to the base;
+// - a pattern with no slash matches the file name at any depth; a leading "/" anchors it to the base;
+// - one with ./ in front is "unknown": the docs don't say, and in Claude Code it matches nothing;
 // - "**" spans folders, "*" and "?" stay inside one name, [abc] and [!a-z] are classes, {a,b} expands
 //   (at most MAX_EXPANSIONS alternatives), a backslash escapes the next character;
 // - case-insensitive, and "*" matches names that start with a dot.
@@ -16,7 +16,7 @@ export const MAX_PATTERN_CHARS = 512;
 /** Brace alternatives one pattern may expand to. */
 export const MAX_EXPANSIONS = 64;
 
-type Tok = { t: "lit"; c: string } | { t: "any" } | { t: "star" } | { t: "class"; neg: boolean; items: Array<[string, string]> };
+export type Tok = { t: "lit"; c: string } | { t: "any" } | { t: "star" } | { t: "class"; neg: boolean; items: Array<[string, string]> };
 
 export interface CompiledGlob {
   /** The pattern as written. */
@@ -74,7 +74,7 @@ export function expandBraces(p: string, cap = MAX_EXPANSIONS): string[] | null {
   return [p];
 }
 
-function tokens(seg: string): Tok[] | null {
+export function tokens(seg: string): Tok[] | null {
   const out: Tok[] = [];
   for (let i = 0; i < seg.length; i++) {
     const c = seg[i]!;
@@ -104,7 +104,7 @@ function tokens(seg: string): Tok[] | null {
           items.push([a.toLowerCase(), b.toLowerCase()]);
         } else items.push([a.toLowerCase(), a.toLowerCase()]);
       }
-      // "[" with no closing "]": Claude Code docs say the pattern is invalid and matches nothing.
+      // "[" with no closing "]".
       if (j >= seg.length) return null;
       out.push({ t: "class", neg, items });
       i = j;
@@ -122,7 +122,7 @@ export function compileGlob(raw: string): CompileResult {
   if (p.length > MAX_PATTERN_CHARS) return { ok: false, reason: "too long" };
   if (p.startsWith("!")) return { ok: false, reason: "negation" };
   if (/^[A-Za-z]:[\\/]/.test(p) || p.startsWith("~") || p.includes("${") || p.startsWith("//")) return { ok: false, reason: "absolute or variable" };
-  if (p.startsWith("./")) p = p.slice(2);
+  if (p.startsWith("./")) return { ok: false, reason: "starts with ./" };
   let anchored = false;
   if (p.startsWith("/")) { anchored = true; p = p.replace(/^\/+/, ""); }
   if (p.endsWith("/")) p = `${p}**`;
@@ -166,7 +166,7 @@ export class Budget {
   constructor(public left: number) {}
 }
 
-const OUT = Symbol("out of budget");
+export const OUT = Symbol("out of budget");
 
 function charOk(t: Tok, c: string): boolean {
   if (t.t === "lit") return t.c === c;
@@ -180,7 +180,7 @@ function charOk(t: Tok, c: string): boolean {
 }
 
 /** One name against one segment: two pointers, back up only to the last star. */
-function segMatch(toks: Tok[], name: string, budget: Budget): boolean {
+export function segMatch(toks: Tok[], name: string, budget: Budget): boolean {
   let ti = 0;
   let ni = 0;
   let starT = -1;
@@ -236,9 +236,6 @@ export function globMatches(g: CompiledGlob, base: string, rel: string, budget: 
     throw e;
   }
 }
-
-/** paths that hold nothing back: Claude Code 2.1.357 loads a rule or lists a skill with only ** at launch. It waits for a match with **\/*. */
-export const matchesAll = (patterns: readonly string[]): boolean => patterns.length > 0 && patterns.every((p) => p === "**" || p === "/**");
 
 /** Splits a frontmatter value (YAML list, or a comma-separated string) into patterns. Commas inside braces stay. */
 export function patternList(v: unknown): string[] {

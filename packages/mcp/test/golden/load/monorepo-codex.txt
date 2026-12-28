@@ -2,8 +2,8 @@
 launch file AGENTS.md [canary]
 on-read (not counted) file packages/api/AGENTS.md [canary]
 on-read (not counted) file packages/api/sub/AGENTS.md [canary]
-on-read (not counted) file packages/empty/AGENTS.md [canary]
 on-read (not counted) file packages/web/AGENTS.md [canary]
+skipped packages/empty/AGENTS.md: the file is empty [canary]
 skipped packages/web/AGENTS.override.md: Claude Code never reads AGENTS.override.md (Codex reads it in place of AGENTS.md) [canary]
 
 ## codex from (root)
@@ -111,7 +111,7 @@ skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the start 
 
 ## claude-code from packages/empty
 launch file AGENTS.md [canary]
-launch file packages/empty/AGENTS.md [canary]
+skipped packages/empty/AGENTS.md: the file is empty [canary]
 skipped packages/api/AGENTS.md: in packages/api, which is not the start folder, above it or below it [canary]
 skipped packages/web/AGENTS.md: in packages/web, which is not the start folder, above it or below it [canary]
 skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the start folder, above it or below it [canary]

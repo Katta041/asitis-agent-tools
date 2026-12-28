@@ -73,8 +73,8 @@ const skipPlace = (rel: string): boolean => inNotProjectFolder(rel) || inTestTre
 /** With some second links not followed, a file may load through one of them, so say nothing about it. */
 const sure = (ctx: CheckContext): boolean => !ctx.walk?.aliasCut;
 
-/** The git mv command, or the same in words when a name could mean something to a shell. */
-const renameTo = (from: string, to: string, verb = "Rename"): string => (pasteable(from) && pasteable(to) ? `${verb} it: git mv ${from} ${to}` : `${verb} it to ${dp(to)} with git mv`);
+/** The git mv command, with mv for a file Git doesn't track yet, or the same in words when a name could mean something to a shell. */
+const renameTo = (from: string, to: string, verb = "Rename"): string => (pasteable(from) && pasteable(to) ? `${verb} it: git mv ${from} ${to} (or mv, if Git doesn't track it yet)` : `${verb} it to ${dp(to)} with git mv, or mv if Git doesn't track it yet`);
 
 interface Files {
   /** Every file name known: the walk's list plus the linted docs, root-relative. */

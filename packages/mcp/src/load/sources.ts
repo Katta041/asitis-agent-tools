@@ -35,6 +35,7 @@ export const DOC = {
   grokProjectRules: "https://docs.grok.com/build/features/project-rules",
   vscodeInstructions: "https://code.visualstudio.com/docs/agent-customization/custom-instructions",
   vscodeInstructionsRef: "https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference",
+  copilotCliInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions",
   githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
   vscodeSkills: "https://code.visualstudio.com/docs/agent-customization/agent-skills",
   antigravityRules: "https://antigravity.google/docs/rules/",
@@ -99,7 +100,7 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     tool: "claude-code",
     version: "2.1.357",
     date: "2026-12-28",
-    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root"],
+    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead"],
   },
 ];
 

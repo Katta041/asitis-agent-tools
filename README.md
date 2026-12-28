@@ -102,7 +102,7 @@ Gemini CLI    No           Gemini CLI reads GEMINI.md, unless its settings name 
 Cursor        Yes          when a session starts (assumed)
 Copilot       Yes          when a session starts
 
-Fix: add the line @AGENTS.md to CLAUDE.md
+Fix: add the line @AGENTS.md to CLAUDE.md. Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that
 
 asitis can't see your home folder, your settings or installed plugins, and those can change this.
 ```

@@ -41,6 +41,8 @@ async function ask(cwd: string, file: string, ...more: string[]): Promise<Report
 const claude = async (cwd: string, file: string, ...more: string[]): Promise<Agent> => (await ask(cwd, file, "--tool", "claude-code", ...more)).agents[0]!;
 const skill = (name: string, extra = "", desc = "Does a thing"): string => `---\nname: ${name}\ndescription: ${desc}\n${extra}---\n\nBody\n`;
 
+const TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that";
+
 describe("instruction files", () => {
   test("the text for an AGENTS.md that CLAUDE.md shadows", async () => {
     const r = await cli(["why", "AGENTS.md"], repo({ "AGENTS.md": "a\n", "CLAUDE.md": "c\n" }));
@@ -55,7 +57,7 @@ Gemini CLI    No           Gemini CLI reads GEMINI.md, unless its settings name 
 Cursor        Yes          when a session starts (assumed)
 Copilot       Yes          when a session starts
 
-Fix: add the line @AGENTS.md to CLAUDE.md
+Fix: add the line @AGENTS.md to CLAUDE.md. Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that
 
 asitis can't see your home folder, your settings or installed plugins, and those can change this.
 `,
@@ -63,11 +65,11 @@ asitis can't see your home folder, your settings or installed plugins, and those
   });
   test("doing what the fix says turns the No into a Yes", async () => {
     const cases: Array<[Record<string, string>, string, string, string]> = [
-      [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n" }, "AGENTS.md", "add the line @AGENTS.md to CLAUDE.md", "CLAUDE.md"],
-      [{ "AGENTS.md": "a\n", ".claude/CLAUDE.md": "c\n" }, "AGENTS.md", "add the line @../AGENTS.md to .claude/CLAUDE.md", ".claude/CLAUDE.md"],
+      [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n" }, "AGENTS.md", `add the line @AGENTS.md to CLAUDE.md${TWICE}`, "CLAUDE.md"],
+      [{ "AGENTS.md": "a\n", ".claude/CLAUDE.md": "c\n" }, "AGENTS.md", `add the line @../AGENTS.md to .claude/CLAUDE.md${TWICE}`, ".claude/CLAUDE.md"],
       [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n`@AGENTS.md`\n" }, "AGENTS.md", "put @AGENTS.md on a line of its own in CLAUDE.md, outside code and comments", "CLAUDE.md"],
-      [{ "CLAUDE.md": "c\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", "add pkg/CLAUDE.md with the line @AGENTS.md", "pkg/CLAUDE.md"],
-      [{ "CLAUDE.md": "c\n", "pkg/CLAUDE.md": "p\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", "add the line @AGENTS.md to pkg/CLAUDE.md", "pkg/CLAUDE.md"],
+      [{ "CLAUDE.md": "c\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `add pkg/CLAUDE.md with the line @AGENTS.md${TWICE}`, "pkg/CLAUDE.md"],
+      [{ "CLAUDE.md": "c\n", "pkg/CLAUDE.md": "p\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `add the line @AGENTS.md to pkg/CLAUDE.md${TWICE}`, "pkg/CLAUDE.md"],
     ];
     for (const [files, file, fix, edit] of cases) {
       const before = await ask(repo(files), file);
@@ -265,12 +267,12 @@ describe("rules", () => {
     expect(r.out.split("\n")[0]).toBe("No file matches src/api/** right now, so it doesn't load.");
     expect(r.out).toMatch(/Not now +no file matches yet; it loads when/);
   });
-  test("a folder named without a glob, or a path seen from the start folder, isn't called unmatched", async () => {
-    // Both loaded in 2.1.357 once Claude read the file: paths: src, and src/** in a root rule from a session in p.
+  test("a folder named without a glob counts, and so does one deeper down", async () => {
+    // Both loaded in 2.1.357 once Claude read the file: paths: src, and lib/** for p/lib.
     const cwd = repo({ ".claude/rules/a.md": "---\npaths: src\n---\nx\n", ".claude/rules/b.md": "---\npaths: lib/**\n---\nx\n", ".claude/rules/c.md": "---\npaths: nope\n---\nx\n", "src/a.ts": "", "p/lib/a.ts": "" });
-    expect(await claude(cwd, ".claude/rules/a.md")).toMatchObject({ answer: "later", matches: null });
+    expect(await claude(cwd, ".claude/rules/a.md")).toMatchObject({ answer: "later", matches: 1 });
     expect((await claude(cwd, ".claude/rules/b.md", "--from", "p")).answer).toBe("later");
-    expect((await claude(cwd, ".claude/rules/b.md")).answer).toBe("not-now");
+    expect((await claude(cwd, ".claude/rules/b.md")).answer).toBe("later");
     expect((await claude(cwd, ".claude/rules/c.md")).answer).toBe("not-now");
   });
   test("a pattern with matches says how many", async () => {
@@ -305,7 +307,7 @@ describe("rules", () => {
   test("only .md files in .claude/rules load, and the fix renames them", async () => {
     const r = await ask(repo({ ".claude/rules/a.mdc": "x\n" }), ".claude/rules/a.mdc");
     expect(r.of("claude-code").answer).toBe("no");
-    expect(r.fix).toBe("rename it: git mv .claude/rules/a.mdc .claude/rules/a.md");
+    expect(r.fix).toBe("rename it: git mv .claude/rules/a.mdc .claude/rules/a.md (or mv, if Git doesn't track it yet)");
   });
   test("paths that need quotes still hold a rule back; broken ones are can't tell", async () => {
     expect((await claude(repo({ ".claude/rules/a.md": "---\npaths: **/*.ts\n---\nx\n", "a.ts": "" }), ".claude/rules/a.md"))).toMatchObject({ answer: "later", matches: 1 });

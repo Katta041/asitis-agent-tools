@@ -8,9 +8,9 @@ import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
-import { commentClose, extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
+import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
-import { matchesAll, patternList } from "./glob.js";
+import { claudePaths, claudePatterns } from "./claude-paths.js";
 
 export const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
@@ -159,7 +159,11 @@ export class FileIndex {
   }
 }
 
-/** Where the block-level HTML comments are, as offsets into the text, in order. Linear. */
+/**
+ * Where the block-level HTML comments are, as offsets into the text, in order. Linear. A comment that starts
+ * a line opens a block that ends with the line its --> is on, and Claude Code strips every whole comment in
+ * that block: <!-- a --><!-- b --> is nothing, and <!-- a --> <!-- b with its end further down is text (2.1.357).
+ */
 export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }> {
   const s = doc.text;
   const out: Array<{ from: number; to: number }> = [];
@@ -168,13 +172,20 @@ export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }>
     const open = s.indexOf("<!--", pos);
     if (open < 0) break;
     const li = doc.lines.lineOf(open);
-    const close = commentClose(s, open);
+    // The end may overlap the start: <!---> is a whole block, though nothing in it is stripped.
+    const close = s.indexOf("-->", open + 2);
     // An unclosed comment is not stripped: Claude Code loads the text after it (checked with a canary).
     if (close < 0) break;
-    const end = close + 3;
-    pos = end;
     const lineStart = doc.lines.start(li);
-    if (!doc.fence[li] && open - lineStart <= 3 && s.slice(lineStart, open).trim() === "") out.push({ from: open, to: end });
+    if (doc.fence[li] || open - lineStart > 3 || s.slice(lineStart, open).trim() !== "") { pos = close + 3; continue; }
+    const stop = doc.lines.end(doc.lines.lineOf(close));
+    for (let c = open; c >= 0 && c < stop; ) {
+      const end = s.indexOf("-->", c + 4);
+      if (end < 0 || end + 3 > stop) break;
+      out.push({ from: c, to: end + 3 });
+      c = s.indexOf("<!--", end + 3);
+    }
+    pos = Math.max(stop, close + 3);
   }
   return out;
 }
@@ -431,8 +442,8 @@ export const namedInRules = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/
 
 /** The patterns that make a rule wait for a matching file. None when its paths hold nothing back: no paths, ** alone, a number or a map. */
 export function rulePatterns(doc: Doc): string[] {
-  const patterns = doc.frontmatter.present && doc.frontmatter.data ? patternList(doc.frontmatter.data["paths"]) : [];
-  return patterns.some((p) => p.trim() !== "") && !matchesAll(patterns) ? patterns : [];
+  const patterns = doc.frontmatter.present && doc.frontmatter.data ? claudePatterns(doc.frontmatter.data["paths"]) : [];
+  return claudePaths(patterns).all ? [] : patterns;
 }
 
 /**

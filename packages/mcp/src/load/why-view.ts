@@ -23,7 +23,7 @@ const json = (r: WhyRow): Record<string, unknown> => ({
   detail: r.detail,
   basis: r.basis ?? null,
   source: r.source ?? null,
-  ...(r.patterns ? { patterns: r.patterns, matches: r.matches ?? null } : {}),
+  ...(r.patterns ? { patterns: r.patterns.slice(0, 50).map((p) => (p.length > 300 ? `${p.slice(0, 300)}...` : p)), matches: r.matches ?? null } : {}),
 });
 
 const folder = (dir: string): string => (dir ? dp(dir) : "the project root");

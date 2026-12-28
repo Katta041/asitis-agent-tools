@@ -18,6 +18,8 @@ More config that doesn't do what it looks like. Every lint case below was run in
 - `asitis loads AGENTS.md` still stops with an error, since it wants a folder, but the message now gives the `asitis why` command for that file.
 
 ### Fixed
+- `paths: src/**` in a Claude Code rule matches a `src` folder at any depth, so `packages/web/src/a.ts` counts. AsItIs called rules like that dead and told you to fix the pattern or delete the file. If you deleted one because of it, you may want it back.
+- `paths: ./src/**` matches nothing in Claude Code. AsItIs said it was fine; now it says to write `/src/**`.
 - `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
 - `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
 - `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.

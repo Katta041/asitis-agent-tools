@@ -28,10 +28,11 @@ import type { LoadContext } from "./context.js";
 import { chainTo, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
 import { pluginWords } from "./claude.js";
 import { patternList } from "./glob.js";
-import { countMatches } from "./match.js";
+import { claudePaths, deadWords } from "./claude-paths.js";
+import { countClaude, countMatches } from "./match.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, ToolId } from "./types.js";
-import { depends, later, no, unknown, yes, type Verdict } from "./why-types.js";
+import { depends, later, no, unknown, yes, type Ground, type Verdict } from "./why-types.js";
 
 export const TESTED = "run with Claude Code 2.1.357 on macOS, 28 December 2026";
 const CODEX_ROOTS = "https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/ext/skills/src/host_roots.rs";
@@ -100,6 +101,16 @@ function patternVerdict(ctx: LoadContext, who: string, patterns: string[], bases
 
 export const patternWords = (patterns: readonly string[]): string => `${patterns.slice(0, 5).map((p) => (/^[A-Za-z0-9._/*?{}[\],!+-]{1,120}$/.test(p) ? p : dp(p))).join(", ")}${patterns.length > 5 ? " and more" : ""}`;
 
+/** A rule or skill with paths, for a session started in `start`. */
+export function claudePathsVerdict(ctx: LoadContext, patterns: readonly string[], base: string, start: string, g: Ground, source: string, through = ""): Verdict {
+  const c = claudePaths(patterns);
+  const m = countClaude(ctx, patterns, base, start);
+  if (c.unsure.length) return { ...unknown(`asitis doesn't know which files Claude Code matches with ${patternWords(c.unsure)}`), patterns, matches: null };
+  if (c.lines.every((l) => l.negated)) return no(c.dead.length ? `paths ${c.dead.slice(0, 2).map(deadWords).join("; ")}` : "its paths name no files to match, only comments or files to leave out", "tested", TESTED);
+  const inside = start !== "" && within(start, base) ? ` in ${place(start)}` : "";
+  return { ...later(`when Claude reads or edits a file${inside} matching ${patternWords(patterns)}${base && !within(start, base) ? ` (inside ${place(base)})` : ""}${through}`, g, source), patterns, matches: m.count === 0 && !m.complete ? null : m.count };
+}
+
 // ---------------------------------------------------------------- Claude Code
 
 /** Whether something nearer the start folder has the same name, which is the one Claude Code takes. */
@@ -149,6 +160,9 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
     if (what === "subagent" && data) {
       const same = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.real !== it.doc.file.real && text(d.frontmatter.data?.["name"]) === text(data["name"]) && (plan.items?.get(d.file.real)?.at === "yes") && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.every((mine) => h !== mine && within(h, mine))));
       if (same) return no(`${dp(same.file.rel)} has the same name and is nearer the start folder, so it wins`, T, TESTED);
+      // In one folder only one of them is listed, and no doc says which. In three runs it was the last by path.
+      const twin = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.rel.endsWith(".md") && d.file.real !== it.doc.file.real && text(d.frontmatter.data?.["name"]) === text(data["name"]) && text(d.frontmatter.data?.["description"]) !== "" && plan.items?.get(d.file.real)?.at === "yes" && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.includes(h)));
+      if (twin) return depends(`${dp(twin.file.rel)} has the same name, Claude Code loads only one of them, and its docs don't say which`, T, TESTED);
     }
   }
   if (what === "command" && !name.includes(":")) {
@@ -165,7 +179,8 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
     const h = at.holders[0]!;
     return later(`${LISTED.replace("when a session starts", `once Claude reads or edits a file in ${place(h)}`)}`, T, TESTED);
   }
-  if (patterns.length) return patternVerdict(ctx, "Claude", patterns, [...at.holders, ""], "tested", TESTED);
+  // A skill's paths count from the start folder, wherever the skill is (2.1.357).
+  if (patterns.length) return claudePathsVerdict(ctx, patterns, cwd, cwd, "tested", TESTED);
   if (what === "skill" && !it.doc.frontmatter.present && !it.doc.frontmatter.problems.length) return yes(`${LISTED}; it has no frontmatter, so the first line of the text stands in for the description`, T, TESTED);
   if (it.broken && !it.recovered && what !== "subagent") return yes(`${LISTED}; its frontmatter can't be read, so the first line of the text stands in for the description`, T, TESTED);
   if (what === "skill" && it.doc.frontmatter.problems.some((p) => p.rule === "frontmatter-not-line-1" || p.rule === "frontmatter-unclosed")) return yes("but only its name: the frontmatter has to start on line 1 and end with ---, so Claude doesn't see the description", T, TESTED);

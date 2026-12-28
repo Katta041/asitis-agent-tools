@@ -15,6 +15,10 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ### Fixed
 - False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.
 - `budget --base origin/<branch>` suggests `git fetch origin <branch>:refs/remotes/origin/<branch>` when the branch isn't in the clone. It used to suggest `git fetch origin origin/<branch>`. For a plain name it adds `then pass --base FETCH_HEAD`, since a single-branch clone still has no `main` after the fetch.
+- Claude Code `paths` have their own matcher, `load/claude-paths.ts`, checked against 208 patterns run in 2.1.357 (`test/data/claude-paths-2.1.357.json`). They're .gitignore lines counted from the folder that holds `.claude`, for files in the start folder or below; a skill's count from the start folder. `load/glob.ts` is for Cursor, Copilot and Kiro only, and a leading `./` there is now unknown instead of stripped.
+- `path-rule-matches-nothing` reports a Claude Code pattern that can't match anything (`./`, `..`, `//`) even beside one that works, and in a root skill's `paths`. It no longer says to delete the file. A pattern the runs don't settle gets no finding.
+- Empty rules, imported files and AGENTS.md files are skipped entries in the Claude Code plan, and several comments on one line are stripped the way 2.1.357 does it.
+- `load_plan` with a `file` in a second allowed folder is an error. It used to answer for the first folder.
 - The Claude Code load model follows eight things seen on 2.1.357 (the list at the top of `load/claude.ts`). `loads`, `budget`, the drift checks and `why` share it: `claudeFilesIn`, `countingRules` and `rulePatterns` in `load/files.ts`.
 
 ## [0.4.18] - 2026-12-27

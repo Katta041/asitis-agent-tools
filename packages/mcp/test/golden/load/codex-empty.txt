@@ -1,5 +1,5 @@
 ## claude-code from (root)
-launch file AGENTS.md [canary]
+skipped AGENTS.md: the file is empty [canary]
 
 ## codex from (root)
 skipped AGENTS.md: empty; Codex skips empty files [documented]
