@@ -228,9 +228,9 @@ describe("skills", () => {
     expect(r.of("claude-code").answer).toBe("yes");
     expect(await claude(cwd, "team/ts.md")).toMatchObject({ answer: "later", matches: 1 });
   });
-  test("a plugin's skill depends on the plugin; one under .agents doesn't become a plugin's", async () => {
+  test("a plugin's skill names the plugin; one under .agents doesn't become a plugin's", async () => {
     const cwd = repo({ ".claude-plugin/plugin.json": "{}", "skills/s/SKILL.md": skill("s"), ".agents/skills/t/SKILL.md": skill("t") });
-    expect((await claude(cwd, "skills/s/SKILL.md")).answer).toBe("depends");
+    expect(await claude(cwd, "skills/s/SKILL.md")).toMatchObject({ answer: "no", detail: "it belongs to the plugin in .claude-plugin/plugin.json, so Claude Code loads it for people who install the plugin and not from here" });
     expect((await claude(cwd, ".agents/skills/t/SKILL.md")).answer).toBe("no");
   });
   test("a loose .md in a skills folder, and a file that belongs to a skill", async () => {
@@ -262,8 +262,16 @@ describe("commands and subagents", () => {
 describe("rules", () => {
   test("a pattern that matches nothing is the headline", async () => {
     const r = await cli(["why", ".claude/rules/api.md"], repo({ ".claude/rules/api.md": "---\npaths: src/api/**\n---\nx\n", "src/web/a.ts": "" }));
-    expect(r.out.split("\n")[0]).toBe("No file matches src/api/** right now, so it never loads.");
-    expect(r.out).toContain("(no file matches now)");
+    expect(r.out.split("\n")[0]).toBe("No file matches src/api/** right now, so it doesn't load.");
+    expect(r.out).toMatch(/Not now +no file matches yet; it loads when/);
+  });
+  test("a folder named without a glob, or a path seen from the start folder, isn't called unmatched", async () => {
+    // Both loaded in 2.1.357 once Claude read the file: paths: src, and src/** in a root rule from a session in p.
+    const cwd = repo({ ".claude/rules/a.md": "---\npaths: src\n---\nx\n", ".claude/rules/b.md": "---\npaths: lib/**\n---\nx\n", ".claude/rules/c.md": "---\npaths: nope\n---\nx\n", "src/a.ts": "", "p/lib/a.ts": "" });
+    expect(await claude(cwd, ".claude/rules/a.md")).toMatchObject({ answer: "later", matches: null });
+    expect((await claude(cwd, ".claude/rules/b.md", "--from", "p")).answer).toBe("later");
+    expect((await claude(cwd, ".claude/rules/b.md")).answer).toBe("not-now");
+    expect((await claude(cwd, ".claude/rules/c.md")).answer).toBe("not-now");
   });
   test("a pattern with matches says how many", async () => {
     const r = await ask(repo({ ".claude/rules/api.md": "---\npaths: src/**/*.ts\n---\nx\n", "src/a.ts": "", "src/b/c.ts": "" }), ".claude/rules/api.md");

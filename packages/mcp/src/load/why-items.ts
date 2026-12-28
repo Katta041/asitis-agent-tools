@@ -25,8 +25,9 @@ import { dp } from "../escape.js";
 import { CODEX_SKILL_FILE, implicitInvocationOff } from "../policy/codex-skill.js";
 import { skillTool } from "../skill-fields.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, gitRootOf, join, within } from "./files.js";
-import { matchesAll, patternList } from "./glob.js";
+import { chainTo, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
+import { pluginWords } from "./claude.js";
+import { patternList } from "./glob.js";
 import { countMatches } from "./match.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, ToolId } from "./types.js";
@@ -113,14 +114,6 @@ async function nearer(ctx: LoadContext, cwd: string, holder: string, tail: strin
   return null;
 }
 
-/** The plugin a file belongs to: the nearest folder above it with .claude-plugin/plugin.json, or null. */
-async function pluginOf(ctx: LoadContext, rel: string): Promise<string | null> {
-  for (const d of chainTo(path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel)).reverse()) {
-    if ((await ctx.files.list(d))?.has(".claude-plugin")) for (const f of ["plugin.json", "marketplace.json"]) if (await ctx.files.hasFile(join(d, ".claude-plugin"), f)) return join(d, `.claude-plugin/${f}`);
-  }
-  return null;
-}
-
 async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: Item, what: "skill" | "command" | "subagent"): Promise<Verdict> {
   const at = plan.items?.get(it.doc.file.real);
   const T = "tested" as const;
@@ -130,10 +123,11 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
     if (under && !under.below.length) return no("SKILL.md sits straight in .claude/skills; it needs a folder of its own there", T, TESTED);
     if (under) return no("it's more than one folder down; Claude Code reads .claude/skills/<name>/SKILL.md", T, TESTED);
     // A plugin keeps its skills in a folder of its own, not in one an agent reads.
-    const plugin = it.paths.some(skillPath) ? null : await pluginOf(ctx, it.rel);
-    if (plugin) return depends(`not from here; it belongs to the plugin in ${dp(plugin)} and loads for people who install that`, "documented", DOC.claudeSkills);
+    const plugin = it.paths.some(skillPath) ? null : await pluginOf(ctx.files, it.rel);
+    if (plugin) return no(pluginWords(plugin), "documented", DOC.claudeSkills);
     return no("Claude Code reads skills from .claude/skills only", T, TESTED);
   }
+  if (at.at === "above") return no(`it's above ${place((await gitRootOf(ctx.files, cwd)) ?? "")}, the Git root; Claude Code looks for ${what}s up to there and no further`, T, TESTED);
   if (at.at === "sibling") return no(`it's in ${place(at.holders[0] ?? "")}, which is not the start folder, above it or below it`, "documented", DOC.claudeSkills);
   if (at.at === "nested" && what !== "skill") return no(`it's in ${place(at.holders[0] ?? "")}, below the start folder; Claude Code takes ${what}s from the start folder and the folders above it`, T, TESTED);
   const data = it.data;
@@ -148,8 +142,6 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
   const name = what === "skill" ? tail.split("/")[2]! : tail.split("/").slice(2).join(":").replace(/\.md$/, "");
   if (what === "skill" && RESERVED.has(name)) return no(`Claude Code keeps the folder name ${name} for its own skills and skips this one`, T, TESTED);
   if (at.at === "yes") {
-    const git = await gitRootOf(ctx.files, cwd);
-    if (git !== null && !at.holders.some((h) => within(h, git))) return no(`it's above ${place(git)}, the Git root; Claude Code looks for ${what}s up to there and no further`, T, TESTED);
     if (what !== "subagent") for (const h of at.holders) {
       const by = await nearer(ctx, cwd, h, tail, it.doc.file.real);
       if (by) return no(`${dp(by)} has the same name and is nearer the start folder, so it wins`, T, TESTED);
@@ -168,8 +160,7 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
     if (off(data["user-invocable"])) return no("disable-model-invocation and user-invocable: false together leave nobody who can use it", T, TESTED);
     return depends(`only when you type ${who}; disable-model-invocation keeps it out of Claude's list`, T, TESTED);
   }
-  const listed = what === "skill" && data ? patternList(data["paths"]) : [];
-  const patterns = matchesAll(listed) ? [] : listed;
+  const patterns = what === "skill" ? rulePatterns(it.doc) : [];
   if (at.at === "nested") {
     const h = at.holders[0]!;
     return later(`${LISTED.replace("when a session starts", `once Claude reads or edits a file in ${place(h)}`)}`, T, TESTED);
@@ -289,7 +280,7 @@ const SKILL_ROWS: Partial<Record<ToolId, { folders: readonly string[]; row: Skil
   kiro: { folders: [".kiro/skills", ".agents/skills"], row: kiroRow, else: unknown("its docs list .kiro/skills and .agents/skills, and say nothing about this folder") },
 };
 
-const RANK = { yes: 0, later: 1, depends: 2, unknown: 3, no: 4 } as const;
+const RANK = { yes: 0, later: 1, "not-now": 2, depends: 3, unknown: 4, no: 5 } as const;
 
 /** What one agent does with a SKILL.md, or with a Claude Code command or subagent. */
 export async function itemVerdict(ctx: LoadContext, cwd: string, plan: LoadPlan, rel: string, doc: Doc): Promise<Verdict> {

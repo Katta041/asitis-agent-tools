@@ -4,13 +4,12 @@ import { dp, esc } from "../escape.js";
 import { TOOL_NAME } from "../kinds.js";
 import type { Answer, WhyReport, WhyRow } from "./why-types.js";
 
-const WORD: Record<Answer, string> = { yes: "Yes", later: "Later", depends: "Depends", no: "No", unknown: "Can't tell" };
+const WORD: Record<Answer, string> = { yes: "Yes", later: "Later", "not-now": "Not now", depends: "Depends", no: "No", unknown: "Can't tell" };
 
 const nameOf = (r: WhyRow): string => TOOL_NAME[r.tool] ?? r.tool;
 
 function matchWords(r: WhyRow): string {
-  if (r.matches === undefined || r.matches === null) return "";
-  if (r.matches === 0) return " (no file matches now)";
+  if (!r.matches) return "";
   return ` (${r.matches.toLocaleString("en-US")} ${r.matches === 1 ? "file matches" : "files match"} now)`;
 }
 

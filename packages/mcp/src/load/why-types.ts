@@ -5,12 +5,13 @@ import type { ToolId } from "./types.js";
 /**
  * - yes: it loads when the session starts.
  * - later: it loads during the session, and the detail says when.
+ * - not-now: it loads for files matching a pattern, and no file here matches.
  * - depends: on a setting, an approval, a choice or a file system asitis can't see; the detail names it.
  * - no: it doesn't load, on positive evidence (the plan skips it with a reason, the vendor's docs or
  *   source say so, or a run of the real tool showed it).
  * - unknown: none of the above. A file missing from a plan is this, never "no".
  */
-export type Answer = "yes" | "later" | "depends" | "no" | "unknown";
+export type Answer = "yes" | "later" | "not-now" | "depends" | "no" | "unknown";
 
 /** documented: vendor docs or source. tested: seen in a run of the real tool. assumed: neither. */
 export type Ground = "documented" | "tested" | "assumed";

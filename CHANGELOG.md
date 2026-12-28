@@ -23,6 +23,15 @@ More config that doesn't do what it looks like. Every lint case below was run in
 - `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
 - `budget --base origin/main` in a clone without that branch told you to run `git fetch origin origin/main`, which fails. It now gives a command that works, in a single-branch or shallow clone too.
 - Docs: what to do when npm stops with `EBADDEVENGINES` or `ETARGET`, run `lint --fix-preview=safe | git apply` from the repo root, and two wrong statements in the Cursor plugin README and the GitLab section of `docs/ci.md`.
+- What Claude Code loads, in `loads`, `budget`, `lint` and `why`, checked against real 2.1.357 sessions:
+  - A CLAUDE.md that's empty, or holds only frontmatter or HTML comments, doesn't stop AGENTS.md from loading. `agents-md-shadowed` no longer reports that case, and `budget` counts the AGENTS.md.
+  - An AGENTS.md below a CLAUDE.md in a folder in between loads in a session started at the root. The finding stays a warning, but it now says which start folders skip the file. It used to say "never".
+  - What a rule with `paths` imports loads at the start, without waiting for a match, so `budget` counts it.
+  - A rule loads at the start when its only pattern is `**`, or its `paths` is a number or a map. CLAUDE.md and AGENTS.md inside `.claude/rules` load as rules, and a CLAUDE.md there switches AGENTS.md off. Rule files ending in `.MD` don't load.
+  - Skills, commands and subagents above the Git root aren't listed, and instruction files in `.github` and `.cursor` load when Claude reads a file there.
+- `loads` names the plugin a skill belongs to when it sits in a plugin's folder.
+
+Upgrading: `budget` totals for Claude Code can go up or down in repos with one of these layouts, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. With `--fail-on warning`, a repo that failed only because of a blank CLAUDE.md now passes, and one with a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md can start to fail.
 
 ## [0.4.18] - 2026-12-27
 

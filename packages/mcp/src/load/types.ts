@@ -94,7 +94,8 @@ export interface LoadPlan {
 }
 
 export interface ItemPlace {
-  at: "yes" | "nested" | "sibling" | "no";
+  /** "above": above the Git root, where Claude Code stops looking. */
+  at: "yes" | "nested" | "sibling" | "above" | "no";
   holders: readonly string[];
 }
 

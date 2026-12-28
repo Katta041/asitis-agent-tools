@@ -37,7 +37,7 @@ import type { CheckContext, ExtraFile, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
-import { bringsIn, CodexChain, codexFile, countingFiles, dirOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
 import { DOC } from "../load/sources.js";
 
 export interface DriftOptions {
@@ -238,14 +238,16 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const result: ShadowResult = { shadowed: new Set(), nearCopies: new Set() };
   // Nested AGENTS.md files with no CLAUDE.md of their own, by the CLAUDE.md above that shadows them.
   const nested = new Map<string, Pending[]>();
+  const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
     // Claude Code memory docs (read 15 November 2026), "When Claude Code reads AGENTS.md": nothing under
     // a .agents/ folder is read, with or without a CLAUDE.md, so a CLAUDE.md is not what hides it.
     if (/(?:^|\/)\.agents\//.test(doc.file.rel)) continue;
+    if (namedInRules(doc.file.rel)) continue; // loads as a rule
     let dir = dirOf(doc.file.rel);
     if (dir === ".claude" || dir.endsWith("/.claude")) dir = dirOf(dir);
-    const counting = await countingFiles(files, dir);
+    const counting = [...(await countingFiles(files, dir)), ...countingRules(ruleDocs, dir)];
     if (!counting.length) continue; // Claude Code reads this AGENTS.md itself
     let unknown = false;
     let covered = false;
@@ -257,8 +259,12 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     if (covered || unknown) continue;
     const onlyLocal = counting.every((c) => c.endsWith("CLAUDE.local.md"));
     const nearest = counting[0]!;
-    let nearestDir = dirOf(nearest);
-    if (nearestDir === ".claude" || nearestDir.endsWith("/.claude")) nearestDir = dirOf(nearestDir);
+    const folderOf = (rel: string): string => (namedInRules(rel) ? scopeOf(rel) : dirOf(rel).replace(/(?:^|\/)\.claude$/, ""));
+    const nearestDir = folderOf(nearest);
+    // What switches it off for every session: a CLAUDE.md at the root or beside it. One in a folder in
+    // between only does for a session started in that folder or below (run with 2.1.357, 28 December 2026).
+    const always = counting.some((c) => folderOf(c) === "" || (folderOf(c) === dir && !namedInRules(c)));
+    const top = counting.map(folderOf).reduce((a, b) => (b.length < a.length ? b : a));
     const importLine = `@${path.posix.relative(dirOf(nearest) || ".", doc.file.rel)}`;
     // A CLAUDE.md higher up loads every session; for a nested AGENTS.md the match is a CLAUDE.md
     // in its own folder, which Claude Code loads when it works there.
@@ -281,7 +287,10 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     const prose = nearestDir === dir && !!nearestDoc && /\b(?:read|follow|see|refer to|consult|check)\b[^.\n]{0,40}AGENTS\.md/i.test(nearestDoc.text) ? " (mentioning AGENTS.md in a sentence does not load it)" : "";
     const fix = nearestDir === dir ? `Add the line ${importLine} to ${dp(nearest)}${prose}` : `Add a CLAUDE.md next to it with the line @AGENTS.md`;
     const nestedMsg = `Claude Code never loads this AGENTS.md: ${dp(nearest)} sits above it, and a CLAUDE.md in this folder or above switches off the AGENTS.md fallback. ${nestedWhy("this folder")} Add ${dp(join(dir, "CLAUDE.md"))} with the line @AGENTS.md, or make it a symlink to AGENTS.md; Claude Code then loads this file when it reads a file in ${dp(dir)}. See ${DOC.claudeAgentsMd}`;
-    const issue: Issue = onlyLocal
+    const partly = `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}${onlyLocal ? ", for whoever has that file" : ""}. A session started higher up loads it when Claude reads a file in ${dp(dir)}. For both, ${nearestDir === dir ? `add the line ${importLine} to ${dp(nearest)}` : `add ${dp(join(dir, "CLAUDE.md"))} with the line @AGENTS.md, or make it a symlink to AGENTS.md`}. See ${DOC.claudeAgentsMd}`;
+    const issue: Issue = !always
+      ? { severity: "warning", rule: onlyLocal ? "claude-local-hides-agents-md" : "agents-md-shadowed", message: partly, line: 1 }
+      : onlyLocal
       ? {
           severity: "warning",
           rule: "claude-local-hides-agents-md",
@@ -298,16 +307,18 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       ctx.report(doc.path, issue);
       continue;
     }
-    const key = `${issue.rule}\0${nearest}`;
+    const key = `${issue.rule}\0${always ? "" : top}\0${nearest}`;
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
     nested.set(key, g);
   }
   for (const [key, items] of nested) {
-    const nearest = key.slice(key.indexOf("\0") + 1);
-    const local = key.startsWith("claude-local-hides-agents-md");
+    const [rule, top, nearest] = key.split("\0") as [string, string, string];
+    const local = rule === "claude-local-hides-agents-md";
     emitGroup(ctx, items, (others) =>
-      local
+      top
+        ? `Claude Code skips this AGENTS.md and ${others} in a session started in ${dp(top)} or below it, because of ${dp(nearest)}${local ? ", for whoever has that file" : ""}. A session started higher up loads each one when Claude reads a file in its folder. For both, add a CLAUDE.md with the line @AGENTS.md next to each. See ${DOC.claudeAgentsMd}`
+        : local
         ? `${dp(nearest)} switches off Claude Code's AGENTS.md fallback, so Claude Code skips this AGENTS.md and ${others} in subfolders for whoever has that file. Add a CLAUDE.md with the line @AGENTS.md next to each, or set Project instructions to claude-md-and-agents-md in /config`
         : `Claude Code never loads this AGENTS.md and ${others} in subfolders: ${dp(nearest)} sits above them, and a CLAUDE.md in a folder or above switches off the AGENTS.md fallback. ${nestedWhy("those folders")} Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md; Claude Code then loads it when it reads a file in that folder. See ${DOC.claudeAgentsMd}`,
     );

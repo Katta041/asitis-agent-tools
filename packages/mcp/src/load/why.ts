@@ -7,8 +7,8 @@
 // the names they look for from a fixed list, and the skill folders in skill-fields.ts.
 //
 // Checked with Claude Code 2.1.357 (macOS, claude -p, project settings only, the InstructionsLoaded hook
-// plus canary words, 28 December 2026). Where that differs from the plan loads prints, why asks for the
-// corrected one (LoadContext.retested, listed at the top of claude.ts). Handled here:
+// plus canary words, 28 December 2026). What bears on loads and budget too is in the plan (the list at the
+// top of claude.ts). Handled here:
 // - .claude/rules takes *.md only: .MD, .mdc, .txt and .markdown files don't load;
 // - a rule whose paths needs quotes still loads by path, after a second try at the YAML.
 
@@ -18,7 +18,8 @@ import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import { patternList } from "./glob.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeFilesIn, countingFiles, dirOf, join, parentOf, nothingToLoad, scopeOf, within } from "./files.js";
+import { bringsIn, chainTo, claudeFilesIn, countingFiles, dirOf, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
+import { RULE_ENDING } from "./claude.js";
 import { countMatches } from "./match.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
@@ -103,9 +104,12 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
   }
   if (s.trigger === "on-match") {
     const patterns = s.patterns ?? [];
-    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), ...(p.tool === "claude-code" ? [] : [p.cwd])]);
+    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd]);
     // "matches nothing" only when every file that could match was listed.
-    const matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
+    let matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
+    // Claude Code 2.1.357 also follows a pattern that names a folder (paths: src) and one written from the
+    // start folder. The shared count doesn't, so with either of those the number is left out.
+    if (matches === 0 && p.tool === "claude-code" && (m.count !== 0 || countMatches(ctx, patterns.flatMap((x) => { const f = x.replace(/\/+$/, ""); return [`${f}/**`, ...(f.includes("/") ? [] : [`**/${f}/**`])]; }), [s.scope, p.cwd]).count !== 0)) matches = null;
     const who = p.tool === "claude-code" ? "Claude reads or edits" : "it works with";
     return { ...later(`when ${who} a file matching ${patternWords(patterns)}${s.scope ? ` (inside ${place(s.scope)})` : ""}${through}`, g, s.source), patterns, matches };
   }
@@ -117,7 +121,7 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
   return depends(`${when}${tail}`, g, s.source);
 }
 
-const RANK: Record<Verdict["answer"], number> = { yes: 0, later: 1, depends: 2, unknown: 3, no: 4 };
+const RANK: Record<Verdict["answer"], number> = { yes: 0, later: 1, "not-now": 2, depends: 3, unknown: 4, no: 5 };
 
 // ---------------------------------------------------------------- Claude Code and AGENTS.md
 
@@ -172,19 +176,14 @@ async function wrongCaseClaude(ctx: LoadContext, dir: string): Promise<string | 
 
 async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind, v: Verdict | null): Promise<Verdict | null> {
   const base = baseOf(t.rel);
-  if ((kind === "claude-md" || kind === "agents-md") && t.doc && nothingToLoad(t.doc) && v?.answer !== "no") return no(t.doc.text.trim() === "" ? "the file is empty" : "there's nothing in it but frontmatter or HTML comments, which Claude Code strips", "tested", TESTED);
+  if ((kind === "claude-md" || kind === "agents-md") && t.doc && nothingToLoad(t.doc) && v?.answer !== "no") return no(nothingWords(t.doc), "tested", TESTED);
   if (base === "AGENTS.md" && !/(?:^|\/)\.claude\/rules\//.test(t.rel) && v && (v.answer === "yes" || v.answer === "later") && !/imported by|through/.test(v.detail)) {
     const odd = await wrongCaseClaude(ctx, within(p.cwd, scopeOf(t.rel)) ? p.cwd : scopeOf(t.rel));
     if (odd) return depends(`yes on Linux; on a Mac or Windows disk ${dp(odd)} counts as CLAUDE.md and Claude Code reads that instead`, "tested", TESTED);
   }
-  if (base === "AGENTS.md" && v && (v.answer === "yes" || v.answer === "later") && !/imported by|through|\.claude\/rules/.test(v.detail + t.rel)) {
-    // Any other rule leaves AGENTS.md alone; one with this name counts as a CLAUDE.md (seen at the start folder).
-    const rule = ctx.docs.find((d) => /(?:^|\/)\.claude\/rules\/(?:[^\n]*\/)?CLAUDE\.md$/.test(d.file.rel) && within(p.cwd, scopeOf(d.file.rel)) && !nothingToLoad(d));
-    if (rule) return v.answer === "yes" ? no(`${dp(rule.file.rel)} counts as a CLAUDE.md, and that switches AGENTS.md off`, "tested", TESTED) : unknown(`${dp(rule.file.rel)} counts as a CLAUDE.md, and asitis hasn't tested what that does to a file in a subfolder`);
-  }
   const paths = pathsOf(ctx, t.rel, t.real);
   const inRules = paths.filter((x) => /(?:^|\/)\.claude\/rules\//.test(x));
-  if (inRules.length && !inRules.some((x) => x.endsWith(".md")) && !/imported by/.test(v?.detail ?? "")) return no("Claude Code only takes files ending in .md, in lower case, from .claude/rules", "tested", TESTED);
+  if (inRules.length && !inRules.some((x) => x.endsWith(".md")) && !/imported by/.test(v?.detail ?? "")) return no(RULE_ENDING, "tested", TESTED);
   if (kind === "claude-rule" && t.doc && v?.answer === "yes") {
     const bad = t.doc.frontmatter.problems.find((x) => x.rule === "frontmatter-yaml");
     const raw = bad ? rawPaths(t.doc) : null;
@@ -342,6 +341,8 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
       const x = await verdict(ctx, p, t);
       v = x.answer === "yes" || x.answer === "later" || x.answer === "depends" ? x : no("a skill has to be a folder with a SKILL.md in it", tool === "claude-code" ? "tested" : "documented", tool === "claude-code" ? TESTED : "https://agentskills.io/specification");
     } else v = await verdict(ctx, p, t);
+    // A pattern with no matching file: it can load, but nothing here makes it.
+    if (v.answer === "later" && v.matches === 0) v = { ...v, answer: "not-now", detail: `no file matches yet; it loads ${v.detail}` };
     out.push({ tool, ...v });
   }
   return out;
@@ -465,8 +466,7 @@ function reachedAs(ctx: LoadContext, t: Target): Target | null {
   return d ? { rel: d.file.rel, real: t.real, doc: d } : null;
 }
 
-export async function why(given: LoadContext, asked: Target, from: string, tools: readonly ToolId[]): Promise<WhyReport> {
-  const ctx: LoadContext = { ...given, retested: true };
+export async function why(ctx: LoadContext, asked: Target, from: string, tools: readonly ToolId[]): Promise<WhyReport> {
   const as = reachedAs(ctx, asked);
   const t = as ?? asked;
   const kind = t.doc?.kind.kind ?? classify(t.rel).kind;
@@ -479,7 +479,7 @@ export async function why(given: LoadContext, asked: Target, from: string, tools
     return p;
   };
   const all = await rowsFor(ctx, t, from, tools, plans);
-  const loadsAs = (r: WhyRow): boolean => r.answer === "yes" || r.answer === "later" || r.answer === "depends";
+  const loadsAs = (r: WhyRow): boolean => r.answer === "yes" || r.answer === "later" || r.answer === "not-now" || r.answer === "depends";
   const rows = itself ? all : all.filter((r) => loadsAs(r) || r.importer);
   const report: WhyReport = { file: asked.rel, from, rows, problems: problemsOf(t), notes: [] };
 
@@ -492,7 +492,7 @@ export async function why(given: LoadContext, asked: Target, from: string, tools
   const dead = rows.filter((r) => r.matches === 0);
   if (dead.length && rows.every((r) => r.matches === 0 || !loadsAs(r))) {
     const pats = dead[0]!.patterns ?? [];
-    report.headline = `No file matches ${patternWords(pats)} right now, so it never loads.`;
+    report.headline = `No file matches ${patternWords(pats)} right now, so it doesn't load.`;
   }
 
   const own = ownFolder(t.rel);

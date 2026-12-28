@@ -93,6 +93,14 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     date: "2026-11-15",
     confirmed: ["external-imports-approval"],
   },
+  {
+    // claude -p, Haiku, project settings only, the InstructionsLoaded hook plus canary words. What each one
+    // covers is in the list at the top of claude.ts.
+    tool: "claude-code",
+    version: "2.1.357",
+    date: "2026-12-28",
+    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root"],
+  },
 ];
 
 export interface Behaviour {

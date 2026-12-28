@@ -15,6 +15,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ### Fixed
 - False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.
 - `budget --base origin/<branch>` suggests `git fetch origin <branch>:refs/remotes/origin/<branch>` when the branch isn't in the clone. It used to suggest `git fetch origin origin/<branch>`. For a plain name it adds `then pass --base FETCH_HEAD`, since a single-branch clone still has no `main` after the fetch.
+- The Claude Code load model follows eight things seen on 2.1.357 (the list at the top of `load/claude.ts`). `loads`, `budget`, the drift checks and `why` share it: `claudeFilesIn`, `countingRules` and `rulePatterns` in `load/files.ts`.
 
 ## [0.4.18] - 2026-12-27
 

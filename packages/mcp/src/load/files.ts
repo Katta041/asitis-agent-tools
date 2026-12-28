@@ -10,6 +10,7 @@ import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { commentClose, extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
+import { matchesAll, patternList } from "./glob.js";
 
 export const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
@@ -196,11 +197,22 @@ export function stripBlockComments(doc: Doc): string {
   return s.text;
 }
 
+/** Why nothing in it loads, for a file nothingToLoad is true of. */
+export const nothingWords = (doc: Doc): string => (doc.text.trim() === "" ? "the file is empty" : "there's nothing in it but frontmatter or HTML comments, which Claude Code strips");
+
 /** Whether Claude Code finds nothing to load in it: it strips frontmatter and HTML comments first. */
 export function nothingToLoad(doc: Doc): boolean {
-  const text = stripBlockComments(doc);
-  return (doc.frontmatter.present ? text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)?---[ \t]*(?:\r?\n|$)/, "") : text).trim() === "";
+  let empty = nothing.get(doc.fence);
+  if (empty === undefined) {
+    const text = stripBlockComments(doc);
+    empty = (doc.frontmatter.present ? text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)?---[ \t]*(?:\r?\n|$)/, "") : text).trim() === "";
+    nothing.set(doc.fence, empty);
+  }
+  return empty;
 }
+
+/** One answer per parsed file: lint asks about a CLAUDE.md once for every AGENTS.md below it. */
+const nothing = new WeakMap<object, boolean>();
 
 function withoutComments(doc: Doc): string {
   let out = "";
@@ -381,8 +393,8 @@ export async function bringsIn(files: FileIndex, claudeRel: string, agents: Doc)
 /** Instruction files Claude Code reads in one folder, in the order it reads them. */
 export const CLAUDE_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] as const;
 
-/** Files in one folder that switch off Claude Code's AGENTS.md fallback (CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md). */
-export async function claudeFilesIn(files: FileIndex, d: string): Promise<string[]> {
+/** CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md of one folder, whatever is in them. */
+export async function claudeFilesAt(files: FileIndex, d: string): Promise<string[]> {
   const out: string[] = [];
   if (await files.hasFile(d, "CLAUDE.md")) out.push(join(d, "CLAUDE.md"));
   const dotClaude = (await files.list(d))?.get(".claude");
@@ -391,15 +403,51 @@ export async function claudeFilesIn(files: FileIndex, d: string): Promise<string
   return out;
 }
 
+/** False only for a file that was read and holds nothing Claude Code loads (nothingToLoad). */
+const holdsText = async (files: FileIndex, rel: string): Promise<boolean> => {
+  const d = await files.doc(rel);
+  return !d || !nothingToLoad(d);
+};
+
+/** Files in one folder that switch off Claude Code's AGENTS.md fallback. One with nothing to load doesn't (run with 2.1.357, 28 December 2026). */
+export async function claudeFilesIn(files: FileIndex, d: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const rel of await claudeFilesAt(files, d)) if (await holdsText(files, rel)) out.push(rel);
+  return out;
+}
+
 /** Files that switch off Claude Code's AGENTS.md fallback, from this folder up to the root, nearest first. */
 export async function countingFiles(files: FileIndex, dir: string): Promise<string[]> {
   const out: string[] = [];
-  for (let d: string | null = dir; d !== null; d = parentOf(d)) {
-    for (const name of ["CLAUDE.md", "CLAUDE.local.md"]) if (await files.hasFile(d, name)) out.push(join(d, name));
-    const dotClaude = (await files.list(d))?.get(".claude");
-    if ((dotClaude === "dir" || dotClaude === "symlink") && (await files.hasFile(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
-  }
+  const last = (rel: string): number => (rel.endsWith("/.claude/CLAUDE.md") || rel === ".claude/CLAUDE.md" ? 1 : 0);
+  for (let d: string | null = dir; d !== null; d = parentOf(d)) out.push(...(await claudeFilesIn(files, d)).sort((a, b) => last(a) - last(b)));
   return out;
+}
+
+/** A CLAUDE.md, CLAUDE.local.md or AGENTS.md inside .claude/rules. Claude Code loads it as a rule like any other. */
+export const namedInRules = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/(?:[^\n]*\/)?(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$/.test(rel);
+
+/** The patterns that make a rule wait for a matching file. None when its paths hold nothing back: no paths, ** alone, a number or a map. */
+export function rulePatterns(doc: Doc): string[] {
+  const patterns = doc.frontmatter.present && doc.frontmatter.data ? patternList(doc.frontmatter.data["paths"]) : [];
+  return patterns.some((p) => p.trim() !== "") && !matchesAll(patterns) ? patterns : [];
+}
+
+/**
+ * Rules named CLAUDE.md or CLAUDE.local.md that load when a session starts in this folder. They switch the
+ * AGENTS.md fallback off as a CLAUDE.md at the start would, for every folder; one with paths, or with
+ * nothing in it, doesn't (run with 2.1.357, 28 December 2026).
+ */
+export const countingRules = (docs: readonly Doc[], dir: string): string[] =>
+  docs.filter((d) => !d.file.root.extra && namedInRules(d.file.rel) && !d.file.rel.endsWith("/AGENTS.md") && within(dir, scopeOf(d.file.rel)) && !rulePatterns(d).length && !nothingToLoad(d)).map((d) => d.file.rel);
+
+/** The nearest folder above a file with .claude-plugin/plugin.json or marketplace.json: that manifest's path, or null. */
+export async function pluginOf(files: FileIndex, rel: string): Promise<string | null> {
+  for (let d: string | null = dirOf(rel); d !== null; d = parentOf(d)) {
+    if (!(await files.list(d))?.has(".claude-plugin")) continue;
+    for (const f of ["plugin.json", "marketplace.json"]) if (await files.hasFile(join(d, ".claude-plugin"), f)) return join(d, `.claude-plugin/${f}`);
+  }
+  return null;
 }
 
 export interface CodexFile {

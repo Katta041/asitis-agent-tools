@@ -173,6 +173,7 @@ doesn't, what is stopping it. One line per agent:
 
   Yes          when a session starts
   Later        during the session; the line says when
+  Not now      it waits for a file matching its pattern, and none does
   Depends      on a setting, an approval or a choice; the line names it
   No           the line says why
   Can't tell   neither the vendor's docs nor a test answers it

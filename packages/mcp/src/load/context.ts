@@ -23,11 +23,6 @@ export interface LoadContext {
   names: string[] | null;
   /** Only what loads when a session starts at the root is wanted: the planners skip the slow parts of the rest. */
   launchOnly?: boolean;
-  /**
-   * asitis why only: planClaude follows what Claude Code 2.1.357 did on 28 December 2026 where that differs
-   * from the plan loads and budget print. Their output is left alone until it is changed on purpose.
-   */
-  retested?: boolean;
 }
 
 /**
