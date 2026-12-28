@@ -13,6 +13,12 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - `asitis loads <file>` points to `asitis why <file>`.
 
 ### Fixed
+- `load/copilot.ts` models the Copilot harness (VS Code's default, and Copilot CLI): the instruction files from the Git root to the start folder and below, imports, `.claude/rules` with `paths` or `applyTo`, `excludeAgent`. `load/index.ts` counts an AGENTS.md that CLAUDE.md imports twice there (github/copilot-cli issue 5762).
+- `load/gemini.ts`: steps say "once you trust the folder" (on by default in 0.74.1), and `.gemini/GEMINI.md` is on-read. `why` answers for `.gemini/commands/**/*.toml`.
+- `load/why-items.ts`: same-name skills for Gemini CLI and Copilot, Copilot's `.claude/commands` and agents, `.github/skills` for Codex inside VS Code, and a SKILL.md that starts with a byte order mark, which Codex skips.
+- `compileGlob` and `countMatches` take `slashless: "root"` for Cursor and Copilot. Lint still counts `*.ts` at any depth.
+- `load/why-fix-skill.ts`: a skill fix is a link, never a copy, and is withheld with a note when it can't be shown to be safe.
+- `agents-md-shadowed` lost the words "; a symlink avoids that". Same findings, same fingerprints.
 - False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.
 - More of them, picked by how many labelled repos each one hit: `stale-path`, `agents-md-shadowed`, `import-outside-root`, `mdc-outside-rules` and `missing-frontmatter`. Cases in `test/precision-1228.test.ts`. Most became notes rather than going away, so fingerprints and baselines hold. `demoteAppSkillNames` in `project.ts` handles the skill case next to the `name-format` one.
 - `budget --base origin/<branch>` suggests `git fetch origin <branch>:refs/remotes/origin/<branch>` when the branch isn't in the clone. It used to suggest `git fetch origin origin/<branch>`. For a plain name it adds `then pass --base FETCH_HEAD`, since a single-branch clone still has no `main` after the fetch.

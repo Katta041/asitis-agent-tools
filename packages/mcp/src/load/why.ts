@@ -18,15 +18,19 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, gitRootOf, hangsOn, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, scopeOf, stripBlockComments, within } from "./files.js";
+import { COPILOT_LIST, COPILOT_UNSURE } from "./copilot.js";
+import { GEMINI_TRUST } from "./gemini.js";
 import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
-import { itemVerdict, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
+import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyReport, type WhyRow } from "./why-types.js";
 import { plan } from "./index.js";
+import { linkSkill, type SkillFix } from "./why-fix-skill.js";
+import { lineContainment } from "../checks/drift.js";
 
 export interface Target {
   /** Root-relative POSIX path, spelled as on disk. */
@@ -51,6 +55,10 @@ const ITEMS: ReadonlySet<Kind> = new Set<Kind>(["skill", "claude-command", "clau
 
 /** Instruction and rule files Claude Code was run against and didn't load (2.1.357). */
 const CLAUDE_NOT: ReadonlySet<Kind> = new Set<Kind>(["gemini-md", "cursor-rule", "cursor-legacy", "grok-rule", "windsurf-rule", "cline-rule", "kiro-steering", "copilot-instructions", "copilot-scoped", "prompt-file", "custom-agent"]);
+/** Copilot's own files that no other agent's source names. */
+const GITHUB_KINDS: ReadonlySet<Kind> = new Set<Kind>(["prompt-file", "custom-agent"]);
+/** Other tools' rule files, which aren't among the locations Copilot's docs list. */
+const COPILOT_NOT: ReadonlySet<Kind> = new Set<Kind>(["cursor-rule", "cursor-legacy", "grok-rule", "windsurf-rule", "cline-rule", "kiro-steering", "agents-override"]);
 /** Instruction and rule files that are not in the fixed list of names Codex and Gemini CLI look for. */
 const RULE_KINDS: ReadonlySet<Kind> = new Set<Kind>(["claude-md", "agents-md", "gemini-md", "claude-rule", "cursor-rule", "cursor-legacy", "grok-rule", "windsurf-rule", "cline-rule", "kiro-steering", "copilot-instructions", "copilot-scoped"]);
 
@@ -103,12 +111,13 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
     if (p.tool === "grok-tui" && baseOf(t.rel) === "CLAUDE.local.md") return depends(`${START}, unless .gitignore covers it, which is the usual setup`, "documented", s.source);
     if (p.tool === "kiro" && !s.counted) return { ...yes(`Kiro loads it, but its docs don't say if that's ${START} or later`, "assumed", s.source) };
     if (t.doc && t.doc.text.trim() === "" && !importer) return yes(`but the file is empty, so there's nothing in it to load`, g, s.source);
-    return yes(`${START}${tail}`, g, s.source);
+    if (p.tool === "copilot" && s.note?.startsWith(COPILOT_UNSURE)) return unknown(s.note.slice(COPILOT_UNSURE.length));
+    return yes(`${START}${tail}${p.tool === "gemini-cli" ? `, ${GEMINI_TRUST}` : ""}`, g, s.source);
   }
   if (s.trigger === "on-match") {
     const patterns = s.patterns ?? [];
     if (p.tool === "claude-code") return { ...claudePathsVerdict(ctx, patterns, s.scope, p.cwd, g, s.source, through) };
-    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd]);
+    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd], p.tool === "cursor" || p.tool === "copilot" ? "root" : "any");
     // "matches nothing" only when every file that could match was listed.
     const matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
     return { ...later(`when it works with a file matching ${patternWords(patterns)}${s.scope ? ` (inside ${place(s.scope)})` : ""}${through}`, g, s.source), patterns, matches };
@@ -267,7 +276,9 @@ async function has(ctx: LoadContext, dir: string, folder: string, file: string):
   return false;
 }
 
-async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind): Promise<Verdict> {
+async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Promise<Verdict> {
+  // Below the root it's plain markdown to lint, and only Copilot's here.
+  const kind: Kind = /\/\.github\/copilot-instructions\.md$/.test(t.rel) ? "copilot-instructions" : own;
   const D = "documented" as const;
   const base = baseOf(t.rel);
   const plain = kind === "claude-md" || kind === "agents-md" || kind === "gemini-md" || base === "AGENT.md";
@@ -279,11 +290,14 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind): Pro
       if (/(?:^|\/)\.claude\/output-styles\/[^/]+\.md$/.test(t.rel)) return depends("only when you pick it as your output style", D, "https://code.claude.com/docs/en/output-styles");
       break;
     case "codex":
+      if (GITHUB_KINDS.has(kind)) return ONLY_READS.codex!;
       if (!RULE_KINDS.has(kind) && !plain) break;
       if (plain && (await has(ctx, p.cwd, ".codex", "config.toml"))) return depends("only if project_doc_fallback_filenames in .codex/config.toml names it; asitis doesn't read that file", D, DOC.codexAgentsMd);
       if (base === "AGENTS.md") break;
       return no("Codex takes its instructions from AGENTS.md files", D, DOC.codexSource);
     case "gemini-cli":
+      if (GITHUB_KINDS.has(kind)) return ONLY_READS["gemini-cli"]!;
+      if (/(?:^|\/)\.gemini\/commands\//.test(t.rel)) return no("Gemini CLI reads only .toml files there", D, DOC.geminiCommands);
       if ((!RULE_KINDS.has(kind) && !plain && base !== "AGENTS.override.md") || kind === "gemini-md") break;
       if (await has(ctx, p.cwd, ".gemini", "settings.json")) return depends("only if context.fileName in .gemini/settings.json names it; asitis doesn't read that file", D, DOC.geminiMd);
       return no("Gemini CLI reads GEMINI.md, unless its settings name another file", D, DOC.geminiDiscovery);
@@ -291,8 +305,9 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind): Pro
       if (base.toLowerCase().endsWith(".mdc")) return no("it reads .mdc rules from .cursor/rules only", D, DOC.cursorRules);
       break;
     case "copilot":
-      if (kind === "prompt-file") return t.rel.startsWith(join(p.cwd, ".github/prompts/")) ? depends("only when you run it from the / menu", D, DOC.vscodeInstructionsRef) : unknown("asitis only knows about prompt files in .github/prompts");
-      if (kind === "custom-agent") return depends("only when you pick this agent", D, DOC.vscodeInstructionsRef);
+      if (kind === "prompt-file") return t.rel.startsWith(join(p.cwd, ".github/prompts/")) ? depends("only when you run it from the / menu in VS Code's older Local harness; the Copilot harness doesn't run prompt files", D, DOC.vscodePromptFiles) : unknown("asitis only knows about prompt files in .github/prompts");
+      if (kind === "custom-agent" && t.doc) return copilotAgent(ctx, p.cwd, t.rel, t.doc);
+      if (COPILOT_NOT.has(kind) || base === "AGENTS.override.md") return no(`its docs list ${COPILOT_LIST}`, D, DOC.copilotCliRef);
       if (/(?:^|\/)\.github\/instructions\//.test(t.rel) && base.toLowerCase().endsWith(".md")) return no("its name has to end with .instructions.md", D, DOC.githubRepoInstructions);
       break;
     case "windsurf":
@@ -341,58 +356,12 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
     else if (s && /could not be read/.test(s.reason)) v = unknown("asitis could not read this file");
     else if (s) v = no(esc(s.reason, 300), ground(s.basis), s.source);
   }
-  if (p.tool === "copilot" && (!v || v.answer !== "later")) {
-    const cli = await copilotCli(ctx, p.cwd, t);
-    if (cli) return cli;
-  }
   if (p.tool === "claude-code") v = await claudeExtra(ctx, p, t, kind, v);
   if (p.tool === "claude-code" && (!v || v.answer === "no")) {
     const by = inMarkup(ctx, p, t);
     if (by) return { ...unknown(`${dp(by)} names it with other characters against the @path (bold, a tag, a link, ! or ?). Claude Code followed most of those in our runs, so put it on a line of its own to be sure`), importer: by };
   }
   return v ?? (await byKind(ctx, p, t, kind));
-}
-
-/** Where Copilot CLI looks for each name, from the folder it's in. Its page also lists AGENTS.md, which both Copilots read. */
-const COPILOT_CLI = /(?:^|\/)(?:CLAUDE\.md|GEMINI\.md|\.github\/copilot-instructions\.md)$/;
-/** Files whose @path lines it follows; the same page says GEMINI.md and *.instructions.md are not. */
-const COPILOT_CLI_IMPORTS = ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md"];
-const HOPS = 5;
-
-/**
- * Copilot CLI on a file Copilot in VS Code doesn't read, or null when it doesn't either. From GitHub's
- * page, read 28 December 2026 (DOC.copilotCliInstructions): the files are found in the repository root,
- * the start folder, the folders between, and along the path of a file it works on.
- */
-async function copilotCli(ctx: LoadContext, cwd: string, t: Target): Promise<Verdict | null> {
-  const D = "documented" as const;
-  const src = DOC.copilotCliInstructions;
-  const git = await gitRootOf(ctx.files, cwd);
-  const chain = chainTo(cwd).filter((d) => d === cwd || (git !== null && within(d, git)));
-  if (COPILOT_CLI.test(t.rel) && t.doc) {
-    const dir = dirOf(t.rel).replace(/(?:^|\/)\.(?:claude|github)$/, "");
-    const code = baseOf(t.rel) === "CLAUDE.md" ? "Copilot in VS Code only in its deprecated Local harness, with chat.useClaudeMdFile on" : baseOf(t.rel) === "GEMINI.md" ? "the VS Code docs don't list it" : "Copilot in VS Code reads it only in the folder you open";
-    if (chain.includes(dir)) return depends(`Copilot CLI loads it ${START}; ${code}`, D, src);
-    if (within(dir, cwd)) return depends(`Copilot CLI loads it once it works on a file in ${place(dir)}; ${code}`, D, src);
-  }
-  const seen = new Set<string>();
-  let at: Array<{ rel: string; from: string }> = [];
-  for (const d of chain) for (const n of COPILOT_CLI_IMPORTS) if (await ctx.files.hasEntry(dirOf(join(d, n)), baseOf(n))) at.push({ rel: join(d, n), from: join(d, n) });
-  for (let hop = 0; hop < HOPS && at.length; hop++) {
-    const next: typeof at = [];
-    for (const f of at) {
-      const doc = await ctx.files.doc(f.rel);
-      if (!doc || seen.has(doc.file.real)) continue;
-      seen.add(doc.file.real);
-      if (doc.file.real === t.real) continue;
-      for (const rel of importTargets(doc)) {
-        if (rel === t.rel || (await ctx.files.real(rel)) === t.real) return { ...depends(`Copilot CLI loads it ${START}, imported by ${dp(f.rel)}; the VS Code docs don't mention imports`, D, src), importer: f.rel };
-        next.push({ rel, from: f.from });
-      }
-    }
-    at = next;
-  }
-  return null;
 }
 
 /** A file whose name an agent looks up exactly, in the wrong case. */
@@ -484,8 +453,10 @@ export function ownFolder(rel: string): string {
 
 // ---------------------------------------------------------------- what to do about it
 
-/** What lint says beside the same advice (checks/drift.ts). */
-const COPILOT_TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that";
+/** What lint says beside the same advice (checks/drift.ts). No word of a symlink: the two files differ, so it would drop one's text. */
+const COPILOT_TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice";
+/** Importing puts all of AGENTS.md into Claude's sessions, and it may be written for another tool or role, so it's offered as a choice. */
+const IF_WANTED = "if Claude should follow it too, ";
 
 const importLine = (fromDir: string, target: string): string => {
   const r = path.posix.relative(fromDir || ".", target);
@@ -533,7 +504,29 @@ async function meantAs(ctx: LoadContext, t: Target, want: string): Promise<boole
   return !(want.startsWith("AGENTS") && (await wrongCaseClaude(ctx, dir)));
 }
 
-async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly WhyRow[], p: LoadPlan | null): Promise<string | undefined> {
+/**
+ * For an AGENTS.md Claude Code skips: what to do when the CLAUDE.md files that load already say all of it, so an
+ * import would only load it twice. Null when they don't.
+ */
+function alreadySaid(t: Target, loaded: readonly Doc[]): SkillFix | null {
+  const mine = stripBlockComments(t.doc!);
+  if (!mine.trim()) return {};
+  for (const d of loaded) {
+    const theirs = stripBlockComments(d);
+    if (lineContainment(mine, theirs) < 1) continue;
+    const target = t.doc!.file.linkTarget ?? t.rel;
+    if (d.text.trim() === t.doc!.text.trim() && d.file.rel === join(dirOf(t.rel), "CLAUDE.md") && target === t.rel) return { fix: `nothing is missing, since ${dp(d.file.rel)} and ${dp(t.rel)} say the same. To keep it that way, make ${dp(d.file.rel)} a symlink to AGENTS.md` };
+    return { note: `${dp(d.file.rel)} already has every line of ${dp(t.rel)}, so importing it would only load the same text twice.` };
+  }
+  return null;
+}
+
+async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly WhyRow[], p: LoadPlan | null): Promise<SkillFix> {
+  const f = await fixWords(ctx, t, from, rows, p);
+  return typeof f === "string" ? { fix: f } : (f ?? {});
+}
+
+async function fixWords(ctx: LoadContext, t: Target, from: string, rows: readonly WhyRow[], p: LoadPlan | null): Promise<string | SkillFix | undefined> {
   const renameWords = (to: string, verb = "rename it"): string => (pasteable(t.rel) && pasteable(to) ? `${verb}: git mv ${t.rel} ${to} (or mv, if Git doesn't track it yet)` : `${verb} to ${dp(to)} with git mv, or mv if Git doesn't track it yet`);
   const exists = async (rel: string): Promise<boolean> => ctx.files.hasEntry(dirOf(rel), baseOf(rel));
   const claude = rows.find((r) => r.tool === "claude-code");
@@ -543,7 +536,7 @@ async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly 
   if (/(?:^|\/)\.(?!claude\/)[^/]+\//.test(t.rel) && k0(t) === "agents-md") return undefined;
   if (looseSkill(t)) {
     const to = join(t.rel.slice(0, -3), "SKILL.md");
-    return (await exists(t.rel.slice(0, -3))) || (await named(ctx, t)) ? undefined : `if it's meant as a skill, move it to ${dp(to)}, with a name and a description in its frontmatter`;
+    return (await exists(t.rel.slice(0, -3))) || (await named(ctx, t)) ? undefined : /\.\.\//.test(t.doc?.text ?? "") ? { note: "No fix to suggest: moving it into a skill folder of its own would break the paths in it that start with ../." } : `if it's meant as a skill, move it to ${dp(to)}, with a name and a description in its frontmatter`;
   }
   const by = p?.shadowedBy?.get(t.real);
   if (claude?.importer && claude.answer === "unknown" && pasteable(t.rel)) return `put ${importLine(dirOf(claude.importer), t.rel)} on a line of its own in ${dp(claude.importer)}`;
@@ -551,8 +544,11 @@ async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly 
   if (k0(t) === "agents-md" && (await ctx.files.inSkill(dirOf(t.rel)))) return undefined;
   if (claude?.answer === "no" && by !== undefined && t.doc) {
     const counting = await countingFiles(ctx.files, within(from, scopeOf(t.rel)) ? from : scopeOf(t.rel));
-    const here: Doc[] = [];
-    for (const c of counting) if (scopeOf(c) === scopeOf(t.rel)) { const d = await ctx.files.doc(c); if (d) here.push(d); }
+    const loaded: Doc[] = [];
+    for (const c of counting) { const d = await ctx.files.doc(c); if (d) loaded.push(d); }
+    const said = alreadySaid(t, loaded);
+    if (said) return said;
+    const here = loaded.filter((d) => scopeOf(d.file.rel) === scopeOf(t.rel));
     const target = t.doc.file.linkTarget ?? t.rel;
     // From a folder below the file, an import of it counts as external and waits for an approval.
     if (!within(scopeOf(t.rel), from)) return undefined;
@@ -560,11 +556,11 @@ async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly 
       const d = here[0]!;
       const file = d.file.linkTarget ?? d.file.rel;
       const line = importLine(dirOf(file), target);
-      if (!/^@[A-Za-z0-9._/+-]+$/.test(line)) return `import it from ${dp(file)}, on a line of its own`;
-      return mentions(d, t) ? `put ${line} on a line of its own in ${dp(file)}, outside code and comments` : `add the line ${line} to ${dp(file)}${baseOf(file) === "CLAUDE.md" && baseOf(target) === "AGENTS.md" ? COPILOT_TWICE : ""}`;
+      if (!/^@[A-Za-z0-9._/+-]+$/.test(line)) return `${IF_WANTED}import it from ${dp(file)}, on a line of its own`;
+      return mentions(d, t) ? `put ${line} on a line of its own in ${dp(file)}, outside code and comments` : `${IF_WANTED}add the line ${line} to ${dp(file)}${baseOf(file) === "CLAUDE.md" && baseOf(target) === "AGENTS.md" ? COPILOT_TWICE : ""}`;
     }
     const beside = join(scopeOf(t.rel), "CLAUDE.md");
-    if (dirOf(t.rel) === scopeOf(t.rel)) return `${(await exists(beside)) ? `add the line @AGENTS.md to ${dp(beside)}` : `add ${dp(beside)} with the line @AGENTS.md`}${COPILOT_TWICE}`;
+    if (dirOf(t.rel) === scopeOf(t.rel)) return `${IF_WANTED}${(await exists(beside)) ? `add the line @AGENTS.md to ${dp(beside)}` : `add ${dp(beside)} with the line @AGENTS.md`}${COPILOT_TWICE}`;
     return undefined;
   }
   const k = t.doc?.kind.kind ?? classify(t.rel).kind;
@@ -590,14 +586,15 @@ async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly 
     // Part of the skill around it, or an example in it.
     for (let d = dirOf(folder); within(d, join(sp.holder, ".claude/skills")) && d !== join(sp.holder, ".claude/skills"); d = dirOf(d)) if (await ctx.files.hasFile(d, "SKILL.md")) return undefined;
     const to = join(join(sp.holder, ".claude/skills"), name);
-    return (await exists(to)) ? undefined : `move the folder ${dp(folder)} to ${dp(to)}`;
+    if (await exists(to)) return undefined;
+    return /\.\.\//.test(t.doc.text) ? { note: "No fix to suggest: moving its folder up would break the paths in it that start with ../." } : `move the folder ${dp(folder)} to ${dp(to)}`;
   }
   const missing = rows.filter((r) => r.answer === "no" && /no description|needs a name and a description|no frontmatter/.test(r.detail));
   if (missing.length) return "give it a name and a description in frontmatter that starts on line 1";
   if (sp && sp.below.length === 1 && rows.some((r) => r.answer === "no")) {
     const twin = sp.folder === ".agents/skills" && claude?.answer === "no" ? ".claude/skills" : sp.folder === ".claude/skills" && rows.some((r) => r.tool === "codex" && /only$/.test(r.detail)) ? ".agents/skills" : null;
     const to = twin ? join(join(sp.holder, twin), name) : "";
-    if (twin && !(await exists(to))) return `for ${twin === ".claude/skills" ? "Claude Code" : "Codex"}, link or copy the folder to ${dp(to)}`;
+    if (twin && !(await exists(to))) return linkSkill(ctx, t.rel, t.doc, sp.holder, to);
   }
   return undefined;
 }
@@ -609,7 +606,7 @@ function agentFile(t: Target, kind: Kind): boolean {
   const base = baseOf(t.rel);
   if (kind !== "markdown") return true;
   if (wantedName(t.rel) || looseSkill(t) || /^(?:AGENT\.md|Agents\.md|Claude\.md|AGENTS\.(?:override|local)\.md)$/.test(base)) return true;
-  if (/(?:^|\/)\.claude\/rules\//.test(t.rel)) return true;
+  if (/(?:^|\/)\.claude\/rules\//.test(t.rel) || /(?:^|\/)\.github\/copilot-instructions\.md$/.test(t.rel)) return true;
   if (skillPath(t.rel)) return false;
   return /\.(?:md|mdc|markdown)$/i.test(base) && (AGENT_FOLDER.test(t.rel) || GITHUB_AGENT.test(t.rel));
 }
@@ -663,6 +660,20 @@ function insideRepository(ctx: LoadContext): boolean {
 }
 
 export async function why(ctx: LoadContext, asked: Target, from: string, tools: readonly ToolId[]): Promise<WhyReport> {
+  const command = geminiCommand(asked.rel, from);
+  if (command && !asked.doc) {
+    const ask = tools.includes("gemini-cli");
+    const own = command.holder === from ? null : geminiCommand(asked.rel, command.holder)!.row;
+    return {
+      file: asked.rel,
+      from,
+      rows: ask ? [command.row] : [],
+      ...(ask && own ? { own: { from: command.holder, rows: [own] } } : {}),
+      headline: `${dp(asked.rel)} is a Gemini CLI command. asitis can't say whether another agent uses it.`,
+      problems: [],
+      notes: ask ? ["asitis doesn't read .toml files, and Gemini CLI skips a command that has no prompt or doesn't parse."] : [],
+    };
+  }
   const as = await reachedAs(ctx, asked);
   const t = as ?? asked;
   const kind = t.doc?.kind.kind ?? classify(t.rel).kind;
@@ -720,8 +731,9 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   }
   const claudePlan = tools.includes("claude-code") ? await plans(from, "claude-code") : null;
   if (itself) {
-    const fix = await fixFor(ctx, t, from, rows, claudePlan);
+    const { fix, note } = await fixFor(ctx, t, from, rows, claudePlan);
     if (fix) report.fix = fix;
+    if (note) report.notes = [note, ...report.notes];
   }
   return report;
 }

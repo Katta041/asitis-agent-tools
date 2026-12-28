@@ -455,7 +455,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     {
       title: "Context budget",
       description:
-        "Approximate tokens (local estimate, no network) per steering file and per tool for what loads every session: Claude Code (CLAUDE.md plus @imports up to 4 hops, rules without paths, MEMORY.md first 200 lines, skill and subagent listing), Codex (AGENTS.md, 32 KiB cap), Gemini CLI (GEMINI.md plus imports), Cursor always-applied rules, Copilot repository instructions. With path, reports one file and its imports.",
+        "Approximate tokens (local estimate, no network) per steering file and per tool for what loads every session: Claude Code (CLAUDE.md plus @imports up to 4 hops, rules without paths, MEMORY.md first 200 lines, skill and subagent listing), Codex (AGENTS.md, 32 KiB cap), Gemini CLI (GEMINI.md plus imports), Cursor always-applied rules, Copilot instruction files plus imports. With path, reports one file and its imports.",
       inputSchema: { path: z.string().min(1).max(CAPS.maxPathChars).optional().describe("One file; omit for the whole folder") },
       annotations: { title: "Context budget", ...READ_ONLY },
     },

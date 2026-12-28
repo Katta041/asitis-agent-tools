@@ -5,6 +5,12 @@ on-match (not counted) file .claude/rules/nomatch.md matches 0 [canary]
 on-match (not counted) file .claude/rules/scoped.md matches 1 [canary]
 on-read (not counted) file pkg/.claude/rules/pkg.md [canary]
 
+## copilot from (root)
+launch file .claude/rules/always.md [documented]
+on-match (not counted) file .claude/rules/nomatch.md matches 0 [documented]
+on-match (not counted) file .claude/rules/scoped.md matches 1 [documented]
+on-read (not counted) file pkg/.claude/rules/pkg.md [assumed]
+
 ## grok-tui from (root)
 launch file .claude/rules/always.md [documented]
 launch file .claude/rules/nomatch.md [documented]
@@ -17,6 +23,12 @@ on-match (not counted) file .claude/rules/nomatch.md matches 0 [canary]
 on-match (not counted) file .claude/rules/scoped.md matches 0 [canary]
 on-approval (not counted) import docs/rule-extra.md depth 1 [canary]
 warning 1 import points outside pkg (docs/rule-extra.md). Claude Code loads it only after you approve external imports, which it asks once per project in an interactive session; claude -p never asks, so in scripts and CI it loads only if someone already said yes. Start Claude higher up, or move the file inside pkg
+
+## copilot from pkg
+launch file .claude/rules/always.md [documented]
+launch file pkg/.claude/rules/pkg.md [documented]
+on-match (not counted) file .claude/rules/nomatch.md matches 0 [documented]
+on-match (not counted) file .claude/rules/scoped.md matches 1 [documented]
 
 ## grok-tui from pkg
 launch file .claude/rules/always.md [documented]

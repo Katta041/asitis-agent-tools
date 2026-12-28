@@ -310,13 +310,18 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     const other = await cli(["loads", ".", "--tool", "copilot,cursor"], root);
     expect(other.code).toBe(0);
     const [copilot, cursor] = other.out.split("\nCursor: ");
-    // VS Code's Copilot harness reads AGENTS.md with no setting; CLAUDE.md only in the Local harness (22 December 2026).
-    expect(group(copilot!, "At launch")).toEqual(["    1. AGENTS.md, about 8 tokens, AGENTS.md (the deprecated Local harness needs chat.useAgentsMdFile)"]);
-    expect(group(copilot!, "Only when picked (by description or by you)")).toEqual([
-      "    2. .github/instructions/db.instructions.md, about 11 tokens, when the agent decides it is relevant from its description",
+    // The Copilot harness reads both, and imports what CLAUDE.md names (28 December 2026).
+    expect(group(copilot!, "At launch")).toEqual([
+      "    1. AGENTS.md, about 8 tokens, root AGENTS.md",
+      "    2.    pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
+      "    3. CLAUDE.md, about 14 tokens, root CLAUDE.md",
+      "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md",
+      "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
+      "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md",
+      "    7.    @guide.md): not loaded as written (see lint_steering), not counted",
     ]);
-    expect(group(copilot!, "Only if a setting is on (not counted)")).toEqual([
-      "    3. CLAUDE.md, about 14 tokens, only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness in VS Code does not read it (Copilot CLI does)",
+    expect(group(copilot!, "At launch, but not counted in the total")).toEqual([
+      "    8. .github/instructions/db.instructions.md, about 11 tokens, can't tell when it loads: it has no applyTo, and Copilot's docs don't say what happens then (the older Local harness goes by its description) (assumed)",
     ]);
     expect(group(cursor!, "At launch")).toEqual(["    1. CLAUDE.md, about 14 tokens, CLAUDE.md, always applied to every conversation"]);
     expect(group(cursor!, "At launch, but not counted in the total")).toEqual([

@@ -49,9 +49,9 @@ const BY_NAME = new Set(["claude-md", "agents-md", "agents-override", "gemini-md
  *   the other tools, once is assumed: the first launch step counts and the later ones are only listed.
  * - Codex loads it once per path: with pkg/AGENTS.md linked to ../AGENTS.md, `codex debug prompt-input`
  *   (0.179.0, 26 December 2026) prints the text twice, and three times one folder further down.
- * - Copilot CLI's changelog says it avoids "sending duplicate custom instruction files", and the reporter of
- *   github/copilot-cli issue 5762 counted a symlinked file once on 1.0.125. The docs don't say, and I
- *   haven't run it, so once is marked as assumed.
+ * - Copilot "removes duplicate copies of identical" instruction files (DOC.copilotCliInstructions), and the
+ *   reporter of github/copilot-cli issue 5762 counted a symlinked file once on 1.0.125. The same issue says an
+ *   AGENTS.md that CLAUDE.md imports is sent twice, so an import counts beside the file itself.
  * A path a tool does not read is not listed as "not loaded" when the same file loads through another one.
  */
 function repeatedFiles(ctx: LoadContext, p: LoadPlan): LoadPlan {
@@ -65,7 +65,7 @@ function repeatedFiles(ctx: LoadContext, p: LoadPlan): LoadPlan {
   const first = new Map<string, string>();
   const repeats = new Set<LoadStep>();
   const steps = p.steps.map((s) => {
-    if (s.kind !== "file" && s.kind !== "import") return s;
+    if ((s.kind !== "file" && s.kind !== "import") || (p.tool === "copilot" && s.kind === "import")) return s;
     const key = fileOf(s.path);
     const before = first.get(key);
     if (before === undefined) {

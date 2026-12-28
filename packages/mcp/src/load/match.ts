@@ -1,6 +1,6 @@
 // Counts the files in the tree that a rule's path patterns match, from the walk's name list.
 
-import { Budget, compileGlob, globMatches, type CompiledGlob } from "./glob.js";
+import { Budget, compileGlob, globMatches, type CompiledGlob, type Slashless } from "./glob.js";
 import { claudeMatcher, claudePaths, lineCount, reachesInto } from "./claude-paths.js";
 import type { LoadContext } from "./context.js";
 
@@ -41,25 +41,28 @@ export type NameSource = Pick<LoadContext, "names" | "walk" | "launchOnly">;
  * Files matching any pattern, with patterns taken relative to any of the bases. Several bases when the
  * vendor docs do not say which folder a nested rule's patterns are relative to: a match from either
  * counts, so "matches nothing" is only said when no reading matches.
+ *
+ * `slashless` "root" is how Cursor and Copilot read "*.ts" by their docs. Lint leaves it at "any", so it
+ * says less about such a pattern than loads and why do.
  */
-export function countMatches(ctx: NameSource, patterns: readonly string[], baseOrBases: string | readonly string[]): MatchCount {
+export function countMatches(ctx: NameSource, patterns: readonly string[], baseOrBases: string | readonly string[], slashless: Slashless = "any"): MatchCount {
   const bases = [...new Set(typeof baseOrBases === "string" ? [baseOrBases] : baseOrBases)];
   // Every path to one rule file, and every tool, asks the same question.
   let seen = counted.get(ctx);
   if (!seen) counted.set(ctx, (seen = new Map()));
-  const key = JSON.stringify([patterns, bases]);
+  const key = JSON.stringify([patterns, bases, slashless]);
   let out = seen.get(key);
-  if (!out) seen.set(key, (out = count(ctx, patterns, bases)));
+  if (!out) seen.set(key, (out = count(ctx, patterns, bases, slashless)));
   return out;
 }
 
 const counted = new WeakMap<NameSource, Map<string, MatchCount>>();
 
-function count(ctx: NameSource, patterns: readonly string[], bases: readonly string[]): MatchCount {
+function count(ctx: NameSource, patterns: readonly string[], bases: readonly string[], slashless: Slashless): MatchCount {
   const compiled: CompiledGlob[] = [];
   const unreadable: string[] = [];
   for (const p of patterns) {
-    const c = compileGlob(p);
+    const c = compileGlob(p, slashless);
     if (c.ok) compiled.push(c.glob);
     else unreadable.push(p);
   }

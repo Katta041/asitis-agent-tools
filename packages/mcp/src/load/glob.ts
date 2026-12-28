@@ -115,8 +115,11 @@ export function tokens(seg: string): Tok[] | null {
   return out;
 }
 
+/** Where a pattern with no slash matches: "any" depth (Claude Code), or the "root" folder only (Cursor, Copilot). */
+export type Slashless = "any" | "root";
+
 /** Compiles one pattern. Negations, absolute paths, variables and parent folders are "unknown". */
-export function compileGlob(raw: string): CompileResult {
+export function compileGlob(raw: string, slashless: Slashless = "any"): CompileResult {
   let p = raw.trim();
   if (!p) return { ok: false, reason: "empty" };
   if (p.length > MAX_PATTERN_CHARS) return { ok: false, reason: "too long" };
@@ -142,8 +145,7 @@ export function compileGlob(raw: string): CompileResult {
       if (!t) return { ok: false, reason: "invalid bracket expression" };
       segs.push(t);
     }
-    // No slash: the name at any depth.
-    if (!anchored && segsRaw.length === 1 && segs[0] !== null) segs.unshift(null);
+    if (slashless === "any" && !anchored && segsRaw.length === 1 && segs[0] !== null) segs.unshift(null);
     alts.push(segs);
     const lit: string[] = [];
     for (const s of segs) {

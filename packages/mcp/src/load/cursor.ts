@@ -16,6 +16,8 @@
 // same way it reads AGENTS.md", and they "are always applied to every conversation, regardless of any
 // alwaysApply frontmatter setting". So the root CLAUDE.md is counted at launch; a nested one is listed
 // like a nested AGENTS.md.
+// Rechecked 28 December 2026: the rules page's pattern table says "*.ts" is "All .ts files in the root" and
+// "**/*.ts" is "All .ts files in any directory", so a pattern without a slash is counted at the root only.
 
 import type { LoadContext } from "./context.js";
 import { dirOf, scopeOf, within, docTokens } from "./files.js";
@@ -57,7 +59,7 @@ export async function planCursor(ctx: LoadContext, cwd: string): Promise<LoadPla
       continue;
     }
     if (globs.length) {
-      const m = countMatches(ctx, globs, [scope, ""]);
+      const m = countMatches(ctx, globs, [scope, ""], "root");
       later.push({ path: d.path, kind: "file", trigger: "on-match", when: `when a file matching ${globs.slice(0, 5).join(", ")}${globs.length > 5 ? ", ..." : ""} is in context${scope ? ` (relative to ${scope})` : ""}`, patterns: globs, matches: m.count, tokens, scope, counted: false, ...behaviour(TOOL, "globs", "documented", DOC.cursorRules), note: "rule with globs" });
       continue;
     }

@@ -41,7 +41,7 @@ async function ask(cwd: string, file: string, ...more: string[]): Promise<Report
 const claude = async (cwd: string, file: string, ...more: string[]): Promise<Agent> => (await ask(cwd, file, "--tool", "claude-code", ...more)).agents[0]!;
 const skill = (name: string, extra = "", desc = "Does a thing"): string => `---\nname: ${name}\ndescription: ${desc}\n${extra}---\n\nBody\n`;
 
-const TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that";
+const TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice";
 
 describe("instruction files", () => {
   test("the text for an AGENTS.md that CLAUDE.md shadows", async () => {
@@ -57,7 +57,7 @@ Gemini CLI    No           Gemini CLI reads GEMINI.md, unless its settings name 
 Cursor        Yes          when a session starts (assumed)
 Copilot       Yes          when a session starts
 
-Fix: add the line @AGENTS.md to CLAUDE.md. Copilot CLI reads both files, so with the import it loads AGENTS.md twice; a symlink avoids that
+Fix: if Claude should follow it too, add the line @AGENTS.md to CLAUDE.md. Copilot CLI reads both files, so with the import it loads AGENTS.md twice
 
 asitis can't see your home folder, your settings or installed plugins, and those can change this.
 `,
@@ -65,11 +65,11 @@ asitis can't see your home folder, your settings or installed plugins, and those
   });
   test("doing what the fix says turns the No into a Yes", async () => {
     const cases: Array<[Record<string, string>, string, string, string]> = [
-      [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n" }, "AGENTS.md", `add the line @AGENTS.md to CLAUDE.md${TWICE}`, "CLAUDE.md"],
-      [{ "AGENTS.md": "a\n", ".claude/CLAUDE.md": "c\n" }, "AGENTS.md", `add the line @../AGENTS.md to .claude/CLAUDE.md${TWICE}`, ".claude/CLAUDE.md"],
+      [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n" }, "AGENTS.md", `if Claude should follow it too, add the line @AGENTS.md to CLAUDE.md${TWICE}`, "CLAUDE.md"],
+      [{ "AGENTS.md": "a\n", ".claude/CLAUDE.md": "c\n" }, "AGENTS.md", `if Claude should follow it too, add the line @../AGENTS.md to .claude/CLAUDE.md${TWICE}`, ".claude/CLAUDE.md"],
       [{ "AGENTS.md": "a\n", "CLAUDE.md": "c\n`@AGENTS.md`\n" }, "AGENTS.md", "put @AGENTS.md on a line of its own in CLAUDE.md, outside code and comments", "CLAUDE.md"],
-      [{ "CLAUDE.md": "c\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `add pkg/CLAUDE.md with the line @AGENTS.md${TWICE}`, "pkg/CLAUDE.md"],
-      [{ "CLAUDE.md": "c\n", "pkg/CLAUDE.md": "p\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `add the line @AGENTS.md to pkg/CLAUDE.md${TWICE}`, "pkg/CLAUDE.md"],
+      [{ "CLAUDE.md": "c\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `if Claude should follow it too, add pkg/CLAUDE.md with the line @AGENTS.md${TWICE}`, "pkg/CLAUDE.md"],
+      [{ "CLAUDE.md": "c\n", "pkg/CLAUDE.md": "p\n", "pkg/AGENTS.md": "a\n" }, "pkg/AGENTS.md", `if Claude should follow it too, add the line @AGENTS.md to pkg/CLAUDE.md${TWICE}`, "pkg/CLAUDE.md"],
     ];
     for (const [files, file, fix, edit] of cases) {
       const before = await ask(repo(files), file);
@@ -160,7 +160,7 @@ asitis can't see your home folder, your settings or installed plugins, and those
 describe("a file in no plan is never a No by itself", () => {
   test("kinds nobody has documented or tested for a tool are can't tell, with no basis", async () => {
     const r = await ask(repo({ ".claude/commands/x.md": "go\n", ".claude/rules/a.md": "r\n" }), ".claude/commands/x.md");
-    for (const t of ["codex", "cursor", "copilot"]) expect(r.of(t), t).toMatchObject({ answer: "unknown", basis: null, source: null });
+    for (const t of ["cursor"]) expect(r.of(t), t).toMatchObject({ answer: "unknown", basis: null, source: null });
   });
   test("every No and Yes carries a basis and a source", async () => {
     const cwd = repo({ "AGENTS.md": "a\n", "CLAUDE.md": "c\n", "GEMINI.md": "g\n", ".claude/skills/s/SKILL.md": skill("s"), ".cursor/rules/a.mdc": "x\n", ".github/copilot-instructions.md": "x\n", ".windsurfrules": "x\n", "pkg/CLAUDE.md": "p\n" });
@@ -178,8 +178,8 @@ describe("skills", () => {
     const r = await ask(at(".claude/skills/s/SKILL.md"), ".claude/skills/s/SKILL.md");
     expect(r.of("claude-code")).toMatchObject({ answer: "yes", detail: "name and description when a session starts, the rest when it's used" });
     expect(r.of("codex")).toMatchObject({ answer: "no", detail: "Codex reads skills from .agents/skills and .codex/skills only" });
-    expect(r.of("copilot").answer).toBe("depends");
-    expect(r.fix).toBe("for Codex, link or copy the folder to .agents/skills/s");
+    expect(r.of("copilot").answer).toBe("yes");
+    expect(r.fix).toBe("for Codex, make .agents/skills/s a symlink to .claude/skills/s");
   });
   test("Claude Code takes the folder's name and doesn't need frontmatter; Codex and Gemini CLI do", async () => {
     for (const body of ["Just text\n", "---\nname: s\n---\nText\n", "---\nname: [\n---\nText\n"]) expect((await claude(at(".claude/skills/s/SKILL.md", body), ".claude/skills/s/SKILL.md")).answer, body).toBe("yes");

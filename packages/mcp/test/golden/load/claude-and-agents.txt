@@ -12,7 +12,7 @@ launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
 launch file AGENTS.md [documented]
-setting (not counted) file CLAUDE.md [documented]
+launch file CLAUDE.md [documented]
 
 ## grok-tui from (root)
 launch file AGENTS.md [assumed]

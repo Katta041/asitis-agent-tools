@@ -14,8 +14,17 @@
 // - Codex: codex-rs/ext/skills/src/host_roots.rs and loader/discovery.rs, commit 11be221f5a: .agents/skills
 //   from the start folder up to the project root, plus .codex/skills of each project config folder, walked
 //   to any depth but not into hidden folders. A skill with no description isn't loaded (codex-cli 0.180.0).
-// - Gemini CLI: skillManager.ts and skillLoader.ts, commit 2c4e541ce7: the start folder's .gemini/skills
-//   and .agents/skills, one folder deep, name and description needed, off in a folder you don't trust.
+//   A file that starts with a byte order mark has no frontmatter for it: extract_frontmatter in
+//   codex-rs/skills/src/parser.rs compares the first line's trim() with "---", and Rust's trim keeps U+FEFF.
+//   The Codex integration in VS Code also reads .github/skills (DOC.vscodeSkillsRef).
+// - Gemini CLI: skillManager.ts and skillLoader.ts, v0.74.1: the start folder's .gemini/skills and then
+//   .agents/skills, one folder deep, name and description needed, off in a folder you don't trust. Skills go
+//   into a map by name, so the later one, .agents, replaces the earlier.
+// - Copilot (DOC.copilotCliRef): skills "in priority order (first found wins for duplicate names)":
+//   .github/skills, .agents/skills, .claude/skills, then a parent folder's .github/skills. .copilot/skills came
+//   with 1.0.129 (changelog) and isn't in that order yet. Commands in .claude/commands "have lower priority
+//   than skills with the same name". Agents: .github/agents from the start folder up to the Git root, then
+//   .claude/agents the same way; with one ID (the path without its ending) "the first agent loaded is used".
 // - Grok Build, Copilot CLI, VS Code and Kiro: their skills pages. Where a page says a field is required
 //   but not what happens without it, the answer is "can't tell".
 
@@ -28,15 +37,17 @@ import type { LoadContext } from "./context.js";
 import type { ClaudeFields } from "../claude-fields.js";
 import { chainTo, claudeOf, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
 import { pluginWords } from "./claude.js";
+import { GEMINI_TRUST } from "./gemini.js";
 import { patternList } from "./glob.js";
 import { claudePaths, deadWords } from "./claude-paths.js";
 import { countClaude, countMatches } from "./match.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, ToolId } from "./types.js";
-import { depends, later, no, unknown, yes, type Ground, type Verdict } from "./why-types.js";
+import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyRow } from "./why-types.js";
 
 export const TESTED = "run with Claude Code 2.1.357 on macOS, 28 December 2026";
 const CODEX_ROOTS = "https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/ext/skills/src/host_roots.rs";
+const CODEX_PARSER = "https://github.com/openai/codex/blob/main/codex-rs/skills/src/parser.rs";
 const CODEX_NAME_MAX = 64;
 const KIRO_SKILLS = "https://kiro.dev/docs/skills/";
 /** Folder names Claude Code keeps for itself (run with 2.1.357). */
@@ -74,10 +85,10 @@ export function pathsOf(ctx: LoadContext, rel: string, real: string): string[] {
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 /** Claude Code takes true, yes, on, 1 and "true" for this field; YAML 1.2 reads yes and on as strings. */
-const on = (v: unknown): boolean => v === true || (typeof v === "string" && /^(?:true|yes|on|1)$/i.test(v.trim())) || v === 1;
+export const on = (v: unknown): boolean => v === true || (typeof v === "string" && /^(?:true|yes|on|1)$/i.test(v.trim())) || v === 1;
 const off = (v: unknown): boolean => v === false || (typeof v === "string" && /^(?:false|no|off|0)$/i.test(v.trim())) || v === 0;
 
-interface Item {
+export interface Item {
   rel: string;
   doc: Doc;
   paths: string[];
@@ -210,6 +221,36 @@ type SkillRow = (ctx: LoadContext, cwd: string, it: Item, p: SkillPath) => Promi
 
 const outsideStart = (cwd: string, h: string): string => (within(h, cwd) ? `it's in ${place(h)}, below the start folder` : within(cwd, h) ? `it's in ${place(h)}, above the start folder` : `it's in ${place(h)}, which is not the start folder or above it`);
 
+interface Rival { rel: string; name: string; at: SkillPath }
+
+/** The other skills in the project an agent could load: each path, with its name. One without a name and a description isn't loaded, so it's no rival. */
+function rivals(ctx: LoadContext, it: Item): Rival[] {
+  const out: Rival[] = [];
+  for (const d of ctx.docs) {
+    if (d.kind.kind !== "skill" || d.file.root !== ctx.sandbox.primary || d.file.real === it.doc.file.real) continue;
+    const at = skillPath(d.file.rel);
+    const x = itemOf(ctx, d.file.rel, d);
+    if (at && !x.broken && x.data && text(x.data["name"]) && text(x.data["description"])) out.push({ rel: d.file.rel, name: text(x.data["name"]), at });
+  }
+  return out;
+}
+
+/** The order Gemini CLI reads its project folders in. A later one replaces a skill of the same name. */
+const GEMINI_ORDER = [".gemini/skills", ".agents/skills"];
+/** loadSkillFromFile: characters a file name can't have become a dash. */
+const geminiName = (name: string): string => name.replace(/[:\\/<>*?"|]/g, "-");
+/** The order Copilot takes the start folder's skills in. The first one of a name is used. */
+const COPILOT_ORDER = [".github/skills", ".agents/skills", ".claude/skills"];
+
+/** Where a skill comes in Copilot's order, or null for a place its docs don't rank. */
+function copilotRank(cwd: string, at: SkillPath): number | null {
+  if (at.holder === cwd) return COPILOT_ORDER.includes(at.folder) ? COPILOT_ORDER.indexOf(at.folder) : null;
+  return COPILOT_ORDER.length + chainTo(cwd).length - chainTo(at.holder).length;
+}
+/** Whether Copilot looks in this folder at all in a session started in cwd. */
+const copilotLooks = (cwd: string, git: string | null, at: SkillPath): boolean =>
+  at.below.length <= 1 && (at.holder === cwd ? skillTool("copilot-cli").folders.includes(at.folder) : at.folder === ".github/skills" && within(cwd, at.holder) && git !== null && within(at.holder, git));
+
 const codexRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
   const src = CODEX_ROOTS;
@@ -218,31 +259,45 @@ const codexRow: SkillRow = async (ctx, cwd, it, p) => {
   if (!within(cwd, p.holder)) return no(`${outsideStart(cwd, p.holder)}; Codex reads skills from the start folder up to the Git root`, D, src);
   const git = await gitRootOf(ctx.files, cwd);
   if (git !== null && !within(p.holder, git)) return no(`it's above ${place(git)}, the Git root where Codex stops`, D, src);
+  if (it.doc.text.startsWith("\uFEFF")) return no("it starts with a byte order mark, so Codex doesn't see its frontmatter and skips it", D, CODEX_PARSER);
   if (it.broken) return unknown("its frontmatter doesn't parse, and Codex repairs some YAML but not all");
   if (!it.data) return no("it has no frontmatter on line 1, and Codex skips a skill without a description", D, parser);
   if (!text(it.data["description"])) return no("it has no description, and Codex skips a skill without one", D, parser);
   if ([...text(it.data["name"])].length > CODEX_NAME_MAX) return no(`its name is over ${CODEX_NAME_MAX} characters, and Codex skips it`, D, parser);
-  const yaml = join(path.posix.dirname(it.doc.file.linkTarget ?? it.doc.file.rel), CODEX_SKILL_FILE);
-  const probe = await ctx.sandbox.probe(path.join(ctx.sandbox.primary.real, yaml), ctx.sandbox.primary.real).catch(() => null);
-  if (probe?.state === "ok") {
-    const f = await ctx.sandbox.openAs("codex-skill", path.join(ctx.sandbox.primary.real, yaml)).catch(() => null);
-    if (f && implicitInvocationOff(f.buf.toString("utf8"))) return depends(`only when you name it yourself; ${dp(yaml)} turns off automatic use`, D, parser);
-  }
+  if (await codexManual(ctx, it.doc)) return depends(`only when you name it yourself; ${dp(join(path.posix.dirname(it.doc.file.linkTarget ?? it.doc.file.rel), CODEX_SKILL_FILE))} turns off automatic use`, D, parser);
   const manual = on(it.data["disable-model-invocation"]) ? "; Codex ignores disable-model-invocation, so it can pick this one by itself" : "";
   const detail = `its name when a session starts, the rest when it's used${manual}`;
   if (git === null && p.holder !== cwd) return { ...yes(`${detail}, if ${place(p.holder)} is in the same Git repository`, "assumed", src) };
   return yes(detail, D, src);
 };
 
-const geminiRow: SkillRow = async (_ctx, cwd, it, p) => {
+const geminiRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
   const src = skillTool("gemini-cli").source;
   if (p.holder !== cwd) return no(`${outsideStart(cwd, p.holder)}; Gemini CLI reads the start folder's skills only`, D, src);
   if (p.below.length > 1) return no("it's more than one folder down; Gemini CLI looks one folder deep", D, src);
   if (it.broken) return unknown("its frontmatter doesn't parse, and Gemini CLI reads some of those but not all");
   if (!it.data || !text(it.data["name"]) || !text(it.data["description"])) return no("it needs a name and a description in frontmatter on line 1, and Gemini CLI skips a skill without both", D, src);
-  return yes(`${LISTED} (it asks you first, and only in a folder you've trusted)`, D, src);
+  const mine = GEMINI_ORDER.indexOf(p.folder);
+  for (const r of rivals(ctx, it)) {
+    if (r.at.holder !== cwd || r.at.below.length > 1 || geminiName(r.name) !== geminiName(text(it.data["name"]))) continue;
+    const theirs = GEMINI_ORDER.indexOf(r.at.folder);
+    if (theirs > mine) return no(`${dp(r.rel)} has the same name, and a skill in ${r.at.folder} replaces one in ${p.folder}`, D, DOC.geminiSkills);
+    if (theirs === mine) return depends(`${dp(r.rel)} has the same name, and Gemini CLI keeps only the one it reads last`, D, DOC.geminiSkills);
+  }
+  return yes(`${LISTED}, ${GEMINI_TRUST}; it asks you before it uses one`, D, src);
 };
+
+/** A .toml command of Gemini CLI, for a session started in cwd, or null when the path isn't one. */
+export function geminiCommand(rel: string, cwd: string): { holder: string; row: WhyRow } | null {
+  const m = /^(?:(.*)\/)?\.gemini\/commands\/(.+)\.toml$/.exec(rel);
+  if (!m) return null;
+  const holder = m[1] ?? "";
+  // FileCommandLoader.ts: folders become ":", other characters become "_", and a long part is cut.
+  const name = m[2]!.split("/").map((s) => s.replace(/[^a-zA-Z0-9_.-]/g, "_")).map((s) => (s.length > 50 ? `${s.slice(0, 47)}...` : s)).join(":");
+  const v = holder === cwd ? depends(`only when you type /${name}, ${GEMINI_TRUST}`, "documented", DOC.geminiCommands) : no(`${outsideStart(cwd, holder)}; Gemini CLI reads the start folder's commands only`, "documented", DOC.geminiCommands);
+  return { holder, row: { tool: "gemini-cli", ...v } };
+}
 
 const cursorRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
@@ -278,19 +333,82 @@ const grokTuiRow: SkillRow = async (ctx, cwd, it, p) => {
 
 const copilotRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
-  const src = skillTool("copilot-cli").source;
+  const src = DOC.copilotCliRef;
+  const git = await gitRootOf(ctx.files, cwd);
   if (p.holder !== cwd) {
     if (p.folder !== ".github/skills" || !within(cwd, p.holder)) return unknown(`${outsideStart(cwd, p.holder)}, and its docs don't cover that`);
-    const git = await gitRootOf(ctx.files, cwd);
     if (git === null || !within(p.holder, git)) return unknown(`${outsideStart(cwd, p.holder)}, and it only looks there inside one repository`);
   }
   if (p.below.length > 1) return unknown("it's more than one folder down, and its docs don't cover that");
   if (it.broken) return unknown("its frontmatter doesn't parse, and its docs don't say what happens then");
   if (!it.data || !text(it.data["name"]) || !text(it.data["description"])) return unknown("its docs require a name and a description, and don't say what happens without them");
+  const mine = copilotRank(cwd, p);
+  let twin: Verdict | null = null;
+  // The winner first, so that's the one named.
+  const same = rivals(ctx, it).filter((r) => r.name === text(it.data!["name"]) && copilotLooks(cwd, git, r.at));
+  for (const r of same.sort((a, b) => (copilotRank(cwd, a.at) ?? Infinity) - (copilotRank(cwd, b.at) ?? Infinity) || 0)) {
+    const theirs = copilotRank(cwd, r.at);
+    if (mine !== null && theirs !== null && theirs < mine) return no(`${dp(r.rel)} has the same name, and Copilot takes ${r.at.holder === p.holder ? `${r.at.folder} before ${p.folder}` : "the start folder's skills first"}`, D, src);
+    if (mine === null || theirs === null || theirs === mine) twin = depends(`${dp(r.rel)} has the same name, Copilot uses only one of them, and its docs don't say which`, D, src);
+  }
+  if (twin) return twin;
   if (on(it.data["disable-model-invocation"])) return depends("only when you type its / command; disable-model-invocation turns off automatic use", D, src);
-  if (p.folder !== ".github/skills") return depends(`Copilot CLI reads ${p.folder}; for Copilot in VS Code the docs name only .github/skills`, D, src);
+  if (p.folder === ".copilot/skills") return yes(`${LISTED}, in Copilot CLI 1.0.129 and later once you've trusted the folder`, D, DOC.copilotCliChangelog);
   return yes(LISTED, D, src);
 };
+
+/** A command in .claude/commands, which Copilot takes as a skill named after the file. */
+async function copilotCommand(ctx: LoadContext, cwd: string, it: Item): Promise<Verdict> {
+  const D = "documented" as const;
+  const src = DOC.copilotCliRef;
+  const m = /^(?:(.*)\/)?\.claude\/commands\/(.+)\.md$/.exec(it.paths.find((p) => /(?:^|\/)\.claude\/commands\/.+\.md$/.test(p)) ?? "");
+  if (!m) return unknown("its docs name only .md files in .claude/commands");
+  const holder = m[1] ?? "";
+  const name = m[2]!;
+  if (holder !== cwd) return unknown(`${outsideStart(cwd, holder)}, and its docs don't cover that`);
+  if (name.includes("/")) return unknown("it's in a subfolder of .claude/commands, and its docs don't cover that");
+  if (it.broken) return unknown("its frontmatter doesn't parse, and its docs don't say what happens then");
+  const git = await gitRootOf(ctx.files, cwd);
+  const by = rivals(ctx, it).find((r) => r.name === name && copilotLooks(cwd, git, r.at));
+  if (by) return no(`the skill ${dp(by.rel)} has the same name, and the skill wins`, D, src);
+  if (it.data && on(it.data["disable-model-invocation"])) return depends("only when you type its / command; disable-model-invocation turns off automatic use", D, src);
+  return yes("its name and any description when a session starts, the rest when it's used", D, src);
+}
+
+const COPILOT_AGENT = /^(?:(.*)\/)?(\.github|\.claude)\/agents\/(.+?)(?:\.agent)?\.md$/;
+
+/** A custom agent in .github/agents or .claude/agents. */
+export async function copilotAgent(ctx: LoadContext, cwd: string, rel: string, doc: Doc): Promise<Verdict> {
+  const D = "documented" as const;
+  const src = DOC.copilotCliRef;
+  const it = itemOf(ctx, rel, doc);
+  const git = await gitRootOf(ctx.files, cwd);
+  const chain = chainTo(cwd).filter((d) => d === cwd || (git !== null && within(d, git))).reverse();
+  // Every .github/agents folder comes before any .claude/agents one, and the nearest folder first within each.
+  const rankOf = (holder: string, folder: string): number => (folder === ".github" ? 0 : chain.length) + chain.indexOf(holder);
+  const mine = it.paths.map((p) => COPILOT_AGENT.exec(p)).filter((m) => m !== null);
+  if (!mine.length) return unknown("its docs name only .md files in .github/agents and .claude/agents");
+  const m = mine.find((x) => chain.includes(x[1] ?? "")) ?? mine[0]!;
+  const holder = m[1] ?? "";
+  if (!chain.includes(holder)) return within(cwd, holder) && git === null ? unknown(`${outsideStart(cwd, holder)}, and it only looks there inside one repository`) : no(`${outsideStart(cwd, holder)}; Copilot takes agents from the start folder up to the Git root`, D, src);
+  if (it.broken) return unknown("its frontmatter doesn't parse, and its docs don't say what happens then");
+  if (!it.data || !text(it.data["description"])) return unknown("its docs require a description, and don't say what happens without one");
+  const own = rankOf(holder, m[2]!);
+  const others = ctx.docs.flatMap((d) => {
+    const o = d.file.root === ctx.sandbox.primary && d.file.real !== doc.file.real ? COPILOT_AGENT.exec(d.file.rel) : null;
+    if (!o || o[3] !== m[3] || !chain.includes(o[1] ?? "")) return [];
+    const x = itemOf(ctx, d.file.rel, d);
+    return x.broken || !x.data || !text(x.data["description"]) ? [] : [{ d, o, theirs: rankOf(o[1] ?? "", o[2]!) }];
+  });
+  for (const { d, o, theirs } of others.sort((a, b) => a.theirs - b.theirs)) {
+    if (theirs > own) break;
+    if (theirs === own) return depends(`${dp(d.file.rel)} has the same ID (${dp(m[3]!)}), Copilot uses only one of them, and its docs don't say which`, D, src);
+    return no(`${dp(d.file.rel)} has the same ID (${dp(m[3]!)}), and Copilot ${o[2] === m[2] ? "takes the one nearest the start folder" : "takes .github/agents before .claude/agents"}`, D, src);
+  }
+  if (text(it.data["target"])) return depends(`only in the product its target field names (${dp(text(it.data["target"]))})`, D, DOC.vscodeAgentsRef);
+  if (off(it.data["infer"]) || on(it.data["disable-model-invocation"])) return depends("only when you pick this agent", D, src);
+  return yes("its name and description when a session starts, the rest when it's used or you pick it", D, src);
+}
 
 const kiroRow: SkillRow = async (_ctx, cwd, it, p) => {
   const D = "documented" as const;
@@ -306,8 +424,14 @@ const SKILL_ROWS: Partial<Record<ToolId, { folders: readonly string[]; row: Skil
   "gemini-cli": { folders: skillTool("gemini-cli").folders, row: geminiRow, else: no("Gemini CLI reads skills from .gemini/skills and .agents/skills only", "documented", skillTool("gemini-cli").source) },
   cursor: { folders: skillTool("grok-agents-window").folders, row: cursorRow, else: unknown("its docs list .agents/skills, .cursor/skills, .claude/skills and .codex/skills, and say nothing about this folder") },
   "grok-tui": { folders: skillTool("grok-tui").folders, row: grokTuiRow, else: unknown("its docs list .grok/skills and Claude Code's skills, and say nothing about this folder") },
-  copilot: { folders: skillTool("copilot-cli").folders, row: copilotRow, else: unknown("its docs list .github/skills, .agents/skills and .claude/skills, and say nothing about this folder") },
+  copilot: { folders: skillTool("copilot-cli").folders, row: copilotRow, else: unknown("its docs list .github/skills, .agents/skills, .claude/skills and .copilot/skills, and say nothing about this folder") },
   kiro: { folders: [".kiro/skills", ".agents/skills"], row: kiroRow, else: unknown("its docs list .kiro/skills and .agents/skills, and say nothing about this folder") },
+};
+
+/** What Codex and Gemini CLI read, going by the names in their source, for a file that is on neither list. */
+export const ONLY_READS: Partial<Record<ToolId, Verdict>> = {
+  codex: no("Codex reads AGENTS.md files, and skills in .agents/skills and .codex/skills", "documented", DOC.codexSource),
+  "gemini-cli": no("Gemini CLI reads GEMINI.md, skills in .gemini/skills and .agents/skills, and its own files in .gemini", "documented", DOC.geminiDiscovery),
 };
 
 const RANK = { yes: 0, later: 1, "not-now": 2, depends: 3, unknown: 4, no: 5 } as const;
@@ -317,8 +441,9 @@ export async function itemVerdict(ctx: LoadContext, cwd: string, plan: LoadPlan,
   const it = itemOf(ctx, rel, doc);
   const kind = doc.kind.kind;
   if (plan.tool === "claude-code") return claudeItemRow(ctx, cwd, plan, it, kind === "claude-command" ? "command" : kind === "claude-agent" ? "subagent" : "skill");
+  if (plan.tool === "copilot" && kind !== "skill") return kind === "claude-command" ? copilotCommand(ctx, cwd, it) : copilotAgent(ctx, cwd, rel, doc);
   const t = kind === "skill" ? SKILL_ROWS[plan.tool] : undefined;
-  if (!t) return unknown("asitis has no doc or test that answers this");
+  if (!t) return (kind === "skill" ? undefined : ONLY_READS[plan.tool]) ?? unknown("asitis has no doc or test that answers this");
   // One file can be reached through several folders: .agents/skills and .claude/skills linked together.
   let best: Verdict | null = null;
   for (const p of it.paths) {
@@ -328,5 +453,20 @@ export async function itemVerdict(ctx: LoadContext, cwd: string, plan: LoadPlan,
     if (best && RANK[best.answer] <= RANK[v.answer]) continue;
     best = p === rel || v.answer === "no" || v.answer === "unknown" ? v : { ...v, detail: `${v.detail}, through ${dp(p)}` };
   }
+  if (!best && plan.tool === "codex" && it.paths.some((p) => skillPath(p)?.folder === ".github/skills" && skillPath(p)!.holder === cwd)) return depends("only when Codex runs inside VS Code, which also gives it .github/skills", "documented", DOC.vscodeSkillsRef);
   return best ?? t.else;
+}
+
+/** Why Codex wouldn't take this skill from .agents/skills in the same folder, or null when it would. */
+export async function codexRefuses(ctx: LoadContext, rel: string, doc: Doc, holder: string, name: string): Promise<string | null> {
+  const v = await codexRow(ctx, holder, itemOf(ctx, rel, doc), { holder, folder: ".agents/skills", below: [name], name: "SKILL.md" });
+  return v.answer === "yes" || v.answer === "depends" ? null : v.detail;
+}
+
+/** Whether the skill's agents/openai.yaml keeps Codex from starting it by itself. */
+export async function codexManual(ctx: LoadContext, doc: Doc): Promise<boolean> {
+  const yaml = path.join(ctx.sandbox.primary.real, path.posix.dirname(doc.file.linkTarget ?? doc.file.rel), CODEX_SKILL_FILE);
+  if ((await ctx.sandbox.probe(yaml, ctx.sandbox.primary.real).catch(() => null))?.state !== "ok") return false;
+  const f = await ctx.sandbox.openAs("codex-skill", yaml).catch(() => null);
+  return !!f && implicitInvocationOff(f.buf.toString("utf8"));
 }

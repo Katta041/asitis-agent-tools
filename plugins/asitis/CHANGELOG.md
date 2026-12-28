@@ -13,9 +13,11 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 - A rule folder full of brace patterns could crash the server. It now stops counting and says what it didn't check.
 - Frontmatter that isn't valid YAML is judged by what Claude Code 2.1.357 does with it.
 - An AGENTS.md beside a CLAUDE.md that links to a file AsItIs doesn't open is "depends", with a note from lint, instead of a yes or a no.
+- `load_plan` and `context_budget` follow Copilot's current default, which reads CLAUDE.md, GEMINI.md and `.claude/rules` too, and say that Gemini CLI waits until you trust the folder.
+- A fix from `load_plan` no longer suggests copying a skill, or a link when the other agent would ignore what keeps the skill in check.
 
 ### Changed
-- `context_budget` totals for Claude Code can go up or down with no file changed, and a few findings are notes now. The main changelog has the list.
+- `context_budget` totals for Copilot can go up in repos with a CLAUDE.md, GEMINI.md or `.claude/rules`, and for Claude Code they can go up or down with no file changed, and a few findings are notes now. The main changelog has the list.
 
 ## [0.4.18] - 2026-12-27
 

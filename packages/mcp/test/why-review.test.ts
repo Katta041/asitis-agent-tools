@@ -88,7 +88,7 @@ test("MCP with two roots: a file in the second one is refused, not answered from
 });
 
 describe("agent settings aren't called files agents don't load", () => {
-  test.each([".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/agents/x.toml", ".cursor/mcp.json", ".cursor/hooks.json", ".gemini/commands/x.toml", ".gemini/settings.json", ".vscode/mcp.json", ".github/mcp.json", ".github/hooks/x.json", ".grok/config.toml", "opencode.json", ".claude/hooks/run.sh", ".kiro/settings/mcp.json", ".claude-plugin/plugin.json"])("%s", async (f) => {
+  test.each([".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/agents/x.toml", ".cursor/mcp.json", ".cursor/hooks.json", ".gemini/settings.json", ".vscode/mcp.json", ".github/mcp.json", ".github/hooks/x.json", ".grok/config.toml", "opencode.json", ".claude/hooks/run.sh", ".kiro/settings/mcp.json", ".claude-plugin/plugin.json"])("%s", async (f) => {
     const h = (await report(repo({ [f]: "{}\n" }), f)).headline!;
     expect(h).toMatch(/doesn't cover/);
     expect(h).not.toMatch(/isn't a file agents load/);
@@ -100,37 +100,10 @@ describe("agent settings aren't called files agents don't load", () => {
   });
 });
 
-describe("Copilot CLI and Copilot in VS Code read different files", () => {
-  test.each([["CLAUDE.md"], [".claude/CLAUDE.md"], ["GEMINI.md"]])("%s: Copilot CLI finds it, and the answer says which Copilot", async (f) => {
-    const r = row(await report(repo({ [f]: AG }), f, "--tool", "copilot"), "copilot");
-    expect(r.answer).toBe("depends");
-    expect(r.detail).toMatch(/^Copilot CLI loads it when a session starts/);
-    expect(r.detail).toContain("VS Code");
-  });
-  test("one below the start folder waits for a file there", async () => {
-    const r = row(await report(repo({ "p/CLAUDE.md": AG }), "p/CLAUDE.md", "--tool", "copilot"), "copilot");
-    expect(r).toMatchObject({ answer: "depends" });
-    expect(r.detail).toMatch(/Copilot CLI loads it once it works on a file in p/);
-  });
-  test("what copilot-instructions.md, AGENTS.md or CLAUDE.md imports", async () => {
-    for (const by of [".github/copilot-instructions.md", "AGENTS.md", "CLAUDE.md"]) {
-      const r = await report(repo({ [by]: `@${by.startsWith(".github") ? "../" : ""}docs/a.md\n`, "docs/a.md": AG }), "docs/a.md");
-      expect(row(r, "copilot"), by).toMatchObject({ answer: "depends" });
-      expect(row(r, "copilot").detail).toMatch(/Copilot CLI/);
-      expect(r.headline, by).not.toMatch(/nothing they load imports it/);
-    }
-    // Not from GEMINI.md, by GitHub's page.
-    expect((await report(repo({ "GEMINI.md": "@docs/a.md\n", "docs/a.md": AG }), "docs/a.md")).agents.find((x) => x.tool === "copilot")).toBeUndefined();
-  });
-  test("AGENTS.md is the same for both", async () => {
-    expect(row(await report(repo({ "AGENTS.md": AG }), "AGENTS.md"), "copilot").answer).toBe("yes");
-  });
-});
-
 describe("fixes", () => {
   test("@AGENTS.md in CLAUDE.md keeps lint's caveat about Copilot CLI", async () => {
     const cwd = repo({ "CLAUDE.md": "Prefer small pull requests.\n", "AGENTS.md": AG });
-    expect((await report(cwd, "AGENTS.md")).fix).toMatch(/@AGENTS\.md to CLAUDE\.md.*Copilot CLI.*twice.*symlink/);
+    expect((await report(cwd, "AGENTS.md")).fix).toMatch(/@AGENTS\.md to CLAUDE\.md.*Copilot CLI.*twice$/);
   });
   test("a rename works for a file Git doesn't track", async () => {
     const cwd = repo({ ".claude/rules/a.mdc": AG });
