@@ -1,6 +1,8 @@
 ## Catches
 An `AGENTS.md` with a `CLAUDE.md` or `.claude/CLAUDE.md` in the same folder or a folder above it, where none of those files brings the AGENTS.md in (an `@` import up to four hops deep, a symlink, or an identical copy). Claude Code reads AGENTS.md only when no CLAUDE.md sits in the working directory or above it, so here it reads CLAUDE.md alone. A CLAUDE.md with nothing in it, or only frontmatter or HTML comments, doesn't count: Claude Code still reads AGENTS.md then (2.1.357, 28 Dec 2026). A `CLAUDE.md` inside `.claude/rules` does count when it loads at the start. With a CLAUDE.md only in a folder in between, such as `a/CLAUDE.md` above `a/b/AGENTS.md`, a session started at the root still loads the AGENTS.md and one started in `a` doesn't, and the finding says so. When the only file in the way is a `CLAUDE.local.md`, the finding is `claude-local-hides-agents-md` instead. AGENTS.md files under template, example, fixture or temp folders, or inside a skill, are skipped. A CLAUDE.md beside it that is a near-copy of the AGENTS.md (more than 90% of their lines match) already gives Claude that content, so "import AGENTS.md" would load it twice; that pair is reported by [instruction-drift](instruction-drift.md) instead, with the advice to replace CLAUDE.md with `@AGENTS.md` or a symlink. Linting the AGENTS.md on its own is enough; the check looks at the folders around it.
 
+It's a note for an AGENTS.md in another tool's folder (`.codex/`, `.antigravity/`, `.gemini/`, `.opencode/`, `.cursor/`, `.windsurf/`, `.kiro/`), since Claude skipping that file is probably what you want.
+
 ## Bad
 ```text
 AGENTS.md     # the shared instructions, 180 lines, maintained by the team

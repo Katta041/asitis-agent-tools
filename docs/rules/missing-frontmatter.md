@@ -10,6 +10,8 @@ A file that needs frontmatter has none.
 
 A file that tools only use through its frontmatter and has none: a `SKILL.md`, a Claude Code subagent in `.claude/agents/`, a Cursor `.mdc` rule, or a memory topic file. The severity depends on what the file loses: error for skills and subagents, warning for Cursor rules (they still work when @-mentioned), note for memory topics.
 
+A `SKILL.md` your own code loads is a note. That takes evidence: it's under a `src/` folder and outside every dot folder and plugin, and either its folder is a code module (`index.ts`, `__init__.py`) or a file such as `loader.py` or `skill-registry.ts` sits one or two folders up, below `src/`. The note names that file.
+
 ## Why it matters
 
 Skills and subagents need name and description to be listed; Cursor rules need it to know when to apply. Without it the file is skipped or only used when mentioned by hand.

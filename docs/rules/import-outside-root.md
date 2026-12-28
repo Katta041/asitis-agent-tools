@@ -12,6 +12,8 @@ An `@path` import that reaches outside the project: a home-folder path such as `
 
 Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/` file that climbs out of the project, such as `#[[file:../shared/standards.md]]`. AsItIs does not read outside the project, so the reference is not checked, and a teammate or a cloud session may not have the file ([Kiro steering docs](https://kiro.dev/docs/steering/)).
 
+`@/routes` or `@/` in a sentence is the TypeScript alias for a source folder, so it isn't reported. `@/etc/rules.md`, or any path with a file extension, still is.
+
 ## Why it matters
 
 Claude Code asks for approval before loading external imports, and teammates will not have the file. The same goes for a Kiro #[[file:]] reference that leaves the workspace.
