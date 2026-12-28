@@ -23,6 +23,7 @@ import { scanComments, scanInvisible, scanRefComments } from "./scan.js";
 import { alignUtf8End, alignUtf8Start, type Profile } from "./text.js";
 import { approxTokens, fmtTokens } from "./tokens.js";
 import { VERSION } from "./version.js";
+import { UNOPENED } from "./load/claude.js";
 import { defaultPlanTools, loadContext, plan, type ToolId } from "./load/index.js";
 import { resolveCwd, viewPlans } from "./load/view.js";
 import type { LoadContext } from "./load/index.js";
@@ -287,7 +288,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     const lines = [
       loading.length
         ? `Context loaded at the start of every session, per tool (local estimates, largest first): ${loading.map((t) => `${TOOL_NAME[t.tool] ?? t.tool} ${fmtTokens(t.tokens).replace(/^about /, "")}`).join(", ")}.`
-        : "Nothing in this folder loads at the start of every session.",
+        : b.tools.some((t) => t.warnings.some((w) => w.includes(UNOPENED))) ? "asitis counted nothing here that loads at the start of every session, and it left out a file it doesn't open." : "Nothing in this folder loads at the start of every session.",
       UNTRUSTED_NOTE,
     ];
     for (const t of [...loading, ...silent]) {

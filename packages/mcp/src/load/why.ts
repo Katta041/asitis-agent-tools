@@ -18,7 +18,7 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, dirOf, gitRootOf, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, gitRootOf, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
 import { LINKED_OUTSIDE, RULE_ENDING } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
@@ -283,7 +283,7 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
   const is = matcher(ctx, t);
   let v: Verdict | null = null;
   for (const s of p.steps) {
-    if (s.kind === "listing" || s.kind === "overflow" || s.missingFrom || p.repeats?.has(s) || !is(s.path)) continue;
+    if (s.kind === "listing" || s.kind === "overflow" || s.missingFrom || (s.kind === "missing" && s.depth === undefined) || p.repeats?.has(s) || !is(s.path)) continue;
     const x = fromStep(ctx, p, s, t);
     if (!v || RANK[x.answer] < RANK[v.answer]) v = x;
   }
@@ -404,7 +404,7 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
       const x = await verdict(ctx, p, t);
       v = x.answer === "yes" || x.answer === "later" || x.answer === "depends" ? x : no("a skill has to be a folder with a SKILL.md in it", tool === "claude-code" ? "tested" : "documented", tool === "claude-code" ? TESTED : "https://agentskills.io/specification");
     } else v = await verdict(ctx, p, t);
-    if (v.answer === "unknown" && !t.doc && BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel)) v = unreadLink(p, t) ?? v;
+    if (v.answer === "unknown" && !t.doc && BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel)) v = (await unreadLink(ctx, p, t)) ?? v;
     if (v.answer === "unknown" && /(?:^|\/)node_modules\//.test(t.rel)) v = unknown("asitis doesn't look inside node_modules");
     // A pattern with no matching file: it can load, but nothing here makes it.
     if (v.answer === "later" && v.matches === 0) v = { ...v, answer: "not-now", detail: `no file matches yet; it loads ${v.detail}` };
@@ -414,12 +414,17 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
 }
 
 /** An instruction file that's a link to one asitis doesn't read, such as CLAUDE.md to .rules. Claude Code loads it (2.1.357). */
-function unreadLink(p: LoadPlan, t: Target): Verdict | null {
+async function unreadLink(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdict | null> {
   const to = path.posix.basename(t.real);
   if (to === baseOf(t.rel)) return null;
   const why = `it's a link to ${dp(to)}, and asitis reads only markdown`;
-  if (p.tool !== "claude-code" || !/^CLAUDE(?:\.local)?\.md$/.test(baseOf(t.rel))) return unknown(why);
+  if (p.tool !== "claude-code" || !/^(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(baseOf(t.rel))) return unknown(why);
   const dir = scopeOf(t.rel);
+  if (baseOf(t.rel) === "AGENTS.md") {
+    // Only with no CLAUDE.md about. Beside one that can't be read, or that may import it, nobody knows.
+    const at = within(p.cwd, dir) ? p.cwd : dir;
+    if ((await countingFiles(ctx.files, at)).length || countingRules(ctx.docs, p.cwd).length || (await wrongCaseClaude(ctx, at))) return unknown(why);
+  }
   if (within(p.cwd, dir)) return yes(`${START}, unless there's nothing in it; ${why}`, "tested", TESTED);
   return within(dir, p.cwd) ? later(`when Claude reads or edits a file in ${place(dir)}, unless there's nothing in it; ${why}`, "tested", TESTED) : null;
 }
@@ -585,17 +590,23 @@ function problemsOf(t: Target): string[] {
   return t.doc.frontmatter.problems.slice(0, 2).map((p) => `line ${p.line}: ${esc(p.message, 400)}`);
 }
 
+/** Every other instruction file name that links to the same file, when that's one asitis doesn't read. CLAUDE.md first. */
+async function unreadLinks(ctx: LoadContext, t: Target): Promise<Target[]> {
+  if (t.doc) return [];
+  const out: Target[] = [];
+  const rels = (ctx.walk.unlinted ?? []).map((u) => u.path).filter((rel) => rel !== t.rel && BY_NAME[baseOf(rel).toLowerCase()] === baseOf(rel));
+  for (const rel of rels.sort((a, b) => Number(baseOf(b) === "CLAUDE.md") - Number(baseOf(a) === "CLAUDE.md"))) if ((await ctx.files.real(rel)) === t.real) out.push({ rel, real: t.real, doc: null });
+  return out;
+}
+
 /**
  * The path agents reach a file through, when its own path is no place they look: team/deploy.md with
  * .claude/skills/deploy/SKILL.md a link to it. Null when its own path will do.
  */
 async function reachedAs(ctx: LoadContext, t: Target): Promise<Target | null> {
   if (t.doc && t.doc.kind.kind !== "markdown") return null;
-  // CLAUDE.md as a link to .rules: not a markdown file, so there's no parsed doc to find it by.
-  if (!t.doc) {
-    const links = (ctx.walk.unlinted ?? []).map((u) => u.path).filter((rel) => rel !== t.rel && BY_NAME[baseOf(rel).toLowerCase()] === baseOf(rel));
-    for (const rel of links.sort((a, b) => Number(baseOf(b) === "CLAUDE.md") - Number(baseOf(a) === "CLAUDE.md"))) if ((await ctx.files.real(rel)) === t.real) return { rel, real: t.real, doc: null };
-  }
+  // A link to .rules, which isn't markdown, so there's no parsed doc to find the others by.
+  if (!t.doc) return BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel) ? null : ((await unreadLinks(ctx, t))[0] ?? null);
   const d = ctx.docs.find((x) => x.file.real === t.real && x.file.rel !== t.rel && x.file.root === ctx.sandbox.primary && x.kind.kind !== "markdown");
   return d ? { rel: d.file.rel, real: t.real, doc: d } : null;
 }
@@ -619,6 +630,16 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   const t = as ?? asked;
   const kind = t.doc?.kind.kind ?? classify(t.rel).kind;
   const itself = agentFile(t, kind);
+  const links = await unreadLinks(ctx, asked);
+  // One file under several names: an agent that doesn't take this name may take another.
+  const allRows = async (dir: string): Promise<WhyRow[]> => {
+    const rs = await rowsFor(ctx, t, dir, tools, plans);
+    for (const other of links) {
+      if (other.rel === t.rel) continue;
+      for (const [i, x] of (await rowsFor(ctx, other, dir, tools, plans)).entries()) if (RANK[x.answer] < RANK[rs[i]!.answer]) rs[i] = as ? x : { ...x, detail: `through ${dp(other.rel)}, the same file: ${x.detail}` };
+    }
+    return rs;
+  };
   const known = new Map<string, Promise<LoadPlan>>();
   const plans: Plans = (dir, tool) => {
     const key = `${tool}\0${dir}`;
@@ -629,7 +650,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   const cut = insideRepository(ctx);
   // An AGENTS.md loads in Claude Code when nothing above it is a CLAUDE.md, and here the folders above can't be seen.
   const unseen = (rs: WhyRow[]): WhyRow[] => (!cut || kind !== "agents-md" ? rs : rs.map((r) => (r.tool === "claude-code" && !r.importer && (r.answer === "yes" || r.answer === "later") ? { ...r, ...depends(`${r.detail}, unless a folder above this one has a CLAUDE.md; asitis hasn't looked there`, r.basis ?? "documented", r.source ?? DOC.claudeAgentsMd) } : r)));
-  const all = unseen(await rowsFor(ctx, t, from, tools, plans));
+  const all = unseen(await allRows(from));
   const loadsAs = (r: WhyRow): boolean => r.answer === "yes" || r.answer === "later" || r.answer === "not-now" || r.answer === "depends";
   const rows = itself ? all : all.filter((r) => loadsAs(r) || r.importer);
   const report: WhyReport = { file: asked.rel, from, rows, problems: problemsOf(t), notes: cut ? [ABOVE_NOTE] : [] };
@@ -640,7 +661,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     if (!rows.length && !skill && AGENT_CONFIG.test(t.rel)) report.headline = `${dp(t.rel)} is an agent's settings or part of its setup, which asitis why doesn't cover. The agent may well read it by itself.`;
     else report.headline = rows.length ? `${start}, but ${dp(rows.find((r) => r.importer)?.importer ?? "another file")} ${rows.some(loadsAs) ? "imports" : "names"} it.` : skill ? `${start}. It's part of the skill in ${dp(skill)}, and an agent opens it when that skill tells it to.` : `${start}, and nothing they load imports it.`;
   }
-  if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${dp(as.rel)}, a link to it.`;
+  if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${links.length > 1 ? `${links.slice(0, -1).map((l) => dp(l.rel)).join(", ")} and ${dp(links[links.length - 1]!.rel)}, links` : `${dp(as.rel)}, a link`} to it.`;
   const dead = rows.filter((r) => r.matches === 0);
   if (dead.length && rows.every((r) => r.matches === 0 || !loadsAs(r))) {
     const pats = dead[0]!.patterns ?? [];
@@ -651,7 +672,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   // A link to a folder further up (a loop) is the start folder again.
   const realDir = async (d: string): Promise<string | null> => ctx.sandbox.resolveReal(ctx.files.abs(d)).then((x) => x.real, () => null);
   if (own !== from && (await ctx.files.list(own)) !== null && (await realDir(own)) !== (await realDir(from))) {
-    const there = unseen(await rowsFor(ctx, t, own, tools, plans));
+    const there = unseen(await allRows(own));
     const changed = there.filter((r) => {
       const was = all.find((x) => x.tool === r.tool)!;
       return was.answer !== r.answer && (itself || loadsAs(r));

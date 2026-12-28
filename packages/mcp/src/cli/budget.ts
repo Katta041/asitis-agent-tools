@@ -2,6 +2,7 @@
 // reports it. Owner: WP1. The numbers come from budget.ts, the same code the MCP tool uses; only
 // the wording differs (no tool names, no notes meant for a model).
 
+import { UNOPENED } from "../load/claude.js";
 import { fileBudget, missingImportWarnings, projectBudget, type BudgetEntry } from "../budget.js";
 import type { Deadline } from "../discover.js";
 import { esc } from "../escape.js";
@@ -57,7 +58,7 @@ export async function projectBudgetReport(sandbox: Sandbox, root: string, deadli
   const lines: string[] = [];
   if (loading.length) {
     lines.push(`Loaded at the start of every session (local estimates, largest first): ${loading.map((t) => `${toolName(t.tool)} ${fmtTokens(t.tokens).replace(/^about /, "")}`).join(", ")}.`);
-  } else lines.push("Nothing in this folder loads at the start of every session.");
+  } else lines.push(b.tools.some((t) => t.warnings.some((w) => w.includes(UNOPENED))) ? "asitis counted nothing here that loads at the start of every session, and it left out a file it doesn't open." : "Nothing in this folder loads at the start of every session.");
   for (const t of [...loading, ...silent]) {
     lines.push("", `${toolName(t.tool)}: ${t.tokens > 0 ? fmtTokens(t.tokens) : "nothing counted"}`);
     lines.push(...t.entries.slice(0, CAPS.listMaxFiles).map(entry));

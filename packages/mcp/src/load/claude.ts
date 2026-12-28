@@ -51,6 +51,7 @@ import path from "node:path";
 import type { Doc } from "../doc.js";
 import { dp } from "../escape.js";
 import { inMemoryFolder } from "../kinds.js";
+import { policyRefusal } from "../paths.js";
 import { memoryIndexLoad } from "../memory-index.js";
 import { VENDOR } from "../limits.js";
 import { approxTokens } from "../tokens.js";
@@ -117,6 +118,7 @@ function onDemandLimit(text: string, shown: string): string | null {
 
 /** A plugin keeps its skills in a folder of its own, and Claude Code loads them for people who install it. */
 export const pluginWords = (manifest: string): string => `it belongs to the plugin in ${dp(manifest)}, so Claude Code loads it for people who install the plugin and not from here`;
+export const UNOPENED = "asitis doesn't open it, so it isn't counted";
 export const LINKED_OUTSIDE = "outside the start folder, and Claude Code skips a rule that's a link to a file there";
 const linkedOutside = (real: string): string => `it's really ${dp(real)}, ${LINKED_OUTSIDE}`;
 export const RULE_ENDING = "Claude Code only takes files ending in .md, in lower case, from .claude/rules";
@@ -194,6 +196,15 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   for (const it of instr) {
     const d = await files.doc(it.rel);
     if (!d) {
+      // A link to .rules or notes.txt: Claude Code loads it whatever it's called (2.1.357), and asitis only opens markdown.
+      const real = await files.real(it.rel);
+      const to = real === null ? null : path.relative(sandbox.primary.real, real).split(path.sep).join("/");
+      if (to !== null && to !== it.rel && policyRefusal(to)?.includes("is not a markdown file")) {
+        const why = `a link to ${dp(to)}, which isn't markdown. Claude Code loads it, but ${UNOPENED}`;
+        steps.push({ path: it.rel, kind: "missing", trigger: "launch", when: launchWhen, tokens: 0, scope: it.dir, counted: false, basis: "documented", source: DOC.claudeMemoryLoad, note: why });
+        warnings.push(`${dp(it.rel)} is ${why}`);
+        continue;
+      }
       skipped.push({ path: it.rel, reason: "could not be read", basis: "documented", source: DOC.claudeMemoryLoad });
       continue;
     }

@@ -133,13 +133,53 @@ describe("what the random round found", () => {
   });
 });
 
-test("CLAUDE.md as a link to .rules", async () => {
-  const cwd = repo({ ".rules": "Use tabs.\n" });
-  symlinkSync(".rules", path.join(cwd, "CLAUDE.md"));
-  expect(row(await report(cwd, "CLAUDE.md")).answer).toBe("yes");
-  const r = await report(cwd, ".rules");
-  expect(row(r).answer).toBe("yes");
-  expect(r.headline).toMatch(/through CLAUDE\.md/);
+// Each layout was run in 2.1.357: Claude Code loads the link whatever its target is called.
+describe("instruction files that link to a file that isn't markdown", () => {
+  const links = (names: string[], to = ".rules", files: Record<string, string> = {}): string => {
+    const cwd = repo({ [to]: "Use tabs.\n", ...files });
+    for (const n of names) { mkdirSync(path.dirname(path.join(cwd, n)), { recursive: true }); symlinkSync(path.relative(path.dirname(n), to), path.join(cwd, n)); }
+    return cwd;
+  };
+  const answers = (r: Report): Record<string, string> => Object.fromEntries(r.agents.map((a) => [a.tool, a.answer]));
+  test("three links to one file: no name gets another name's No", async () => {
+    const cwd = links(["AGENTS.md", "CLAUDE.md", "GEMINI.md"]);
+    for (const f of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".rules"]) {
+      expect(answers(await report(cwd, f)), f).toMatchObject({ "claude-code": "yes", codex: "unknown", "gemini-cli": "unknown" });
+      expect((await cli(cwd, ["why", f])).out, f).not.toMatch(/takes its instructions from|Gemini CLI reads GEMINI\.md/);
+    }
+    expect((await report(cwd, "AGENTS.md")).headline).toBeNull();
+    expect((await report(cwd, ".rules")).headline).toMatch(/through CLAUDE\.md, AGENTS\.md and GEMINI\.md, links to it/);
+  });
+  test("a No stays when no link has that agent's name", async () => {
+    expect(answers(await report(links(["CLAUDE.md"]), "CLAUDE.md"))).toMatchObject({ "claude-code": "yes", codex: "no", "gemini-cli": "no" });
+    expect(answers(await report(links(["AGENTS.md", "CLAUDE.md"]), "AGENTS.md"))).toMatchObject({ codex: "unknown", "gemini-cli": "no" });
+  });
+  test.each(["RULES", "rules.txt", "conf.json", "rules.yaml"])("a link to %s", async (to) => {
+    for (const f of ["CLAUDE.md", "AGENTS.md", ".claude/AGENTS.md"]) expect(row(await report(links([f], to), f)).answer, f).toBe("yes");
+  });
+  test("AGENTS.md from a subfolder, below the start, and beside another CLAUDE.md", async () => {
+    expect(row(await report(links(["AGENTS.md"], ".rules", { "pkg/x.ts": "" }), "AGENTS.md", "--from", "pkg")).answer).toBe("yes");
+    expect(row(await report(links(["lib/AGENTS.md"]), "lib/AGENTS.md")).answer).toBe("later");
+    expect(row(await report(links(["AGENTS.md"], ".rules", { "CLAUDE.md": "Root.\n" }), "AGENTS.md")).answer).toBe("unknown");
+  });
+  test("loads and budget say it loads and isn't counted, and never read it", async () => {
+    for (const f of ["CLAUDE.md", "AGENTS.md"]) {
+      const cwd = links([f]);
+      for (const a of [["loads"], ["loads", "--all"], ["budget"]]) {
+        const { out } = await cli(cwd, a);
+        expect(out, a.join(" ")).toContain(`${f} is a link to .rules, which isn't markdown. Claude Code loads it, but asitis doesn't open it, so it isn't counted`);
+        expect(out).not.toMatch(/could not be read|Nothing in this folder loads|Use tabs/);
+      }
+      const all = (await cli(cwd, ["loads", "--tool", "claude-code"])).out;
+      expect(all).toMatch(/At launch, but not counted in the total/);
+      expect(all).not.toMatch(/Not loaded/);
+    }
+  });
+  test("a file that really can't be opened as markdown keeps the old words", async () => {
+    const cwd = repo({ "RULES.md": "x\u0000\u0001\u0002binary\n" });
+    symlinkSync("RULES.md", path.join(cwd, "CLAUDE.md"));
+    expect((await cli(cwd, ["loads", "--all"])).out).not.toMatch(/isn't markdown/);
+  });
 });
 
 test(".claude/agents.md: Codex doesn't look there in any spelling", async () => {
