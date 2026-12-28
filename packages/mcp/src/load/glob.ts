@@ -118,6 +118,9 @@ export function tokens(seg: string): Tok[] | null {
 /** Where a pattern with no slash matches: "any" depth (Claude Code), or the "root" folder only (Cursor, Copilot). */
 export type Slashless = "any" | "root";
 
+/** Whether Cursor and Copilot look for this pattern in the root folder only. */
+export const rootOnly = (raw: string): boolean => !raw.trim().includes("/");
+
 /** Compiles one pattern. Negations, absolute paths, variables and parent folders are "unknown". */
 export function compileGlob(raw: string, slashless: Slashless = "any"): CompileResult {
   let p = raw.trim();

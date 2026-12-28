@@ -69,9 +69,12 @@ export interface ProjectBudget {
   walkNote: string;
 }
 
-/** The every-session budget of one tool: its counted launch steps. */
+/**
+ * The every-session budget of one tool: its counted launch steps. Copilot's total is the one that rests
+ * largely on assumed steps, so those say so here too; `loads` marks them for every tool.
+ */
 export function budgetOf(p: LoadPlan): ToolBudget | null {
-  const entries = p.steps.filter((s) => s.trigger === "launch" && s.counted).map(entryOf);
+  const entries = p.steps.filter((s) => s.trigger === "launch" && s.counted).map((s) => entryOf(p.tool === "copilot" && s.basis === "assumed" ? { ...s, note: `${s.note ? `${s.note} ` : ""}(assumed)` } : s));
   if (!entries.length && !p.warnings.length) return null;
   return { tool: p.tool, tokens: entries.reduce((a, e) => a + e.tokens, 0), entries, warnings: [...p.warnings] };
 }

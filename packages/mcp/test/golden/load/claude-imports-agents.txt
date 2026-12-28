@@ -11,8 +11,8 @@ launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
 launch file AGENTS.md [documented]
-launch file CLAUDE.md [documented]
-launch import AGENTS.md depth 1 [documented]
+launch file CLAUDE.md [assumed]
+launch import AGENTS.md depth 1 [assumed]
 
 ## grok-tui from (root)
 launch file AGENTS.md [assumed]

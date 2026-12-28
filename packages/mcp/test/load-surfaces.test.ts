@@ -314,10 +314,10 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     expect(group(copilot!, "At launch")).toEqual([
       "    1. AGENTS.md, about 8 tokens, root AGENTS.md",
       "    2.    pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
-      "    3. CLAUDE.md, about 14 tokens, root CLAUDE.md",
-      "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md",
-      "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
-      "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md",
+      "    3. CLAUDE.md, about 14 tokens, root CLAUDE.md (assumed)",
+      "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md (assumed)",
+      "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md (assumed)",
+      "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md (assumed)",
       "    7.    @guide.md): not loaded as written (see lint_steering), not counted",
     ]);
     expect(group(copilot!, "At launch, but not counted in the total")).toEqual([

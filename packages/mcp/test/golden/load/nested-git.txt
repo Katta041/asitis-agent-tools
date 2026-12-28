@@ -16,9 +16,9 @@ on-read (not counted) file libs/x/AGENTS.md [documented]
 
 ## copilot from (root)
 launch file AGENTS.md [documented]
-launch file GEMINI.md [documented]
+launch file GEMINI.md [assumed]
 on-read (not counted) file libs/x/AGENTS.md [documented]
-on-read (not counted) file libs/x/GEMINI.md [documented]
+on-read (not counted) file libs/x/GEMINI.md [assumed]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]
@@ -42,7 +42,7 @@ skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from libs/x
 launch file libs/x/AGENTS.md [documented]
-launch file libs/x/GEMINI.md [documented]
+launch file libs/x/GEMINI.md [assumed]
 skipped AGENTS.md: above libs/x, the Git root where Copilot stops looking [documented]
 skipped GEMINI.md: above libs/x, the Git root where Copilot stops looking [documented]
 

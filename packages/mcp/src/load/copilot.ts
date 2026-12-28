@@ -8,7 +8,8 @@
 // - DOC.vscodeInstructionsRef has a table with only .github/copilot-instructions.md, AGENTS.md and
 //   .github/instructions for Copilot, then says "Some harnesses support additional native formats. See the
 //   Copilot instruction locations", which are the two GitHub pages below. No page says in so many words that a
-//   VS Code session reads CLAUDE.md or GEMINI.md; that follows from the shared runtime.
+//   VS Code session reads CLAUDE.md, GEMINI.md or .claude/rules; that follows from the shared runtime, so
+//   those are marked assumed. DOC.copilotCliRef documents them for the CLI.
 // - DOC.copilotCliRef, "Custom instructions locations": CLAUDE.md, GEMINI.md, AGENTS.md,
 //   .github/instructions/**/*.instructions.md, .claude/rules/**/*.md and .github/copilot-instructions.md, "all
 //   are merged". A rule is read "the same way" as an instructions file and is scoped with paths or applyTo;
@@ -21,7 +22,8 @@
 // - Patterns: both vendors' tables say *.py matches in the root folder only, and **/*.py at any depth.
 // - An .instructions.md file with no applyTo: DOC.vscodeInstructionsRef says "There is no default pattern" and
 //   describes only the Local harness (attach it by hand), and GitHub's page doesn't say. So it's listed, not counted.
-//   A .claude/rules file with no paths "applies generally".
+//   A .claude/rules file with no paths is taken to load at the start. The reference says a rule is read "the
+//   same way" as an instructions file, and VS Code's "applies generally" is about the Claude harness.
 // - The depth limit for imports isn't given; this follows five hops.
 
 import type { Doc } from "../doc.js";
@@ -75,7 +77,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   const push = async (doc: Doc, dir: string, launch: boolean): Promise<void> => {
     const rel = doc.file.rel;
     // The changelog names .claude/CLAUDE.md for the root and the start folder only.
-    const sure = !(rel.endsWith(".claude/CLAUDE.md") && dir !== top && dir !== cwd) && (git !== null || dir === cwd || !launch);
+    const sure = !/(?:CLAUDE|GEMINI)\.md$/.test(rel) && !(rel.endsWith(".claude/CLAUDE.md") && dir !== top && dir !== cwd) && (git !== null || dir === cwd || !launch);
     const b = behaviour(TOOL, launch ? "launch-chain" : "nested", sure ? "documented" : "assumed", DOC.copilotCliInstructions);
     const when = launch ? "at launch" : `when the agent works with a file in ${dir}`;
     const text = doc.text.trim();
@@ -87,7 +89,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     steps.push({ path: doc.path, kind: "file", trigger: launch ? "launch" : "on-read", when, tokens: docTokens(doc), scope: dir, counted: launch && !twin, ...b, note: twin ? `the same text as ${twin.path}, sent once` : what });
     if (twin || name === "GEMINI.md") return;
     const hits = await expandImports(ctx.sandbox, doc, new Set([doc.file.real]), 1, ctx.deadline, HOPS);
-    steps.push(...importSteps(hits, { trigger: launch ? "launch" : "on-read", when, scope: dir, counted: launch, ...behaviour(TOOL, "imports", "documented", DOC.copilotCliRef) }));
+    steps.push(...importSteps(hits, { trigger: launch ? "launch" : "on-read", when, scope: dir, counted: launch, ...behaviour(TOOL, "imports", b.basis, DOC.copilotCliRef) }));
   };
 
   for (const d of chain) for (const [sub, name] of NAMED) {
@@ -131,17 +133,17 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     // First look: the Git root and the start folder. Other folders come in with a file on their path.
     const first = h === top || h === cwd;
     const step = { path: d.path, kind: "file" as const, tokens: docTokens(d), scope: chain.includes(h) ? "" : h };
-    const later = !rule || first ? "documented" as const : "assumed" as const;
+    const basis = rule ? "assumed" as const : "documented" as const;
     const patterns = patternList(data["paths"]).length && rule ? patternList(data["paths"]) : patternList(data["applyTo"]);
     if (broken(d) || (!rule && !patterns.length)) {
       const why = broken(d) ? "its frontmatter doesn't parse" : `it has no applyTo, and Copilot's docs don't say what happens then (the older Local harness ${typeof data["description"] === "string" && data["description"].trim() ? "goes by its description" : "waits for you to attach it"})`;
       steps.push({ ...step, trigger: "launch", when: "at launch", counted: false, ...behaviour(TOOL, "no-applyTo", "assumed", src), note: `${COPILOT_UNSURE}${why}` });
     } else if (patterns.length) {
-      steps.push({ ...step, trigger: "on-match", when: `when the agent works with a file matching ${patterns.slice(0, 5).join(", ")}${patterns.length > 5 ? ", ..." : ""}`, patterns, matches: matching(ctx, patterns, chain.includes(h) ? [top, cwd, h] : [h], chain.includes(h) ? null : top), counted: false, ...behaviour(TOOL, "applyTo", later, src), note: rule ? "Claude rule with paths" : "instructions with applyTo" });
-    } else if (first) steps.push({ ...step, trigger: "launch", when: "at launch", counted: true, ...behaviour(TOOL, "rule", "documented", src), note: "Claude rule" });
-    else steps.push({ ...step, scope: h, trigger: "on-read", when: `when the agent works with a file in ${h}`, counted: false, ...behaviour(TOOL, "rule-nested", "assumed", src), note: "Claude rule" });
+      steps.push({ ...step, trigger: "on-match", when: `when the agent works with a file matching ${patterns.slice(0, 5).join(", ")}${patterns.length > 5 ? ", ..." : ""}`, patterns, matches: matching(ctx, patterns, chain.includes(h) ? [top, cwd, h] : [h], chain.includes(h) ? null : top), counted: false, ...behaviour(TOOL, "applyTo", basis, src), note: rule ? "Claude rule with paths" : "instructions with applyTo" });
+    } else if (first) steps.push({ ...step, trigger: "launch", when: "at launch", counted: true, ...behaviour(TOOL, "rule", basis, src), note: "Claude rule" });
+    else steps.push({ ...step, scope: h, trigger: "on-read", when: `when the agent works with a file in ${h}`, counted: false, ...behaviour(TOOL, "rule-nested", basis, src), note: "Claude rule" });
   }
-  const notes = ["This is the Copilot harness, which VS Code starts with and Copilot CLI runs. VS Code's own table lists only .github/copilot-instructions.md, AGENTS.md and .github/instructions for it and points to Copilot CLI's docs for the rest. The Local harness is deprecated (removed in February 2027) and has its own settings. chat.instructionsFilesLocations, COPILOT_CUSTOM_INSTRUCTIONS_DIRS, personal instructions and organization instructions are not visible here."];
+  const notes = ["This is the Copilot harness, which VS Code starts with and Copilot CLI runs. VS Code's own table lists only .github/copilot-instructions.md, AGENTS.md and .github/instructions for it and points to Copilot CLI's docs for the rest, so CLAUDE.md, GEMINI.md and .claude/rules are marked assumed. The Local harness is deprecated (removed in February 2027) and has its own settings. chat.instructionsFilesLocations, COPILOT_CUSTOM_INSTRUCTIONS_DIRS, personal instructions and organization instructions are not visible here."];
   if (git === null && cwd !== "") notes.push("No .git folder at or above the start folder inside the project, so this assumes the project folder is the repository root.");
   return { tool: TOOL, cwd, steps, skipped, warnings: [], notes };
 }

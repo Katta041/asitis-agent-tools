@@ -17,7 +17,8 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 - A fix from `load_plan` no longer suggests copying a skill, or a link when the other agent would ignore what keeps the skill in check.
 
 ### Changed
-- `context_budget` totals for Copilot can go up in repos with a CLAUDE.md, GEMINI.md or `.claude/rules`, and for Claude Code they can go up or down with no file changed, and a few findings are notes now. The main changelog has the list.
+- `context_budget` totals for Copilot rise in many repos, because it now counts CLAUDE.md, GEMINI.md and `.claude/rules`, and for Claude Code they can go up or down with no file changed, and a few findings are notes now. The main changelog has the list.
+- 0.4.18 suggested a symlink for a CLAUDE.md and an AGENTS.md with different text, which loses the text of the one you replace. If you did that, look in your Git history.
 
 ## [0.4.18] - 2026-12-27
 

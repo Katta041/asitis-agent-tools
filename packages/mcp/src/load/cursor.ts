@@ -21,11 +21,13 @@
 
 import type { LoadContext } from "./context.js";
 import { dirOf, scopeOf, within, docTokens } from "./files.js";
-import { patternList } from "./glob.js";
+import { patternList, rootOnly } from "./glob.js";
 import { countMatches } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile } from "./types.js";
 
+/** What Cursor's docs say of "*.py"; nobody has run it here, so the words name the docs. */
+export const CURSOR_ROOT_ONLY = "in the root folder only, per Cursor's docs";
 const TOOL = "cursor";
 const truthy = (v: unknown): boolean => v === true || v === "true";
 
@@ -60,7 +62,7 @@ export async function planCursor(ctx: LoadContext, cwd: string): Promise<LoadPla
     }
     if (globs.length) {
       const m = countMatches(ctx, globs, [scope, ""], "root");
-      later.push({ path: d.path, kind: "file", trigger: "on-match", when: `when a file matching ${globs.slice(0, 5).join(", ")}${globs.length > 5 ? ", ..." : ""} is in context${scope ? ` (relative to ${scope})` : ""}`, patterns: globs, matches: m.count, tokens, scope, counted: false, ...behaviour(TOOL, "globs", "documented", DOC.cursorRules), note: "rule with globs" });
+      later.push({ path: d.path, kind: "file", trigger: "on-match", when: `when a file matching ${globs.slice(0, 5).join(", ")}${globs.length > 5 ? ", ..." : ""} is in context${scope ? ` (relative to ${scope})` : ""}`, patterns: globs, matches: m.count, tokens, scope, counted: false, ...behaviour(TOOL, "globs", "documented", DOC.cursorRules), note: globs.some(rootOnly) ? `rule with globs, a pattern without a slash ${CURSOR_ROOT_ONLY}` : "rule with globs" });
       continue;
     }
     const desc = data && typeof data["description"] === "string" && data["description"].trim();

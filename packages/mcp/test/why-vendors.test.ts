@@ -49,7 +49,7 @@ describe("Copilot: VS Code's default harness and Copilot CLI are one runtime", (
   test.each([["CLAUDE.md"], [".claude/CLAUDE.md"], ["GEMINI.md"], ["AGENTS.md"], [".github/copilot-instructions.md"], [".claude/rules/a.md"], [".claude/rules/api/b.md"]])("%s loads at the start", async (f) => {
     const cwd = repo({ [f]: AG });
     const r = await ask(cwd, "copilot", f);
-    expect(r).toMatchObject({ answer: "yes", basis: "documented", detail: "when a session starts" });
+    expect(r).toMatchObject({ answer: "yes", basis: /AGENTS|copilot-instructions/.test(f) ? "documented" : "assumed", detail: "when a session starts" });
     expect(r.source).toContain("docs.github.com/en/copilot");
     const p = await loads(cwd, "copilot");
     expect(p.steps).toHaveLength(1);
@@ -376,5 +376,50 @@ describe("found while trying to break it", () => {
     expect(a.fix).toBeNull();
     expect(a.notes.join(" ")).toContain("would break the paths");
     expect((await report(cwd, ".claude/skills/b.md")).fix).toContain(".claude/skills/b/SKILL.md");
+  });
+});
+
+describe("after the third pass", () => {
+  test("Copilot: what only Copilot CLI's docs list is assumed, in why, loads and budget", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n\n@docs/a.md\n", "docs/a.md": "A.\n", "GEMINI.md": "# G\n", "AGENTS.md": AG, ".claude/rules/r.md": "R.\n", ".claude/rules/p.md": "---\npaths: \"**/*.md\"\n---\nP.\n", ".github/copilot-instructions.md": "# I\n" });
+    const steps = (await loads(cwd, "copilot")).steps;
+    const b = JSON.parse((await cli(cwd, ["budget", "--format", "json"])).out) as { tools: Array<{ tool: string; entries: Array<{ path: string; note?: string }> }> };
+    const entries = b.tools.find((t) => t.tool === "copilot")!.entries;
+    for (const [f, basis] of [["CLAUDE.md", "assumed"], ["GEMINI.md", "assumed"], [".claude/rules/r.md", "assumed"], [".claude/rules/p.md", "assumed"], ["docs/a.md", "assumed"], ["AGENTS.md", "documented"], [".github/copilot-instructions.md", "documented"]] as const) {
+      expect((await ask(cwd, "copilot", f)).basis, f).toBe(basis);
+      expect(steps.find((s) => s.path === f)!.basis, f).toBe(basis);
+      if (!f.endsWith("p.md")) expect(entries.find((e) => e.path === f)!.note!.endsWith("(assumed)"), f).toBe(basis === "assumed");
+    }
+    expect((await cli(cwd, ["why", ".claude/rules/r.md", "--tool", "copilot"])).out).toContain("when a session starts (assumed)");
+  });
+  test("Cursor: a glob without a slash is root only per Cursor's docs, and the answer says whose word that is", async () => {
+    const cwd = repo({ ".cursor/rules/py.mdc": "---\nglobs: \"*.py\"\n---\nx\n", ".cursor/rules/deep.mdc": "---\nglobs: \"**/*.py\"\n---\nx\n", "src/app.py": "" });
+    const r = await report(cwd, ".cursor/rules/py.mdc", "--tool", "cursor");
+    expect(r.headline).toMatch(/No file matches \*\.py right now.*[Pp]er Cursor's docs/);
+    expect(r.agents.find((a) => a.tool === "cursor")!.detail).toContain("in the root folder only, per Cursor's docs");
+    expect((await ask(cwd, "cursor", ".cursor/rules/deep.mdc")).detail).not.toContain("root folder only");
+    expect((await loads(cwd, "cursor")).steps.find((s) => s.path.endsWith("py.mdc"))!.note).toContain("per Cursor's docs");
+  });
+  test.each([["libs/sub"], ["vendor/x"], ["third_party/x"], ["templates/app"], ["packages/create-app/template"], ["examples/a"], ["test/fixtures/a"], ["node/testdata"]])("no CLAUDE.md is suggested in %s", async (d) => {
+    const cwd = repo({ "CLAUDE.md": "# C\n", [`${d}/AGENTS.md`]: AG, "pkg/AGENTS.md": AG, ".gitmodules": "[submodule \"s\"]\n\tpath = libs/sub\n\turl = https://example.com/s.git\n" });
+    const r = await report(cwd, `${d}/AGENTS.md`);
+    expect(r.fix).toBeNull();
+    expect(r.notes.join(" ")).toContain("No fix to suggest");
+    expect((await report(cwd, "pkg/AGENTS.md")).fix).toContain("add pkg/CLAUDE.md");
+  });
+  test("a CLAUDE.md git ignores only helps this checkout", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n", "pkg/AGENTS.md": AG, ".gitignore": "pkg/CLAUDE.md\n" });
+    expect((await report(cwd, "pkg/AGENTS.md")).fix).toMatch(/Git ignores pkg\/CLAUDE\.md, so this only helps this checkout/);
+  });
+  test("moving a nested skill: not with scripts asitis doesn't read, or a path out of the folder in any of its text", async () => {
+    const nest = ".claude/skills/team/deploy";
+    const at = async (extra: Record<string, string>): Promise<Report> => report(repo({ [`${nest}/SKILL.md`]: skill("deploy"), ...extra }), `${nest}/SKILL.md`);
+    expect((await at({})).fix).toContain("move the folder");
+    expect((await at({ [`${nest}/ref.md`]: "Plain.\n" })).fix).toContain("move the folder");
+    for (const [f, body] of [["scripts/run.sh", ". ../../common/lib.sh\n"], ["ref.md", "See ../../common/x.md\n"], ["scripts/a.py", "print(1)\n"]] as const) {
+      const r = await at({ [`${nest}/${f}`]: body });
+      expect(r.fix, f).toBeNull();
+      expect(r.notes.join(" "), f).toContain(f);
+    }
   });
 });

@@ -29,8 +29,11 @@ import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
 import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyReport, type WhyRow } from "./why-types.js";
 import { plan } from "./index.js";
-import { linkSkill, type SkillFix } from "./why-fix-skill.js";
+import { linkSkill, notYours, whyNotMove, type SkillFix } from "./why-fix-skill.js";
 import { lineContainment } from "../checks/drift.js";
+import { gitignored } from "../refs.js";
+import { rootOnly } from "./glob.js";
+import { CURSOR_ROOT_ONLY } from "./cursor.js";
 
 export interface Target {
   /** Root-relative POSIX path, spelled as on disk. */
@@ -120,7 +123,7 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
     const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd], p.tool === "cursor" || p.tool === "copilot" ? "root" : "any");
     // "matches nothing" only when every file that could match was listed.
     const matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
-    return { ...later(`when it works with a file matching ${patternWords(patterns)}${s.scope ? ` (inside ${place(s.scope)})` : ""}${through}`, g, s.source), patterns, matches };
+    return { ...later(`when it works with a file matching ${patternWords(patterns)}${p.tool === "cursor" && patterns.some(rootOnly) ? ` (${patterns.every(rootOnly) ? "" : "without a slash, "}${CURSOR_ROOT_ONLY})` : ""}${s.scope ? ` (inside ${place(s.scope)})` : ""}${through}`, g, s.source), patterns, matches };
   }
   const when = esc(s.when, 300);
   if (s.trigger === "on-read") return later(`${when}${tail}`, g, s.source);
@@ -552,6 +555,8 @@ async function fixWords(ctx: LoadContext, t: Target, from: string, rows: readonl
     const target = t.doc.file.linkTarget ?? t.rel;
     // From a folder below the file, an import of it counts as external and waits for an approval.
     if (!within(scopeOf(t.rel), from)) return undefined;
+    const theirs = await notYours(ctx, t.rel);
+    if (theirs) return { note: `No fix to suggest: ${theirs}.` };
     if (here.length) {
       const d = here[0]!;
       const file = d.file.linkTarget ?? d.file.rel;
@@ -560,7 +565,7 @@ async function fixWords(ctx: LoadContext, t: Target, from: string, rows: readonl
       return mentions(d, t) ? `put ${line} on a line of its own in ${dp(file)}, outside code and comments` : `${IF_WANTED}add the line ${line} to ${dp(file)}${baseOf(file) === "CLAUDE.md" && baseOf(target) === "AGENTS.md" ? COPILOT_TWICE : ""}`;
     }
     const beside = join(scopeOf(t.rel), "CLAUDE.md");
-    if (dirOf(t.rel) === scopeOf(t.rel)) return `${IF_WANTED}${(await exists(beside)) ? `add the line @AGENTS.md to ${dp(beside)}` : `add ${dp(beside)} with the line @AGENTS.md`}${COPILOT_TWICE}`;
+    if (dirOf(t.rel) === scopeOf(t.rel)) return `${IF_WANTED}${(await exists(beside)) ? `add the line @AGENTS.md to ${dp(beside)}` : `add ${dp(beside)} with the line @AGENTS.md`}${COPILOT_TWICE}${(await gitignored(ctx.sandbox, new Set(), beside)) ? `. Git ignores ${dp(beside)}, so this only helps this checkout` : ""}`;
     return undefined;
   }
   const k = t.doc?.kind.kind ?? classify(t.rel).kind;
@@ -587,7 +592,8 @@ async function fixWords(ctx: LoadContext, t: Target, from: string, rows: readonl
     for (let d = dirOf(folder); within(d, join(sp.holder, ".claude/skills")) && d !== join(sp.holder, ".claude/skills"); d = dirOf(d)) if (await ctx.files.hasFile(d, "SKILL.md")) return undefined;
     const to = join(join(sp.holder, ".claude/skills"), name);
     if (await exists(to)) return undefined;
-    return /\.\.\//.test(t.doc.text) ? { note: "No fix to suggest: moving its folder up would break the paths in it that start with ../." } : `move the folder ${dp(folder)} to ${dp(to)}`;
+    const stuck = await whyNotMove(ctx, folder);
+    return stuck ? { note: `No fix to suggest: ${stuck}.` } : `move the folder ${dp(folder)} to ${dp(to)}`;
   }
   const missing = rows.filter((r) => r.answer === "no" && /no description|needs a name and a description|no frontmatter/.test(r.detail));
   if (missing.length) return "give it a name and a description in frontmatter that starts on line 1";
@@ -715,7 +721,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   const dead = rows.filter((r) => r.matches === 0);
   if (dead.length && rows.every((r) => r.matches === 0 || !loadsAs(r))) {
     const pats = dead[0]!.patterns ?? [];
-    report.headline = `No file matches ${patternWords(pats)} right now, so it doesn't load.`;
+    report.headline = `No file matches ${patternWords(pats)} right now, so it doesn't load.${dead.some((r) => r.tool === "cursor") && pats.some(rootOnly) ? " Per Cursor's docs, a pattern without a slash matches in the root folder only." : ""}`;
   }
 
   const own = ownFolder(t.rel);
