@@ -23,6 +23,14 @@ More config that doesn't do what it looks like. Every lint case below was run in
 - `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
 - `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
 - `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
+- `stale-path` skips a path when the line says it isn't there ("there is no `hooks/lib/`", and the Chinese, Japanese and Korean words for missing, create and generate), placeholders such as `docs/ChapXX/`, and every item of a list under a line about output files. It used to skip only the first item.
+- `import-outside-root` no longer takes `@/routes`, the TypeScript alias, for a file.
+- `mdc-outside-rules` said nothing about a folder of more than three `.mdc` files when the first was a copy of one in `.cursor/rules`. It now reports the first that isn't.
+- These are notes now, not warnings or errors, with the reason in the message:
+  - `mdc-outside-rules` in a rule library copied under `.cursor/` with its own README and licence. One repo had 358.
+  - `agents-md-shadowed` for an AGENTS.md in another tool's folder such as `.codex/`.
+  - `stale-path` for a folder where new files should go ("Browser tests should live in `tests/Browser/`").
+  - `missing-frontmatter` on a SKILL.md in a source folder, when a code file next to it or just above shows your app loads it. This one was an error.
 - `budget --base origin/main` in a clone without that branch told you to run `git fetch origin origin/main`, which fails. It now gives a command that works, in a single-branch or shallow clone too.
 - Docs: what to do when npm stops with `EBADDEVENGINES` or `ETARGET`, run `lint --fix-preview=safe | git apply` from the repo root, and two wrong statements in the Cursor plugin README and the GitLab section of `docs/ci.md`.
 - What Claude Code loads, in `loads`, `budget`, `lint` and `why`, checked against real 2.1.357 sessions:
@@ -33,7 +41,7 @@ More config that doesn't do what it looks like. Every lint case below was run in
   - Skills, commands and subagents above the Git root aren't listed, and instruction files in `.github` and `.cursor` load when Claude reads a file there.
 - `loads` names the plugin a skill belongs to when it sits in a plugin's folder.
 
-Upgrading: `budget` totals for Claude Code can go up or down in repos with one of these layouts, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. With `--fail-on warning`, a repo that failed only because of a blank CLAUDE.md now passes, and one with a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md can start to fail.
+Upgrading: `budget` totals for Claude Code can go up or down in repos with one of these layouts, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. With `--fail-on warning`, a repo that failed only because of a blank CLAUDE.md now passes, and one with a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md can start to fail. The findings that became notes no longer count for `--fail-on error` or `--fail-on warning`, and in JSON and SARIF they have the level `note` with the same fingerprint. The one new `mdc-outside-rules` finding isn't in an old baseline.
 
 ## [0.4.18] - 2026-12-27
 

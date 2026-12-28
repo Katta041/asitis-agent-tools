@@ -1695,6 +1695,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
+    if (TS_ALIAS.test(im.path)) continue;
     // Template placeholders (@<CONTEXT_DIR>/team.md, @{dir}/x.md) and possessives in prose
     // ("@babel/parser's output") name no file.
     if (/[<>{}]/.test(im.path) || /['\u2019]s$/.test(im.path)) continue;
@@ -1757,6 +1758,13 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
   return hit;
 }
 const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
+
+/**
+ * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
+ * import it would be a file at the top of the disk. A path with an extension or a usual top folder
+ * (@/srv/shared/rules, @/etc/rules.md) is still taken as an import.
+ */
+const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?)(?:\/|$))[\w/-]*$/;
 
 /**
  * An @import Claude Code leaves as plain text because it sits in an HTML block: the line above it

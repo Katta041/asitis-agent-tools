@@ -652,6 +652,32 @@ function pointsTo(p: Pointers, rel: string): boolean {
   return keys.some((k) => p.named.has(k));
 }
 
+/** A file that makes its folder a code module. */
+const MODULE_FILE = /^(?:index\.[cm]?[jt]sx?|__init__\.py|mod\.rs)$/;
+/** Code named after loading skills: loader.py, skill-registry.ts, skills.go. */
+const LOADER_FILE = /^(?:[\w-]*[-_])?(?:loader|registry|parser|skills?)\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs|php|swift)$/i;
+
+/**
+ * The code that shows an app loads this SKILL.md itself, or null. The file has to be under a src/ folder
+ * and outside every dot folder, and either its own folder is a code module (promptwright's
+ * src/personas/x/index.ts, lobehub's src/task/index.ts) or a loader sits one or two folders up, below
+ * src/ (voyager's src/agent/skills/loader.py). Code at the top of src/ proves nothing: an installer
+ * keeps the skills it ships there too.
+ */
+async function loadedByCode(rel: string, sandbox: Sandbox, lists: Map<string, string[]>): Promise<string | null> {
+  const parts = rel.split("/").slice(0, -1);
+  const src = parts.lastIndexOf("src");
+  if (src < 0 || parts.some((p) => p.startsWith("."))) return null;
+  for (let up = 0; up <= 2 && parts.length - up > src + 1; up++) {
+    const folder = parts.slice(0, parts.length - up).join("/");
+    let names = lists.get(folder);
+    if (!names) lists.set(folder, (names = (await sandbox.listDir(folder).catch(() => null))?.entries.filter((e) => e.type === "file" && (LOADER_FILE.test(e.name) || MODULE_FILE.test(e.name))).map((e) => e.name) ?? []));
+    const hit = names.find((n) => (up ? LOADER_FILE : MODULE_FILE).test(n));
+    if (hit) return `${folder}/${hit}`;
+  }
+  return null;
+}
+
 /**
  * name-format errors on skills an app loads itself (maybeAppSkill) become one note. A plugin or
  * marketplace manifest in any folder above means Claude Code, Codex or Cursor may load the skill,
@@ -659,6 +685,8 @@ function pointsTo(p: Pointers, rel: string): boolean {
  */
 async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: Sandbox): Promise<void> {
   const at = new Map(docs.map((d) => [d.path, d]));
+  /** Module and loader files by folder: hundreds of skills can share one parent. */
+  const lists = new Map<string, string[]>();
   const seen = new Map<string, Promise<boolean>>();
   const manifest = (dir: string): Promise<boolean> => {
     let p = seen.get(dir);
@@ -675,14 +703,22 @@ async function demoteAppSkillNames(results: LintResult[], docs: Doc[], sandbox: 
   };
   for (const r of results) {
     const d = at.get(r.path);
-    if (!d || d.file.root.extra || !r.issues.some((i) => i.rule === "name-format" && i.severity === "error") || !maybeAppSkill(d)) continue;
+    if (!d || d.file.root.extra) continue;
+    const bare = r.issues.find((i) => i.rule === "missing-frontmatter" && i.severity === "error");
+    const loader = bare && d.kind.kind === "skill" ? await loadedByCode(d.file.rel, sandbox, lists) : null;
+    const named = r.issues.some((i) => i.rule === "name-format" && i.severity === "error") && maybeAppSkill(d);
+    if (!loader && !named) continue;
     let plugin = false;
     for (let dir = path.posix.dirname(d.file.rel); !plugin; dir = path.posix.dirname(dir)) {
       plugin = await manifest(dir);
       if (dir === ".") break;
     }
     if (plugin) continue;
-    for (const i of r.issues) if (i.rule === "name-format" && i.severity === "error") {
+    if (loader) {
+      bare!.severity = "info";
+      bare!.message = `No YAML frontmatter with name and description. This file is in a source folder next to ${dp(loader)}, so it looks like your own code loads it and may not need any. If an agent should load it, add the frontmatter and put it in a skills folder`;
+    }
+    if (named) for (const i of r.issues) if (i.rule === "name-format" && i.severity === "error") {
       i.severity = "info";
       i.message = APP_SKILL_NAME;
     }

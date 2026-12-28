@@ -212,6 +212,9 @@ function pointsToClaudeMd(text: string): boolean {
   return lines.length > 0 && lines.length <= 3 && lines.some((l) => /\bCLAUDE\.md\b/.test(l)) && lines.every((l) => /\bCLAUDE\.md\b/.test(l) || (l.length <= 120 && !/^(?:[-*+]|\d+[.)])\s/.test(l)));
 }
 
+/** The folder of another agent tool, where Claude Code isn't meant to find its instructions. */
+const OTHER_TOOL_DIR = /(?:^|\/)(\.(?:codex|antigravity|gemini|opencode|cursor|windsurf|kiro))\//;
+
 /**
  * Above this line similarity a CLAUDE.md is a near-copy of the AGENTS.md beside it: Claude already
  * gets that content, so "add @AGENTS.md" would load it twice. The 0.3.0 real-repo review found five
@@ -238,6 +241,8 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const result: ShadowResult = { shadowed: new Set(), nearCopies: new Set() };
   // Nested AGENTS.md files with no CLAUDE.md of their own, by the CLAUDE.md above that shadows them.
   const nested = new Map<string, Pending[]>();
+  /** The note for each AGENTS.md in another tool's folder. */
+  const otherTools = new Map<string, string>();
   const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
@@ -303,10 +308,12 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
+    const other = OTHER_TOOL_DIR.exec(doc.file.rel)?.[1];
     if (nearestDir === dir) {
       ctx.report(doc.path, issue);
       continue;
     }
+    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}. It's in ${dp(other)}, another tool's folder, so that's probably what you want. If Claude should read it, import it from ${dp(nearest)} with ${importLine}`);
     const key = `${issue.rule}\0${always ? "" : top}\0${nearest}`;
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
@@ -314,6 +321,12 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   }
   for (const [key, items] of nested) {
     const [rule, top, nearest] = key.split("\0") as [string, string, string];
+    // Notes only when the whole group is such files: a group is one finding on its first file, and
+    // taking files out of it would move that finding away from the baseline that covers it.
+    if (items.every((it) => otherTools.has(it.path))) {
+      for (const it of items) ctx.report(it.path, { ...it.issue, severity: "info", message: otherTools.get(it.path)! }, it.extra);
+      continue;
+    }
     const local = rule === "claude-local-hides-agents-md";
     emitGroup(ctx, items, (others) =>
       top

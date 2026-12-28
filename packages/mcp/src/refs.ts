@@ -65,7 +65,7 @@ import type { Sandbox } from "./paths.js";
 
 /** Where findings go: lint.ts passes its Collector. */
 interface Sink {
-  add(severity: "warning", rule: string, message: string, line: number): void;
+  add(severity: "warning" | "info", rule: string, message: string, line: number): void;
 }
 
 /** Steering files that hold instructions for this repo. Skills, commands and agents count only in the project's own tool folders. */
@@ -98,6 +98,27 @@ const CONTEXT_SKIP = /\b(?:e\.g\.|eg\.|i\.e\.|for example|for instance|such as|e
  * word ("If `e2e/auth.config.ts` exists") does not end the "if" clause; a dot before a space does.
  */
 const PATH_CONTEXT_SKIP = /\b(?:gone|isn't|aren't|missing)\b|\bif\b(?:[^.;]|\.(?=\S)){0,100}\b(?:exists?|is present)\b|例如|比如|示例|例子|假设|\bif available(?=\s*(?:[.,;)]|$))/i;
+/**
+ * The Chinese, Japanese and Korean words for missing, create and generate, as the English ones above
+ * (Yomiamy/flutter_inspector_kit and dev-whitecrow/ark-context, December 2026). "TBD" and "Check for:"
+ * aren't here on purpose: they can be about something other than the path (precision-1226.test.ts).
+ */
+const ABSENT_LINE = /\u4e0d\u5b58\u5728|\u521b\u5efa|\u5275\u5efa|\u5efa\u7acb|\u65b0\u5efa|\u751f\u6210|\u4f5c\u6210|\uc0dd\uc131/;
+/** "there is no `hooks/lib/` layer": the word just before the path. */
+const NO_BEFORE = /\bno\s*$/i;
+/**
+ * "Browser tests should live in `tests/Browser/`", "Place `*.test.ts` beside the code or under
+ * `src/__tests__/`": where new files go. The folder may be made on first use (the first line is Laravel
+ * Boost's, in every repo that installs it), or it may have moved, so a note. "Tests live in" states a
+ * fact and stays a warning.
+ */
+const NEW_FILES_GO = /\bshould (?:live|go|sit|be (?:placed|put|stored|saved)) (?:in|under|inside)\s*$|^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:place|put|save|store)\b(?:[^.;:]|\.(?=\S)){0,200}\b(?:in|under|inside)\s*$/i;
+/** A line that introduces a list of files a run writes ("Read all 4 output files:"), for every item in the list. */
+const RUN_FILES_LEAD = /\b(?:outputs?|generate[sd]?|creates?|created|writes?|written|produces?|produced|saves?)\b/i;
+/** Lines a list item looks back for the line that introduces its list. */
+const LIST_LOOKBACK = 40;
+const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s/;
+
 /**
  * The end of the text just before a path, when a wrapped line split "(e.g.," or "that would be"
  * from the path on the next line. Only these phrases: the whole previous line is too broad.
@@ -198,6 +219,8 @@ const PASCAL_NAME = /^[A-Z][a-z]+(?:[A-Z][a-z]+)*Name$/;
 const META_WORD = /(?:^|[-_.])(?:foo|baz|qux)(?=[-_.A-Z]|$)|(?:^|[a-z0-9])Foo(?=[A-Z]|[-_.]|$)|(?:^|[a-z0-9])Baz(?=[A-Z]|[-_.]|$)/;
 /** Xxx as one part of a camelCase name (useXxx.ts, XxxService.java) stands for the name you pick. */
 const XXX_WORD = /(?:^|[a-z0-9])Xxx+(?=[A-Z]|[-_.]|$)/;
+/** Two or more capital X that aren't part of a word: ChapXX/, XX-Z.md, ASP-XXX-spec.md. Not XXHash.ts or MAXX. */
+const XX_TOKEN = /(?<![A-Z])X{2,}(?![A-Za-z])/;
 /** An all-caps word (NAME, FEATURE_ID) that is not one of the usual all-caps files. */
 const CAPS_SEGMENT = /^[A-Z][A-Z0-9_]{1,}$/;
 const CAPS_FILES = /^(?:README|LICENSE|LICENCE|CHANGELOG|CONTRIBUTING|SECURITY|NOTICE|AUTHORS|CODEOWNERS|AGENTS|CLAUDE|GEMINI|MEMORY|SKILL|TODO|VERSION|API|CLI|UI|SDK|DB)$/;
@@ -225,8 +248,10 @@ export function pathCandidate(raw: string): string | null {
   // ".." only at the start.
   const firstReal = segs.findIndex((s) => s !== "..");
   if (firstReal < 0 || segs.length - firstReal < 2 || segs.slice(firstReal).includes("..")) return null;
+  // "a/b/c.py maps to tests/a/b/test_a_b_c.py": letters in order stand for any folders.
+  if (segs.some((s, k) => s === "a" && segs[k + 1] === "b")) return null;
   for (const s of segs.slice(firstReal)) {
-    if (PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || META_WORD.test(s) || XXX_WORD.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
+    if (XX_TOKEN.test(s) || PLACEHOLDER_SEGMENT.test(s) || PLACEHOLDER_TOKEN.test(s) || META_WORD.test(s) || XXX_WORD.test(s) || PASCAL_NAME.test(s.replace(FILE_EXT, ""))) return null;
     const stem = s.replace(FILE_EXT, "");
     if (CAPS_SEGMENT.test(stem) && !CAPS_FILES.test(stem)) return null;
     if (SKIP_DIRS.has(s)) return null;
@@ -494,6 +519,24 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     }
     return "";
   };
+  /**
+   * The line that introduces the list line i is in: the nearest line above with less indentation, or
+   * the paragraph line above the list. Empty when i isn't a list item or that line doesn't end in a colon.
+   */
+  const listLead = (i: number): string => {
+    const indent = LIST_ITEM.exec(doc.lines.line(i))?.[1]!.length ?? -1;
+    if (indent < 0) return "";
+    for (let k = i - 1; k >= Math.max(start, i - LIST_LOOKBACK); k--) {
+      const l = doc.lines.line(k);
+      if (l.length > 4000 || doc.fence[k] || HEADING.test(l)) return "";
+      if (l.trim() === "") continue;
+      const at = LIST_ITEM.exec(l)?.[1]!.length ?? -1;
+      // Wrapped text of an item above, or the item itself when it isn't a parent of this one.
+      if (at < 0 ? /^\s/.test(l) : at >= indent) continue;
+      return /[:\uff1a]\s*$/.test(l) ? l : "";
+    }
+    return "";
+  };
   // Names the file introduces as its running example, collected on first use.
   let subjects: string[][] | null = null;
   const tutorialFile = (seg: string): boolean => {
@@ -524,7 +567,7 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (!exampleLevel && EXAMPLE_HEADING.test(h[1]!)) exampleLevel = level;
       continue;
     }
-    if (exampleLevel || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line) || PATH_CONTEXT_SKIP.test(line)) continue;
+    if (exampleLevel || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line) || PATH_CONTEXT_SKIP.test(line) || ABSENT_LINE.test(line)) continue;
     sectionOf ??= await buildSections();
     if (elsewhereSections.has(sectionOf[i]!)) continue;
     const lead = leadIn(i);
@@ -539,6 +582,8 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (!t || reported.has(t) || checked.has(t) || checked.size >= MAX_CHECKED) continue;
       const prior = before(a);
       if (POSSESSIVE_BEFORE.test(prior) || EXAMPLE_TAIL.test(prior)) continue;
+      // The file says there is no such path, so a later line that names it knows that too.
+      if (NO_BEFORE.test(line.slice(Math.max(0, a - 20), Math.max(0, a - 1)))) { reported.add(t); continue; }
       checked.add(t);
       // Link text ([`docs/x.md`](docs/x.md)): broken-link reports the target.
       if (/\[`*$/.test(line.slice(Math.max(0, a - 20), a)) && /^`*\]\(/.test(line.slice(b))) continue;
@@ -576,7 +621,12 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       // it yet is missing from every clone. Under a busy parent ("src/shell/" in a src/ of 80
       // folders) a missing folder is usually one that moved, so it is still reported.
       if (t.endsWith("/") && have === segs.length - 1 && (await sparseFolder(segs.slice(0, have).join("/"), base))) continue;
+      if (RUN_FILES_LEAD.test(listLead(i))) continue;
       reported.add(t);
+      if (t.endsWith("/") && NEW_FILES_GO.test(line.slice(Math.max(0, a - 400), Math.max(0, a - 1)))) {
+        out.add("info", "stale-path", `${q(t, 200)} is not in the repository. The line says where files should go, so the folder may be made with the first one; if the folder moved, update the path`, i + 1);
+        continue;
+      }
       out.add("warning", "stale-path", `${q(t, 200)} is not in the repository: ${q(segs.slice(0, have).join("/") + "/", 200)} exists but has no ${q(segs.slice(have).join("/"), 200)}. Update the path or remove it`, i + 1);
     }
   }
