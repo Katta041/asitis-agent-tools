@@ -247,6 +247,6 @@ describe("VS Code: Copilot harness vs the deprecated Local harness (custom instr
     const p = await planFor(root, "", "copilot");
     expect(counted(p)).toEqual([".github/copilot-instructions.md"]);
     expect(stepOf(p, "CLAUDE.md")).toMatchObject({ trigger: "setting", counted: false });
-    expect(stepOf(p, "CLAUDE.md")!.when).toContain("the Copilot harness does not read it");
+    expect(stepOf(p, "CLAUDE.md")!.when).toContain("the Copilot harness in VS Code does not read it");
   });
 });

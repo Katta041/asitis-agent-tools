@@ -57,7 +57,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   // Not a Copilot harness format: only the deprecated Local harness reads these, with a setting.
   for (const [dir, name] of [[cwd, "CLAUDE.md"], [join(cwd, ".claude"), "CLAUDE.md"], [cwd, "CLAUDE.local.md"]] as const) {
     const c = await files.docIn(dir, name);
-    if (c) steps.push({ path: c.path, kind: "file", trigger: "setting", when: "only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness does not read it", tokens: docTokens(c), scope: cwd, counted: false, ...behaviour(TOOL, "claude-md-local", "documented", DOC.vscodeInstructionsRef), note: "Claude instruction file" });
+    if (c) steps.push({ path: c.path, kind: "file", trigger: "setting", when: "only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness in VS Code does not read it (Copilot CLI does)", tokens: docTokens(c), scope: cwd, counted: false, ...behaviour(TOOL, "claude-md-local", "documented", DOC.vscodeInstructionsRef), note: "Claude instruction file" });
   }
   for (const d of primary) {
     if (!d.file.rel.endsWith("AGENTS.md") || d.file.rel.includes(".claude/")) continue;

@@ -316,7 +316,7 @@ describe("load plan keeps the 0.3.1 import rules", () => {
       "    2. .github/instructions/db.instructions.md, about 11 tokens, when the agent decides it is relevant from its description",
     ]);
     expect(group(copilot!, "Only if a setting is on (not counted)")).toEqual([
-      "    3. CLAUDE.md, about 14 tokens, only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness does not read it",
+      "    3. CLAUDE.md, about 14 tokens, only in the deprecated Local harness with chat.useClaudeMdFile on; the Copilot harness in VS Code does not read it (Copilot CLI does)",
     ]);
     expect(group(cursor!, "At launch")).toEqual(["    1. CLAUDE.md, about 14 tokens, CLAUDE.md, always applied to every conversation"]);
     expect(group(cursor!, "At launch, but not counted in the total")).toEqual([

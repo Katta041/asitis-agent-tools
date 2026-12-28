@@ -408,7 +408,7 @@ describe("one project for the lint, budget and outline fixes", () => {
     const r = await c.call("context_budget");
     const cc = (r.structured["tools"] as Array<{ tool: string; entries: Array<{ path: string }>; warnings: string[] }>).find((x) => x.tool === "claude-code")!;
     const listing = cc.entries.find((e) => e.path.startsWith("Skill listing"))!;
-    const loaded = 10; // the skills under .claude/skills/ above whose frontmatter parses (the 3 YAML-error skills list nothing)
+    const loaded = 13; // every skill under .claude/skills/ above; Claude Code reads the 3 with a YAML error on its second try
     expect(listing.path).toBe(`Skill listing (${loaded} entries)`);
     expect(cc.warnings.join("\n")).toMatch(/1 skill sits in a nested \.claude\/skills folder and loads only once Claude works in that folder/);
     expect(cc.warnings.join("\n")).toMatch(/1 SKILL\.md is outside \.claude\/skills\/, so Claude Code does not load it from here/);

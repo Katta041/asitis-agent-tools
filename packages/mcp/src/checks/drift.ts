@@ -313,7 +313,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       ctx.report(doc.path, issue);
       continue;
     }
-    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}. It's in ${dp(other)}, another tool's folder, so that's probably what you want. If Claude should read it, import it from ${dp(nearest)} with ${importLine}`);
+    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `${always ? `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}` : `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}, and loads it in one started higher up, when Claude reads a file in ${dp(dir)}`}. It's in ${dp(other)}, another tool's folder, so that's probably fine. If Claude should always read it, import it from ${dp(nearest)} with ${importLine}`);
     const key = `${issue.rule}\0${always ? "" : top}\0${nearest}`;
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
@@ -321,11 +321,13 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   }
   for (const [key, items] of nested) {
     const [rule, top, nearest] = key.split("\0") as [string, string, string];
-    // Notes only when the whole group is such files: a group is one finding on its first file, and
-    // taking files out of it would move that finding away from the baseline that covers it.
-    if (items.every((it) => otherTools.has(it.path))) {
-      for (const it of items) ctx.report(it.path, { ...it.issue, severity: "info", message: otherTools.get(it.path)! }, it.extra);
-      continue;
+    // One by one, each of these is a note. A big group is one finding on its first file, and taking files
+    // out of it would move that finding away from the baseline that covers it, so there only when all are.
+    const theirs = items.filter((it) => otherTools.has(it.path));
+    if (theirs.length === items.length || items.length <= GROUP_MAX) {
+      for (const it of theirs) ctx.report(it.path, { ...it.issue, severity: "info", message: otherTools.get(it.path)! }, it.extra);
+      if (theirs.length === items.length) continue;
+      items.splice(0, items.length, ...items.filter((it) => !otherTools.has(it.path)));
     }
     const local = rule === "claude-local-hides-agents-md";
     emitGroup(ctx, items, (others) =>

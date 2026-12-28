@@ -1695,7 +1695,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
-    if (TS_ALIAS.test(im.path)) continue;
+    if (TS_ALIAS.test(im.path) && /[A-Za-z]{2}/.test(doc.lines.line(im.line - 1).replace(/@\/[\w/-]*/g, ""))) continue;
     // Template placeholders (@<CONTEXT_DIR>/team.md, @{dir}/x.md) and possessives in prose
     // ("@babel/parser's output") name no file.
     if (/[<>{}]/.test(im.path) || /['\u2019]s$/.test(im.path)) continue;
@@ -1761,10 +1761,10 @@ const optionalMessage = (what: string): string => `${what} does not exist here, 
 
 /**
  * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
- * import it would be a file at the top of the disk. A path with an extension or a usual top folder
- * (@/srv/shared/rules, @/etc/rules.md) is still taken as an import.
+ * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and
+ * a folder an operating system has there (@/srv/shared/rules, @/proc/self/environ) still count as imports.
  */
-const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?)(?:\/|$))[\w/-]*$/;
+const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?|proc|sys|dev|run|boot|bin|sbin|lib64|secrets|Library|System|Applications|Network|cores|nix|snap)(?:\/|$))[\w/-]*$/;
 
 /**
  * An @import Claude Code leaves as plain text because it sits in an HTML block: the line above it

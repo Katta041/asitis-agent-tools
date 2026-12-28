@@ -18,13 +18,15 @@ More config that doesn't do what it looks like. Every lint case below was run in
 - `asitis loads AGENTS.md` still stops with an error, since it wants a folder, but the message now gives the `asitis why` command for that file.
 
 ### Fixed
-- `paths: src/**` in a Claude Code rule matches a `src` folder at any depth, so `packages/web/src/a.ts` counts. AsItIs called rules like that dead and told you to fix the pattern or delete the file. If you deleted one because of it, you may want it back.
+- `paths: src/**` in a Claude Code rule matches a `src` folder at any depth, so `packages/web/src/a.ts` counts. AsItIs called rules like that dead and told you to fix the pattern or delete the file. If you deleted one because of it, 0.4.18 or earlier gave you bad advice and you may want it back.
 - `paths: ./src/**` matches nothing in Claude Code. AsItIs said it was fine; now it says to write `/src/**`.
+- Frontmatter that isn't valid YAML, checked against 333 rule forms and 73 skill forms in Claude Code 2.1.357. A rule whose frontmatter can't be read loads in every session, `paths` or not. A skill or command is listed by the first line of its text, and a subagent isn't loaded. Duplicate keys and tabs are fine there. `...` doesn't end the block, and the first `---` does, even in the middle of a value. The `frontmatter-yaml` and `frontmatter-unclosed` messages say which of these you have.
+- Claude Code expands braces in a rule's `paths` to 1,000 patterns at most, and one that goes past that matches nothing. AsItIs follows that now, and stops counting when a repo holds more patterns than it can work through. Then `why` says "Can't tell", and `lint` and `loads` say what wasn't checked.
 - `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
 - `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
 - `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
 - `stale-path` skips a path when the line says it isn't there ("there is no `hooks/lib/`", and the Chinese, Japanese and Korean words for missing, create and generate), placeholders such as `docs/ChapXX/`, and every item of a list under a line about output files. It used to skip only the first item.
-- `import-outside-root` no longer takes `@/routes`, the TypeScript alias, for a file.
+- `import-outside-root` no longer takes `@/routes` in a sentence, the TypeScript alias, for a file. On a line of its own it's still reported, and so is any system path such as `@/proc/self/environ` or `@/run/secrets/db`.
 - `mdc-outside-rules` said nothing about a folder of more than three `.mdc` files when the first was a copy of one in `.cursor/rules`. It now reports the first that isn't.
 - These are notes now, not warnings or errors, with the reason in the message:
   - `mdc-outside-rules` in a rule library copied under `.cursor/` with its own README and licence. One repo had 358.
@@ -38,10 +40,11 @@ More config that doesn't do what it looks like. Every lint case below was run in
   - An AGENTS.md below a CLAUDE.md in a folder in between loads in a session started at the root. The finding stays a warning, but it now says which start folders skip the file. It used to say "never".
   - What a rule with `paths` imports loads at the start, without waiting for a match, so `budget` counts it.
   - A rule loads at the start when its only pattern is `**`, or its `paths` is a number or a map. CLAUDE.md and AGENTS.md inside `.claude/rules` load as rules, and a CLAUDE.md there switches AGENTS.md off. Rule files ending in `.MD` don't load.
+  - A rule that's a link to a file outside the start folder doesn't load, so a shared rules folder linked into `.claude/rules` works from the root and not from `packages/web`. CLAUDE.md, skills, commands and subagents linked the same way do load.
   - Skills, commands and subagents above the Git root aren't listed, and instruction files in `.github` and `.cursor` load when Claude reads a file there.
 - `loads` names the plugin a skill belongs to when it sits in a plugin's folder.
 
-Upgrading: `budget` totals for Claude Code can go up or down in repos with one of these layouts, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. With `--fail-on warning`, a repo that failed only because of a blank CLAUDE.md now passes, and one with a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md can start to fail. The findings that became notes no longer count for `--fail-on error` or `--fail-on warning`, and in JSON and SARIF they have the level `note` with the same fingerprint. The one new `mdc-outside-rules` finding isn't in an old baseline.
+Upgrading: `budget` totals for Claude Code can go up or down in repos with one of these layouts, or with skills whose YAML needs quotes, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. `--fail-on warning` can change either way. A repo that failed only because of a blank CLAUDE.md, or a rule like `src/**` it called dead, now passes. One with `./src/**` in a rule, a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md, or frontmatter that ends with `...` can start to fail, the last with `--fail-on error` too. The findings that became notes no longer count for `--fail-on error` or `--fail-on warning`, and in JSON and SARIF they have the level `note` with the same fingerprint. The one new `mdc-outside-rules` finding isn't in an old baseline.
 
 ## [0.4.18] - 2026-12-27
 

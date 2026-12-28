@@ -1,11 +1,27 @@
 // Counts the files in the tree that a rule's path patterns match, from the walk's name list.
 
 import { Budget, compileGlob, globMatches, type CompiledGlob } from "./glob.js";
-import { claudeMatcher, claudePaths, reachesInto } from "./claude-paths.js";
+import { claudeMatcher, claudePaths, lineCount, reachesInto } from "./claude-paths.js";
 import type { LoadContext } from "./context.js";
 
 /** Matching steps one rule may spend; past it the count is unknown. */
-const STEPS_PER_RULE = 2_000_000;
+const STEPS_PER_RULE = 20_000_000;
+/** And all rules of one run together: rule files are cheap to add, and each one is tried on every file. */
+const STEPS_PER_RUN = 100_000_000;
+/** Pattern lines one run compiles. */
+const LINES_PER_RUN = 50_000;
+
+interface Allowance { steps: number; lines: number }
+const allowances = new WeakMap<object, Allowance>();
+/** Keyed by the file list, which every check and tool of one run shares. */
+function allowance(ctx: NameSource): Allowance {
+  let a = allowances.get(ctx.walk);
+  if (!a) allowances.set(ctx.walk, (a = { steps: STEPS_PER_RUN, lines: LINES_PER_RUN }));
+  return a;
+}
+
+/** Whether this run has given up on some rules, for the note that says so. */
+export const ranOut = (ctx: NameSource): boolean => { const a = allowances.get(ctx.walk); return !!a && (a.steps <= 0 || a.lines <= 0); };
 
 export interface MatchCount {
   /** Files that match now, or null when we cannot tell (incomplete listing, step budget, no pattern we can read). */
@@ -66,21 +82,25 @@ function count(ctx: NameSource, patterns: readonly string[], bases: readonly str
     }
     if (!complete) break;
   }
-  const budget = new Budget(STEPS_PER_RULE);
+  const run = allowance(ctx);
+  if (run.steps <= 0) return { count: null, compiled, unreadable, complete: false };
+  const start = Math.min(STEPS_PER_RULE, run.steps);
+  const budget = new Budget(start);
+  const done = (m: MatchCount): MatchCount => { run.steps -= start - Math.max(budget.left, 0); return m; };
   let hits = 0;
   for (const n of names) {
     let hit = false;
     for (const g of compiled) {
       for (const base of bases) {
         const m = globMatches(g, base, n, budget);
-        if (m === null) return { count: null, compiled, unreadable, complete: false };
+        if (m === null) return done({ count: null, compiled, unreadable, complete: false });
         if (m) { hit = true; break; }
       }
       if (hit) break;
     }
     if (hit) hits++;
   }
-  return { count: hits, compiled, unreadable, complete };
+  return done({ count: hits, compiled, unreadable, complete });
 }
 
 export interface ClaudeCount {
@@ -88,28 +108,36 @@ export interface ClaudeCount {
   count: number | null;
   /** True when no file that could match was left out, so a count of 0 means none. */
   complete: boolean;
+  /** asitis stopped at one of its own limits before it had an answer. */
+  gaveUp?: boolean;
 }
 
 /**
  * Files a Claude Code paths value matches: patterns relative to `base` (the folder that holds .claude, or
  * the start folder for a skill), and only files in the start folder or below it.
+ *
+ * `alone` is for a question about this one rule: it doesn't draw on what other rules have used up.
  */
-export function countClaude(ctx: NameSource, patterns: readonly string[], base: string, start: string): ClaudeCount {
+export function countClaude(ctx: NameSource, patterns: readonly string[], base: string, start: string, alone = false): ClaudeCount {
   let seen = countedClaude.get(ctx);
   if (!seen) countedClaude.set(ctx, (seen = new Map()));
   const key = JSON.stringify([patterns, base, start]);
   let out = seen.get(key);
-  if (!out) seen.set(key, (out = countPaths(ctx, patterns, base, start)));
+  if (!out || (alone && out.gaveUp)) seen.set(key, (out = countPaths(ctx, patterns, base, start, alone ? { steps: STEPS_PER_RULE, lines: Infinity } : allowance(ctx))));
   return out;
 }
 
 const countedClaude = new WeakMap<NameSource, Map<string, ClaudeCount>>();
 
-function countPaths(ctx: NameSource, patterns: readonly string[], base: string, start: string): ClaudeCount {
-  const c = claudePaths(patterns);
+function countPaths(ctx: NameSource, patterns: readonly string[], base: string, start: string, run: Allowance): ClaudeCount {
   if (ctx.launchOnly || !ctx.names) return { count: null, complete: false };
+  if (run.steps <= 0 || (run.lines -= lineCount(patterns)) <= 0) return { count: null, complete: false, gaveUp: true };
+  const c = claudePaths(patterns);
+  if (c.tooBig) return { count: null, complete: false, gaveUp: true };
   const inside = (f: string, d: string): boolean => d === "" || f.startsWith(`${d}/`);
-  const budget = new Budget(STEPS_PER_RULE);
+  const steps = Math.min(STEPS_PER_RULE, run.steps);
+  const budget = new Budget(steps);
+  const spend = (out: ClaudeCount): ClaudeCount => { run.steps -= steps - Math.max(budget.left, 0); return out; };
   const at = base ? base.length + 1 : 0;
   let complete = !c.unsure.length;
   // node_modules, dist and the like: a pattern that names one, or reaches into it, may match files nobody listed.
@@ -123,9 +151,9 @@ function countPaths(ctx: NameSource, patterns: readonly string[], base: string, 
   for (const n of ctx.names) {
     if (!inside(n, base) || !inside(n, start)) continue;
     const m = matches(n.slice(at), budget);
-    if (m === null) return { count: null, complete: false };
+    if (m === null) return spend({ count: null, complete: false, gaveUp: true });
     if (m) count++;
   }
   // With a pattern asitis can't read, what the others match is only part of it.
-  return { count: c.unsure.length ? null : count, complete };
+  return spend({ count: c.unsure.length ? null : count, complete });
 }

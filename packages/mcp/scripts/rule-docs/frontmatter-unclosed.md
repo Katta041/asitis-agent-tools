@@ -1,5 +1,5 @@
 ## Catches
-A file whose first line is `---` with no second `---` (or `...`) line after it, so the YAML block never ends.
+A file whose first line is `---` with no second `---` line after it, so the YAML block never ends. YAML also allows `...` as the end, but Claude Code doesn't, so that's reported in the files it reads.
 
 ## Bad
 ```markdown

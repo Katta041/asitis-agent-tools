@@ -239,7 +239,7 @@ describe("skills", () => {
     const cwd = repo({ ".claude/skills/deploy.md": "x\n", ".claude/skills/s/SKILL.md": skill("s"), ".claude/skills/s/ref.md": "x\n" });
     const loose = await ask(cwd, ".claude/skills/deploy.md");
     expect(loose.agents.every((a) => a.answer === "no")).toBe(true);
-    expect(loose.fix).toBe("move it to .claude/skills/deploy/SKILL.md, with a name and a description in its frontmatter");
+    expect(loose.fix).toBe("if it's meant as a skill, move it to .claude/skills/deploy/SKILL.md, with a name and a description in its frontmatter");
     expect((await ask(cwd, ".claude/skills/s/ref.md")).headline).toContain("part of the skill in .claude/skills/s");
   });
 });
@@ -309,9 +309,9 @@ describe("rules", () => {
     expect(r.of("claude-code").answer).toBe("no");
     expect(r.fix).toBe("rename it: git mv .claude/rules/a.mdc .claude/rules/a.md (or mv, if Git doesn't track it yet)");
   });
-  test("paths that need quotes still hold a rule back; broken ones are can't tell", async () => {
+  test("paths that need quotes still hold a rule back; broken frontmatter doesn't", async () => {
     expect((await claude(repo({ ".claude/rules/a.md": "---\npaths: **/*.ts\n---\nx\n", "a.ts": "" }), ".claude/rules/a.md"))).toMatchObject({ answer: "later", matches: 1 });
-    expect((await claude(repo({ ".claude/rules/a.md": '---\npaths:\n  - "src/**\n---\nx\n' }), ".claude/rules/a.md")).answer).toBe("unknown");
+    expect((await claude(repo({ ".claude/rules/a.md": '---\npaths:\n  - "src/**\n---\nx\n' }), ".claude/rules/a.md"))).toMatchObject({ answer: "yes", detail: expect.stringContaining("can't be read") as string });
   });
 });
 

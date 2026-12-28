@@ -14,7 +14,7 @@ Frontmatter that the YAML parser rejects. The message quotes the parser's reason
 
 ## Why it matters
 
-The tool that reads the file drops the frontmatter or the whole file, so its fields have no effect. When a skill, subagent, command or rule fails to parse, Claude Code tries again with each unquoted value that holds ": " or a YAML character such as [ or * put in quotes, and usually reads it. A stricter reader may not, so for a skill that case is a warning.
+The tool that reads the file drops the frontmatter or the whole file, so its fields have no effect. In Claude Code a rule then loads in every session and a subagent doesn't load. When a skill, subagent, command or rule fails to parse, Claude Code tries again with each unquoted value that holds ": " or a YAML character such as [ or * put in quotes, and usually reads it. A stricter reader may not, so for a skill that case is a warning.
 
 ## Bad example
 
@@ -24,7 +24,16 @@ name: pr-review
 description: Review a pull request. Use when: the user pastes a PR link or asks for a review.
 ---
 ```
-The second `:` in the description starts a nested mapping as far as YAML is concerned, so the parser stops with "Nested mappings are not allowed in compact mappings". Claude Code recovers from this one: it retries the parse with such values quoted, and Claude Code 2.1.334 (checked 2 December 2026) listed a skill like this with its full description. A reader with a strict YAML parser may still drop the name and description, so for a SKILL.md whose only problem is an unquoted `: ` the finding is a warning. Any other YAML error is still an error.
+The second `:` in the description starts a nested mapping as far as YAML is concerned, so the parser stops with "Nested mappings are not allowed in compact mappings". Claude Code recovers from this one: it retries the parse with such values quoted, and Claude Code 2.1.334 (checked 2 December 2026) listed a skill like this with its full description. Duplicate keys and tab indentation are fine there too. A reader with a strict YAML parser may still drop the name and description, so for a SKILL.md whose only problem is an unquoted `: ` the finding is a warning. Any other YAML error is still an error.
+
+When the second try fails too, 2.1.357 (checked 28 December 2026) loads a rule as if it had no `paths`, lists a skill or command by the first line of its text, and doesn't load a subagent. An unquoted list item that starts with `*` does that:
+
+```yaml
+paths:
+  - **/*.ts
+```
+
+Claude Code also ends the frontmatter at the first `---` it finds, so `description: fast --- and safe` loses the rest of the line and every field below it.
 
 ## Good example
 

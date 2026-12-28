@@ -17,10 +17,9 @@ import path from "node:path";
 import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
-import { claudePatterns } from "./claude-paths.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeFilesIn, countingFiles, dirOf, gitRootOf, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
-import { RULE_ENDING } from "./claude.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, dirOf, gitRootOf, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
+import { LINKED_OUTSIDE, RULE_ENDING } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
 import { DOC } from "./sources.js";
@@ -139,10 +138,13 @@ function mentions(d: Doc, t: Target): boolean {
   return false;
 }
 
+/** Whether two files sit in one folder, with .claude counted as the folder around it. */
+const beside = (a: string, b: string): boolean => dirOf(a).replace(/(?:^|\/)\.claude$/, "") === dirOf(b).replace(/(?:^|\/)\.claude$/, "");
+
 async function shadowed(ctx: LoadContext, t: Target, by: string, skip: SkippedFile): Promise<Verdict> {
   const doc = await ctx.files.doc(by);
   const how = doc && mentions(doc, t) ? "only names it where imports aren't read (code, HTML or brackets)" : "doesn't import it";
-  return no(`${dp(by)} is ${scopeOf(by) === scopeOf(t.rel) ? "here" : "above it"} and ${how}`, ground(skip.basis), skip.source);
+  return no(`${dp(by)} is ${beside(by, t.rel) ? "here" : "above it"} and ${how}`, ground(skip.basis), skip.source);
 }
 
 /**
@@ -176,7 +178,11 @@ function onlyIndented(d: Doc, t: Target): boolean {
 
 /** Wrong-case CLAUDE.md beside or above a file Claude Code reads only when there is none. */
 async function wrongCaseClaude(ctx: LoadContext, dir: string): Promise<string | null> {
-  for (let d: string | null = dir; d !== null; d = parentOf(d)) for (const n of (await ctx.files.list(d))?.keys() ?? []) if (/^claude(?:\.local)?\.md$/i.test(n) && n !== "CLAUDE.md" && n !== "CLAUDE.local.md") return join(d, n);
+  for (let d: string | null = dir; d !== null; d = parentOf(d)) for (const n of (await ctx.files.list(d))?.keys() ?? []) if (/^claude(?:\.local)?\.md$/i.test(n) && n !== "CLAUDE.md" && n !== "CLAUDE.local.md") {
+    // With nothing in it, it switches nothing off, on any disk.
+    const doc = await ctx.files.doc(join(d, n));
+    if (!doc || !nothingToLoad(doc)) return join(d, n);
+  }
   return null;
 }
 
@@ -190,12 +196,26 @@ async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind,
   const paths = pathsOf(ctx, t.rel, t.real);
   const inRules = paths.filter((x) => /(?:^|\/)\.claude\/rules\//.test(x));
   if (inRules.length && !inRules.some((x) => x.endsWith(".md")) && !/imported by/.test(v?.detail ?? "")) return no(RULE_ENDING, "tested", TESTED);
-  if (kind === "claude-rule" && t.doc && v?.answer === "yes") {
-    const bad = t.doc.frontmatter.problems.find((x) => x.rule === "frontmatter-yaml");
-    const raw = bad ? rawPaths(t.doc) : null;
-    if (bad && raw !== null) {
-      if (!bad.recovered) return unknown("its frontmatter doesn't parse, so asitis can't say whether paths holds it back");
-      return claudePathsVerdict(ctx, claudePatterns(raw), scopeOf(t.rel), p.cwd, "tested", TESTED);
+  if (inRules.length && t.doc && v?.answer === "yes") {
+    const { how } = claudeOf(t.doc);
+    if (how === "unsure") return unknown("its frontmatter isn't valid YAML, and asitis can't say whether Claude Code reads paths from it");
+    if (how === "failed" && !v.importer) return { ...v, detail: `${v.detail}; its frontmatter can't be read, so any paths in it don't hold it back` };
+  }
+  if (inRules.length && v?.answer === "no" && v.detail.includes(LINKED_OUTSIDE)) return depends(`${v.detail}. That was in claude -p, which never asks to allow external imports; asitis doesn't know if saying yes lets it in`, "tested", TESTED);
+  const by = p.shadowedBy?.get(t.real);
+  if (v?.answer === "no" && by !== undefined && namedInRules(by)) {
+    const doc = await ctx.files.doc(by);
+    if (doc && claudeOf(doc).how === "unsure") return unknown(`${dp(by)} replaces it if it loads at the start, and asitis can't say whether Claude Code reads paths from its frontmatter`);
+  }
+  if (!v && t.doc) {
+    // An import from claude.md or Agents.md: on a Mac or Windows disk that's the real name, on Linux nothing reads it.
+    for (const rel of (ctx.names ?? []).filter((n) => /(?:^|\/)(?:claude(?:\.local)?|agents)\.md$/i.test(n) && !/^(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(baseOf(n))).slice(0, 20)) {
+      const agents = /agents\.md$/i.test(rel);
+      if (agents && ((await countingFiles(ctx.files, within(p.cwd, scopeOf(rel)) ? p.cwd : scopeOf(rel))).length || /(?:^|\/)\.claude\/agents\.md$/i.test(rel))) continue;
+      const dir = scopeOf(rel);
+      const d = within(p.cwd, dir) || within(dir, p.cwd) ? await ctx.files.doc(rel) : null;
+      if (!d || d.file.real === t.real || d.text.trim() === t.doc.text.trim()) continue;
+      if (await bringsIn(ctx.files, rel, t.doc)) return { ...depends(`imported by ${dp(rel)}, which counts as ${agents ? "AGENTS.md" : "CLAUDE.md"} only on a Mac or Windows disk`, "tested", TESTED), importer: rel };
     }
   }
   if (!v && base === "AGENTS.md" && t.doc) {
@@ -204,17 +224,6 @@ async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind,
     }
   }
   return v;
-}
-
-/** The value on a rule's paths line, for frontmatter that doesn't parse; null when there is none. */
-function rawPaths(d: Doc): string | null {
-  for (let i = 1; i < Math.min(d.lines.count, 200); i++) {
-    const l = d.lines.line(i);
-    if (/^---\s*$/.test(l)) break;
-    const m = /^["']?paths["']?\s*:(.*)$/.exec(l);
-    if (m) return m[1]!.trim();
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------- files with no plan entry
@@ -365,12 +374,15 @@ async function wrongCase(ctx: LoadContext, p: LoadPlan, t: Target, want: string)
   if (p.tool === "claude-code" && (kind === "claude-md" || want === "AGENTS.md")) {
     const real = want === "AGENTS.md" ? await countingFiles(ctx.files, onPath ? p.cwd : dir) : [];
     if (real.length) return no(`${dp(real[0]!)} is there, so Claude Code doesn't look for AGENTS.md`, "documented", DOC.claudeAgentsMd);
+    const other = want === "AGENTS.md" ? await wrongCaseClaude(ctx, onPath ? p.cwd : dir) : null;
+    if (other) return no(`on a Mac or Windows disk ${dp(other)} counts as CLAUDE.md and Claude Code reads that instead; on Linux the name has to be ${want}`, "tested", TESTED);
     if (onPath) return depends(linux, "tested", TESTED);
     if (within(dir, p.cwd)) return depends(`${linux}. There it loads once Claude reads or edits a file in ${place(dir)}`, "tested", TESTED);
   }
   if ((p.tool === "codex" && want.startsWith("AGENTS")) || (p.tool === "gemini-cli" && want === "GEMINI.md")) {
     // .claude/agents.md isn't in a folder they look in, in any spelling.
-    if (onPath && within(p.cwd, dirOf(t.rel))) return depends(linux, "documented", p.tool === "codex" ? DOC.codexSource : DOC.geminiDiscovery);
+    if (onPath && !within(p.cwd, dirOf(t.rel))) return no(`${p.tool === "codex" ? "Codex" : "Gemini CLI"} doesn't look in ${place(dirOf(t.rel))}`, "documented", p.tool === "codex" ? DOC.codexAgentsMd : DOC.geminiDiscovery);
+    if (onPath) return depends(linux, "documented", p.tool === "codex" ? DOC.codexSource : DOC.geminiDiscovery);
     if (p.tool === "codex" && !onPath) return no(within(dir, p.cwd) ? "below the start folder; Codex stops at the folder it starts in" : "it isn't on the path from the project root to the start folder", "documented", DOC.codexAgentsMd);
   }
   const never = await byKind(ctx, p, { ...t, rel: join(dirOf(t.rel), want) }, kind);
@@ -392,11 +404,24 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
       const x = await verdict(ctx, p, t);
       v = x.answer === "yes" || x.answer === "later" || x.answer === "depends" ? x : no("a skill has to be a folder with a SKILL.md in it", tool === "claude-code" ? "tested" : "documented", tool === "claude-code" ? TESTED : "https://agentskills.io/specification");
     } else v = await verdict(ctx, p, t);
+    if (v.answer === "unknown" && !t.doc && BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel)) v = unreadLink(p, t) ?? v;
+    if (v.answer === "unknown" && /(?:^|\/)node_modules\//.test(t.rel)) v = unknown("asitis doesn't look inside node_modules");
     // A pattern with no matching file: it can load, but nothing here makes it.
     if (v.answer === "later" && v.matches === 0) v = { ...v, answer: "not-now", detail: `no file matches yet; it loads ${v.detail}` };
     out.push({ tool, ...v });
   }
   return out;
+}
+
+/** An instruction file that's a link to one asitis doesn't read, such as CLAUDE.md to .rules. Claude Code loads it (2.1.357). */
+function unreadLink(p: LoadPlan, t: Target): Verdict | null {
+  const to = path.posix.basename(t.real);
+  if (to === baseOf(t.rel)) return null;
+  const why = `it's a link to ${dp(to)}, and asitis reads only markdown`;
+  if (p.tool !== "claude-code" || !/^CLAUDE(?:\.local)?\.md$/.test(baseOf(t.rel))) return unknown(why);
+  const dir = scopeOf(t.rel);
+  if (within(p.cwd, dir)) return yes(`${START}, unless there's nothing in it; ${why}`, "tested", TESTED);
+  return within(dir, p.cwd) ? later(`when Claude reads or edits a file in ${place(dir)}, unless there's nothing in it; ${why}`, "tested", TESTED) : null;
 }
 
 /** A .md file lying loose in a skills folder, other than one about the folder. */
@@ -425,18 +450,63 @@ const importLine = (fromDir: string, target: string): string => {
   return `@${r}`;
 };
 
+const k0 = (t: Target): Kind => t.doc?.kind.kind ?? classify(t.rel).kind;
+
+/** A file about its folder: README.md, INDEX.md, CONTRIBUTING.md, a template or an example. */
+const aboutFolder = (rel: string): boolean => /^(?:readme|index|contributing|changelog|license|notes|overview|todo|_.*|\..*|.*(?:template|example).*)\.[a-z]+$/i.test(baseOf(rel));
+
+/**
+ * Whether another file names this one, so renaming or moving it would break something. Looks at every steering
+ * file and at the markdown at the top of the project and beside this one. True when one of those can't be read.
+ */
+async function named(ctx: LoadContext, t: Target): Promise<boolean> {
+  const name = baseOf(t.rel);
+  if (ctx.docs.some((d) => d.file.real !== t.real && d.text.includes(name))) return true;
+  for (const dir of new Set(["", "docs", dirOf(t.rel)])) {
+    const pages = [...((await ctx.files.list(dir))?.keys() ?? [])].filter((n) => /\.mdx?$/i.test(n) && join(dir, n) !== t.rel);
+    if (pages.length > 40) return true;
+    for (const n of pages) {
+      const d = await ctx.files.doc(join(dir, n));
+      if (!d || (d.file.real !== t.real && d.text.includes(name))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a file whose name differs only by case is surely meant as instructions, so that a rename can be
+ * suggested. docs/agents.md is a page about agents, in the MkDocs repo for one. So
+ * only at the top of the project or in .claude, with no page header, nothing that names it, nothing already
+ * under the right name, and not beside another spelling of a file an agent would take first.
+ */
+async function meantAs(ctx: LoadContext, t: Target, want: string): Promise<boolean> {
+  const dir = dirOf(t.rel);
+  if (want === "SKILL.md") return !(await ctx.files.hasFile(dir, want));
+  if (dir !== "" && !(dir === ".claude" && want === "CLAUDE.md")) return false;
+  if (!t.doc || t.doc.frontmatter.present || (await named(ctx, t))) return false;
+  const names = [...((await ctx.files.list(dir))?.keys() ?? [])];
+  // A site or a book at the top: its pages have names like these.
+  if (names.some((n) => /^(?:mkdocs\.ya?ml|_config\.ya?ml|book\.toml|_sidebar\.md|conf\.py|docusaurus\.config\.[cm]?[jt]s|SUMMARY\.md)$/.test(n))) return false;
+  if (names.some((n) => n !== baseOf(t.rel) && n.toLowerCase() === want.toLowerCase())) return false;
+  return !(want.startsWith("AGENTS") && (await wrongCaseClaude(ctx, dir)));
+}
+
 async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly WhyRow[], p: LoadPlan | null): Promise<string | undefined> {
   const renameWords = (to: string, verb = "rename it"): string => (pasteable(t.rel) && pasteable(to) ? `${verb}: git mv ${t.rel} ${to} (or mv, if Git doesn't track it yet)` : `${verb} to ${dp(to)} with git mv, or mv if Git doesn't track it yet`);
   const exists = async (rel: string): Promise<boolean> => ctx.files.hasEntry(dirOf(rel), baseOf(rel));
   const claude = rows.find((r) => r.tool === "claude-code");
   const want = wantedName(t.rel);
-  if (want) return renameWords(join(dirOf(t.rel), want));
+  if (want) return (await meantAs(ctx, t, want)) ? renameWords(join(dirOf(t.rel), want)) : undefined;
+  // An instruction file in another tool's folder is that tool's, and a CLAUDE.md there helps nobody.
+  if (/(?:^|\/)\.(?!claude\/)[^/]+\//.test(t.rel) && k0(t) === "agents-md") return undefined;
   if (looseSkill(t)) {
     const to = join(t.rel.slice(0, -3), "SKILL.md");
-    return (await exists(t.rel.slice(0, -3))) ? undefined : `move it to ${dp(to)}, with a name and a description in its frontmatter`;
+    return (await exists(t.rel.slice(0, -3))) || (await named(ctx, t)) ? undefined : `if it's meant as a skill, move it to ${dp(to)}, with a name and a description in its frontmatter`;
   }
   const by = p?.shadowedBy?.get(t.real);
   if (claude?.importer && claude.answer === "unknown" && pasteable(t.rel)) return `put ${importLine(dirOf(claude.importer), t.rel)} on a line of its own in ${dp(claude.importer)}`;
+  // A skill's own AGENTS.md is its reference text; imported from CLAUDE.md it would load in every session.
+  if (k0(t) === "agents-md" && (await ctx.files.inSkill(dirOf(t.rel)))) return undefined;
   if (claude?.answer === "no" && by !== undefined && t.doc) {
     const counting = await countingFiles(ctx.files, within(from, scopeOf(t.rel)) ? from : scopeOf(t.rel));
     const here: Doc[] = [];
@@ -457,21 +527,26 @@ async function fixFor(ctx: LoadContext, t: Target, from: string, rows: readonly 
   }
   const k = t.doc?.kind.kind ?? classify(t.rel).kind;
   const inRules = /(?:^|\/)\.claude\/rules\/(?:[^\n]*\/)?[^/]+$/.test(t.rel);
-  if (inRules && claude?.answer === "no" && /\.(?:md|mdc|markdown|txt)$/i.test(t.rel) && !t.rel.endsWith(".md")) {
+  if (inRules && claude?.answer === "no" && /\.(?:md|mdc|markdown)$/i.test(t.rel) && !t.rel.endsWith(".md")) {
     const to = t.rel.replace(/\.[a-z]+$/i, ".md");
-    return t.rel.toLowerCase() !== to.toLowerCase() && (await exists(to)) ? undefined : renameWords(to);
+    if (aboutFolder(t.rel) || (t.rel.toLowerCase() !== to.toLowerCase() && (await exists(to)))) return undefined;
+    const fm = t.doc?.frontmatter.data;
+    return `${renameWords(to)}${fm && fm["globs"] !== undefined && fm["paths"] === undefined ? ". Write its globs as paths too, or it loads in every session" : ""}`;
   }
-  if ((k === "claude-command" || k === "claude-agent") && !t.rel.endsWith(".md")) return renameWords(t.rel.replace(/\.md$/i, ".md"));
+  if ((k === "claude-command" || k === "claude-agent") && /\.md$/i.test(t.rel) && !t.rel.endsWith(".md")) return renameWords(t.rel.replace(/\.md$/i, ".md"));
   if (/^(?:[^\n]*\/)?\.github\/instructions\//.test(t.rel) && /\.md$/i.test(t.rel) && k === "markdown") {
+    if (aboutFolder(t.rel) || (await named(ctx, t))) return undefined;
     const to = `${t.rel.slice(0, -3)}.instructions.md`;
-    return (await exists(to)) ? undefined : `${renameWords(to)}, and give it an applyTo pattern`;
+    return (await exists(to)) ? undefined : `if Copilot should follow it, ${renameWords(to)}, and give it an applyTo pattern`;
   }
-  if (k === "claude-agent" && claude?.answer === "no" && /has no /.test(claude.detail)) return "give it a name and a description in the frontmatter at the top";
+  if (k === "claude-agent" && claude?.answer === "no" && /has no /.test(claude.detail)) return aboutFolder(t.rel) || (await named(ctx, t)) ? undefined : "if it's meant as a subagent, give it a name and a description in the frontmatter at the top";
   if (k !== "skill" || !t.doc) return undefined;
   const sp = skillPath(t.rel);
   const folder = dirOf(t.rel);
   const name = baseOf(folder);
   if (sp && sp.folder === ".claude/skills" && sp.below.length > 1 && claude?.answer === "no") {
+    // Part of the skill around it, or an example in it.
+    for (let d = dirOf(folder); within(d, join(sp.holder, ".claude/skills")) && d !== join(sp.holder, ".claude/skills"); d = dirOf(d)) if (await ctx.files.hasFile(d, "SKILL.md")) return undefined;
     const to = join(join(sp.holder, ".claude/skills"), name);
     return (await exists(to)) ? undefined : `move the folder ${dp(folder)} to ${dp(to)}`;
   }
@@ -514,8 +589,13 @@ function problemsOf(t: Target): string[] {
  * The path agents reach a file through, when its own path is no place they look: team/deploy.md with
  * .claude/skills/deploy/SKILL.md a link to it. Null when its own path will do.
  */
-function reachedAs(ctx: LoadContext, t: Target): Target | null {
+async function reachedAs(ctx: LoadContext, t: Target): Promise<Target | null> {
   if (t.doc && t.doc.kind.kind !== "markdown") return null;
+  // CLAUDE.md as a link to .rules: not a markdown file, so there's no parsed doc to find it by.
+  if (!t.doc) {
+    const links = (ctx.walk.unlinted ?? []).map((u) => u.path).filter((rel) => rel !== t.rel && BY_NAME[baseOf(rel).toLowerCase()] === baseOf(rel));
+    for (const rel of links.sort((a, b) => Number(baseOf(b) === "CLAUDE.md") - Number(baseOf(a) === "CLAUDE.md"))) if ((await ctx.files.real(rel)) === t.real) return { rel, real: t.real, doc: null };
+  }
   const d = ctx.docs.find((x) => x.file.real === t.real && x.file.rel !== t.rel && x.file.root === ctx.sandbox.primary && x.kind.kind !== "markdown");
   return d ? { rel: d.file.rel, real: t.real, doc: d } : null;
 }
@@ -535,7 +615,7 @@ function insideRepository(ctx: LoadContext): boolean {
 }
 
 export async function why(ctx: LoadContext, asked: Target, from: string, tools: readonly ToolId[]): Promise<WhyReport> {
-  const as = reachedAs(ctx, asked);
+  const as = await reachedAs(ctx, asked);
   const t = as ?? asked;
   const kind = t.doc?.kind.kind ?? classify(t.rel).kind;
   const itself = agentFile(t, kind);

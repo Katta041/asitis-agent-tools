@@ -10,7 +10,8 @@ import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
-import { claudePaths, claudePatterns } from "./claude-paths.js";
+import { claudeFields, type ClaudeFields } from "../claude-fields.js";
+import { claudePatterns, holdsNothing } from "./claude-paths.js";
 
 export const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
@@ -215,8 +216,8 @@ export const nothingWords = (doc: Doc): string => (doc.text.trim() === "" ? "the
 export function nothingToLoad(doc: Doc): boolean {
   let empty = nothing.get(doc.fence);
   if (empty === undefined) {
-    const text = stripBlockComments(doc);
-    empty = (doc.frontmatter.present ? text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)?---[ \t]*(?:\r?\n|$)/, "") : text).trim() === "";
+    const { bodyAt } = claudeOf(doc);
+    empty = withoutComments(doc, bodyAt).trim() === "";
     // 2.1.357 keeps a comment that follows a byte order mark on line 1, and so counts the file.
     if (/^\uFEFF<!--/.test(doc.text)) empty = false;
     nothing.set(doc.fence, empty);
@@ -227,10 +228,11 @@ export function nothingToLoad(doc: Doc): boolean {
 /** One answer per parsed file: lint asks about a CLAUDE.md once for every AGENTS.md below it. */
 const nothing = new WeakMap<object, boolean>();
 
-function withoutComments(doc: Doc): string {
+function withoutComments(doc: Doc, from = 0): string {
   let out = "";
-  let copied = 0;
+  let copied = from;
   for (const c of blockCommentSpans(doc)) {
+    if (c.from < from) continue;
     out += doc.text.slice(copied, c.from);
     copied = c.to;
   }
@@ -440,10 +442,19 @@ export async function countingFiles(files: FileIndex, dir: string): Promise<stri
 /** A CLAUDE.md, CLAUDE.local.md or AGENTS.md inside .claude/rules. Claude Code loads it as a rule like any other. */
 export const namedInRules = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/(?:[^\n]*\/)?(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$/.test(rel);
 
+/** The fields and the text of a file as Claude Code reads them. */
+export const claudeOf = (doc: Doc): ClaudeFields => claudeFields(doc.text, doc.lines);
+
+const held = new WeakMap<object, string[]>();
+
 /** The patterns that make a rule wait for a matching file. None when its paths hold nothing back: no paths, ** alone, a number or a map. */
 export function rulePatterns(doc: Doc): string[] {
-  const patterns = doc.frontmatter.present && doc.frontmatter.data ? claudePatterns(doc.frontmatter.data["paths"]) : [];
-  return claudePaths(patterns).all ? [] : patterns;
+  let out = held.get(doc.lines);
+  if (!out) {
+    const patterns = claudePatterns(claudeOf(doc).data["paths"]);
+    held.set(doc.lines, (out = holdsNothing(patterns) ? [] : patterns));
+  }
+  return out;
 }
 
 /**
@@ -516,7 +527,8 @@ export async function gitRootOf(files: FileIndex, dir: string): Promise<string |
 
 /** Tokens a skill, command or subagent adds to the listing Claude Code shows the model every session. */
 export function skillListingTokens(doc: Doc): number {
-  const d = doc.frontmatter.present ? doc.frontmatter.data : null;
+  const c = claudeOf(doc);
+  const d = c.how === "none" || c.how === "failed" ? null : c.data;
   if (!d || d["disable-model-invocation"] === true) return 0;
   const name = String(d["name"] ?? path.posix.basename(path.posix.dirname(doc.file.rel)));
   const listing = `${String(d["description"] ?? "")} ${String(d["when_to_use"] ?? "")}`.slice(0, VENDOR.skillListingChars);
@@ -524,5 +536,5 @@ export function skillListingTokens(doc: Doc): number {
 }
 
 export function agentListingTokens(doc: Doc): number {
-  return approxTokens(String(doc.frontmatter.data?.["description"] ?? "")) + 4;
+  return approxTokens(String(claudeOf(doc).data["description"] ?? "")) + 4;
 }

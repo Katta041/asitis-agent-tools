@@ -100,7 +100,7 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     tool: "claude-code",
     version: "2.1.357",
     date: "2026-12-28",
-    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead"],
+    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead", "linked-rule-outside"],
   },
 ];
 

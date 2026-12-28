@@ -25,7 +25,8 @@ import { dp } from "../escape.js";
 import { CODEX_SKILL_FILE, implicitInvocationOff } from "../policy/codex-skill.js";
 import { skillTool } from "../skill-fields.js";
 import type { LoadContext } from "./context.js";
-import { chainTo, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
+import type { ClaudeFields } from "../claude-fields.js";
+import { chainTo, claudeOf, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
 import { pluginWords } from "./claude.js";
 import { patternList } from "./glob.js";
 import { claudePaths, deadWords } from "./claude-paths.js";
@@ -83,14 +84,12 @@ interface Item {
   data: Record<string, unknown> | null;
   /** The YAML is there and doesn't parse, so the fields can't be read here. */
   broken: boolean;
-  /** Claude Code still reads it, by quoting the value. */
-  recovered: boolean;
 }
 
 function itemOf(ctx: LoadContext, rel: string, doc: Doc): Item {
   const f = doc.frontmatter;
   const bad = f.problems.filter((p) => p.rule === "frontmatter-yaml" || p.rule === "frontmatter-not-mapping" || p.rule === "frontmatter-too-large");
-  return { rel, doc, paths: pathsOf(ctx, rel, doc.file.real), data: f.present ? f.data : null, broken: bad.length > 0, recovered: bad.some((p) => p.rule === "frontmatter-yaml" && p.recovered === true) };
+  return { rel, doc, paths: pathsOf(ctx, rel, doc.file.real), data: f.present ? f.data : null, broken: bad.length > 0 };
 }
 
 function patternVerdict(ctx: LoadContext, who: string, patterns: string[], bases: string[], ground: "documented" | "tested", source: string): Verdict {
@@ -103,8 +102,9 @@ export const patternWords = (patterns: readonly string[]): string => `${patterns
 
 /** A rule or skill with paths, for a session started in `start`. */
 export function claudePathsVerdict(ctx: LoadContext, patterns: readonly string[], base: string, start: string, g: Ground, source: string, through = ""): Verdict {
+  const m = countClaude(ctx, patterns, base, start, true);
+  if (m.gaveUp) return { ...unknown("its paths are more than asitis works out, so it can't say which files they match"), patterns, matches: null };
   const c = claudePaths(patterns);
-  const m = countClaude(ctx, patterns, base, start);
   if (c.unsure.length) return { ...unknown(`asitis doesn't know which files Claude Code matches with ${patternWords(c.unsure)}`), patterns, matches: null };
   if (c.lines.every((l) => l.negated)) return no(c.dead.length ? `paths ${c.dead.slice(0, 2).map(deadWords).join("; ")}` : "its paths name no files to match, only comments or files to leave out", "tested", TESTED);
   const inside = start !== "" && within(start, base) ? ` in ${place(start)}` : "";
@@ -141,12 +141,15 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
   if (at.at === "above") return no(`it's above ${place((await gitRootOf(ctx.files, cwd)) ?? "")}, the Git root; Claude Code looks for ${what}s up to there and no further`, T, TESTED);
   if (at.at === "sibling") return no(`it's in ${place(at.holders[0] ?? "")}, which is not the start folder, above it or below it`, "documented", DOC.claudeSkills);
   if (at.at === "nested" && what !== "skill") return no(`it's in ${place(at.holders[0] ?? "")}, below the start folder; Claude Code takes ${what}s from the start folder and the folders above it`, T, TESTED);
-  const data = it.data;
+  const f = claudeOf(it.doc);
+  const data = f.data;
+  const filled = (v: unknown): boolean => typeof v === "string" && v.trim() !== "";
+  if (f.tooLarge) return no("its frontmatter is over 64 KB, and Claude Code skips such a file", T, TESTED);
+  if (f.how === "unsure") return unknown("its frontmatter isn't valid YAML, and asitis can't say what Claude Code reads from it");
   if (what === "subagent") {
-    if (it.broken && !it.recovered) return no("its frontmatter doesn't parse, and a subagent needs a name and a description", T, TESTED);
-    if (!it.recovered && (!data || !text(data["name"]) || !text(data["description"]))) return no(`its frontmatter has no ${data && text(data["name"]) ? "description" : data && text(data["description"]) ? "name" : "name and description"}, and Claude Code skips a subagent without both`, T, TESTED);
+    if (f.how === "failed") return no("its frontmatter doesn't parse, and a subagent needs a name and a description", T, TESTED);
+    if (!filled(data["name"]) || !filled(data["description"])) return no(`its frontmatter has no ${filled(data["name"]) ? "description" : filled(data["description"]) ? "name" : "name and description"}${f.how === "none" && it.doc.text.trimStart().startsWith("---") ? " Claude Code can see (it has to start on line 1 and end with ---)" : ""}, and Claude Code skips a subagent without both`, T, TESTED);
   }
-  if (it.doc.frontmatter.problems.some((p) => p.rule === "frontmatter-too-large")) return no("its frontmatter is over 64 KB or never closes, and Claude Code skips such a file", T, TESTED);
   // The folder name (or file name) is the item's name.
   const claudePath = it.paths.find((p) => /(?:^|\/)\.claude\/(?:skills|commands|agents)\//.test(p)) ?? it.rel;
   const tail = claudePath.slice(claudePath.lastIndexOf(".claude/"));
@@ -157,11 +160,11 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
       const by = await nearer(ctx, cwd, h, tail, it.doc.file.real);
       if (by) return no(`${dp(by)} has the same name and is nearer the start folder, so it wins`, T, TESTED);
     }
-    if (what === "subagent" && data) {
-      const same = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.real !== it.doc.file.real && text(d.frontmatter.data?.["name"]) === text(data["name"]) && (plan.items?.get(d.file.real)?.at === "yes") && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.every((mine) => h !== mine && within(h, mine))));
+    if (what === "subagent") {
+      const same = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.real !== it.doc.file.real && text(claudeOf(d).data["name"]) === text(data["name"]) && (plan.items?.get(d.file.real)?.at === "yes") && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.every((mine) => h !== mine && within(h, mine))));
       if (same) return no(`${dp(same.file.rel)} has the same name and is nearer the start folder, so it wins`, T, TESTED);
       // In one folder only one of them is listed, and no doc says which. In three runs it was the last by path.
-      const twin = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.rel.endsWith(".md") && d.file.real !== it.doc.file.real && text(d.frontmatter.data?.["name"]) === text(data["name"]) && text(d.frontmatter.data?.["description"]) !== "" && plan.items?.get(d.file.real)?.at === "yes" && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.includes(h)));
+      const twin = ctx.docs.find((d) => d.kind.kind === "claude-agent" && d.file.rel.endsWith(".md") && d.file.real !== it.doc.file.real && text(claudeOf(d).data["name"]) === text(data["name"]) && text(claudeOf(d).data["description"]) !== "" && plan.items?.get(d.file.real)?.at === "yes" && plan.items!.get(d.file.real)!.holders.some((h) => at.holders.includes(h)));
       if (twin) return depends(`${dp(twin.file.rel)} has the same name, Claude Code loads only one of them, and its docs don't say which`, T, TESTED);
     }
   }
@@ -170,22 +173,34 @@ async function claudeItemRow(ctx: LoadContext, cwd: string, plan: LoadPlan, it: 
     for (const h of chainTo(cwd)) if ((git === null || within(h, git)) && (await ctx.files.hasFile(join(h, `.claude/skills/${name}`), "SKILL.md"))) return no(`the skill ${dp(join(h, `.claude/skills/${name}/SKILL.md`))} has the same name, and the skill wins`, T, TESTED);
   }
   const who = name.length <= 80 && /^[\w.:-]+$/.test(name) ? `/${name}` : `/ and its name`;
-  if (data && what !== "subagent" && on(data["disable-model-invocation"])) {
+  if (what !== "subagent" && on(data["disable-model-invocation"])) {
     if (off(data["user-invocable"])) return no("disable-model-invocation and user-invocable: false together leave nobody who can use it", T, TESTED);
     return depends(`only when you type ${who}; disable-model-invocation keeps it out of Claude's list`, T, TESTED);
   }
   const patterns = what === "skill" ? rulePatterns(it.doc) : [];
   if (at.at === "nested") {
     const h = at.holders[0]!;
-    return later(`${LISTED.replace("when a session starts", `once Claude reads or edits a file in ${place(h)}`)}`, T, TESTED);
+    const v = listed(it, what, f, filled(data["description"]));
+    const when = `once Claude reads or edits a file in ${place(h)}`;
+    return later(v.detail.startsWith("but ") ? `${when}, ${v.detail}` : v.detail.replace("when a session starts", when), T, TESTED);
   }
   // A skill's paths count from the start folder, wherever the skill is (2.1.357).
   if (patterns.length) return claudePathsVerdict(ctx, patterns, cwd, cwd, "tested", TESTED);
-  if (what === "skill" && !it.doc.frontmatter.present && !it.doc.frontmatter.problems.length) return yes(`${LISTED}; it has no frontmatter, so the first line of the text stands in for the description`, T, TESTED);
-  if (it.broken && !it.recovered && what !== "subagent") return yes(`${LISTED}; its frontmatter can't be read, so the first line of the text stands in for the description`, T, TESTED);
-  if (what === "skill" && it.doc.frontmatter.problems.some((p) => p.rule === "frontmatter-not-line-1" || p.rule === "frontmatter-unclosed")) return yes("but only its name: the frontmatter has to start on line 1 and end with ---, so Claude doesn't see the description", T, TESTED);
-  if (what === "skill" && data && off(data["user-invocable"])) return yes(`${LISTED}; user-invocable: false hides it from your / menu`, T, TESTED);
+  return listed(it, what, f, filled(data["description"]));
+}
+
+/** What Claude's list shows for an item that loads at the start: its description, its first line, or only its name. */
+function listed(it: Item, what: "skill" | "command" | "subagent", f: ClaudeFields, described: boolean): Verdict {
+  const { data } = f;
+  const T = "tested" as const;
   if (what === "skill" && it.doc.text.trim() === "") return yes("but the file is empty, so only its name is listed", T, TESTED);
+  if (what !== "subagent") {
+    const first = "so the first line of the text stands in for the description";
+    if (f.how === "none") return yes(/^(?:---|<!--)/.test(it.doc.text.trimStart()) ? "but only its name: the frontmatter has to start on line 1 and end with ---, so Claude doesn't see the description" : `${LISTED}; it has no frontmatter, ${first}`, T, TESTED);
+    if (f.how === "failed") return yes(`${LISTED}; its frontmatter can't be read, ${first}`, T, TESTED);
+    if (what === "skill" && !described && typeof data["description"] !== "number" && typeof data["description"] !== "boolean") return yes(`${LISTED}; it has no description, ${first}`, T, TESTED);
+  }
+  if (what === "skill" && off(data["user-invocable"])) return yes(`${LISTED}; user-invocable: false hides it from your / menu`, T, TESTED);
   return yes(LISTED, T, TESTED);
 }
 

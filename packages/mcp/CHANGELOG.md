@@ -5,7 +5,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ## [Unreleased]
 
 ### Added
-- `asitis why <file>` and `load_plan`'s optional `file` input. `load/why.ts` maps a plan's steps and skipped entries to yes, later, depends, no or unknown; `load/why-items.ts` covers skills, commands and subagents. A file with no plan entry is unknown unless there's a doc, source file or run behind a "no". `LoadPlan` gained `items` and `shadowedBy`, which no other output shows.
+- `asitis why <file>` and `load_plan`'s optional `file` input. `load/why.ts` maps a plan's steps and skipped entries to yes, later, not now, depends, no or unknown; `load/why-items.ts` covers skills, commands and subagents. A file with no plan entry is unknown unless there's a doc, source file or run behind a "no". `LoadPlan` gained `items` and `shadowedBy`, which no other output shows.
 - `agent-name-duplicate` (warning): different files with one `name` under the same `.claude/agents` folder. Names are compared as written. Skips exact copies, nested folders and files with no name or description.
 - `claude-permission-rule-dead`: a `*` before a trailing `:*` in a Bash rule, one leading slash before a system folder (`/etc`, `/Users`) the project doesn't have, in `deny` and `ask` only, and `$HOME` or `$CLAUDE_PROJECT_DIR` in a path rule. Allow rules get no ready-made replacement.
 
@@ -19,6 +19,10 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - Claude Code `paths` have their own matcher, `load/claude-paths.ts`, checked against 208 patterns run in 2.1.357 (`test/data/claude-paths-2.1.357.json`). They're .gitignore lines counted from the folder that holds `.claude`, for files in the start folder or below; a skill's count from the start folder. `load/glob.ts` is for Cursor, Copilot and Kiro only, and a leading `./` there is now unknown instead of stripped.
 - `path-rule-matches-nothing` reports a Claude Code pattern that can't match anything (`./`, `..`, `//`) even beside one that works, and in a root skill's `paths`. It no longer says to delete the file. A pattern the runs don't settle gets no finding.
 - Empty rules, imported files and AGENTS.md files are skipped entries in the Claude Code plan, and several comments on one line are stripped the way 2.1.357 does it.
+- `claude-fields.ts` reads frontmatter the way 2.1.357 does, for Claude Code's own files only: `test/data/claude-frontmatter-2.1.357.json` has the runs. Other tools still get the strict parse. YAML the runs don't settle is `unknown` in `why`, which includes some values in files with CRLF line ends.
+- Brace patterns had no limit on the text they make: 100 rules of 50 patterns could run node out of memory in every command and take the MCP server with it. Expansion is counted before it's done, a rule's list shares Claude Code's 1,000, and a run has its own cap on compiled lines and matching steps (`load/match.ts`). Empty alternatives (`src/{a,}.ts`) are kept.
+- `why` suggests a rename only for a file at the top of the project or in `.claude`, with no frontmatter and nothing that names it. It used to tell people to rename `docs/agents.md`.
+- `CLAUDE.md` as a link to a file that isn't markdown (`.rules`) loads, so `why` says yes for both.
 - `load_plan` with a `file` in a second allowed folder is an error. It used to answer for the first folder.
 - The Claude Code load model follows eight things seen on 2.1.357 (the list at the top of `load/claude.ts`). `loads`, `budget`, the drift checks and `why` share it: `claudeFilesIn`, `countingRules` and `rulePatterns` in `load/files.ts`.
 

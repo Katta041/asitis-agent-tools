@@ -199,3 +199,77 @@ describe("why, loads and lint agree on paths", () => {
     expect(f.map((x) => x.path).sort()).toEqual([".cursor/rules/a.mdc", ".github/instructions/a.instructions.md"]);
   });
 });
+
+/** Blank parts in braces: the first file read that brought the rule in, in this order (2.1.357, 28 December 2026). */
+const BLANKS: Array<{ order: string[]; got: Array<[string, string | null]> }> = [
+  { order: ["other/c.txt", "a.ts", "src/.ts", "src/a", "src/b.ts", "src/a.ts"], got: [["src/a{,x}.ts", "src/a.ts"], ["src/{a,}.ts", "src/.ts"], ["src{,/x}/a.ts", "src/a.ts"], ["{,src/}a.ts", "a.ts"], ["src/a.ts{,}", "src/a.ts"], ["{src,}/**", "src/.ts"], ["{,src}/**", "src/.ts"], ["src/{ a,b}.ts", "src/b.ts"], ["{src,,lib}/a.ts", "a.ts"], ["src/{q,}/a.ts", null], ["src/{a,b ,c}.ts", "src/b.ts"], ["{src}/a.ts", "src/a.ts"], ["src/a.{ts,}", "src/a.ts"], ["{,src/**}", "src/.ts"], ["{**,src}", "other/c.txt"], ["{**}", "launch"], ["{**,**/**}", "launch"], ["src/a{,,}.ts", "src/a.ts"], ["{,}", "launch"], ["{,}src/a.ts", "src/a.ts"], ["src/{a}{,}.ts", "src/a.ts"], ["{src/a.ts,}", "src/a.ts"], ["{{src},}/a.ts", "a.ts"], ["src/{a,b}{,.bak}.ts", "src/b.ts"], ["{q,src/{a,}}.ts", "src/.ts"]] },
+  { order: ["other/c.txt", "src/a.ts", "lib/a.ts", "src/ a.ts", " src/a.ts", "src/ .ts"], got: [["{x, src}/a.ts", "src/a.ts"], ["{src ,x}/a.ts", "src/a.ts"], ["src/{ a}.ts", "src/a.ts"], ["src/{q, a}.ts", "src/a.ts"], ["{x, src/a.ts}", "src/a.ts"], ["{x,src/a.ts }", "src/a.ts"], ["src/{q, }.ts", null], ["{ src/a.ts,x}", "src/a.ts"], ["{src/a.ts, x}", "src/a.ts"], ["src/{q,{r, a}}.ts", "src/a.ts"], ["{x,lib}/{q, a}.ts", "lib/a.ts"]] },
+];
+test("blank parts and spaces in braces", () => {
+  const wrong: string[] = [];
+  for (const { order, got } of BLANKS) for (const [p, first] of got) {
+    const c = claudePaths(claudePatterns([p]));
+    expect(c.unsure, p).toEqual([]);
+    const mine = c.all ? "launch" : (order.find((f) => claudeMatches(c, f, steps())) ?? null);
+    if (mine !== first) wrong.push(`${p}: ${mine}, Claude Code ${first}`);
+  }
+  expect(wrong).toEqual([]);
+});
+
+describe("Claude Code's limit of 1,000 expanded patterns", () => {
+  const many = (n: number, x = "a"): string => `{${Array.from({ length: n }, (_, i) => `${x}${i}`).join(",")}}`;
+  const five12 = `{a,b}${"{c,d}".repeat(8)}`;
+  // Each run in 2.1.357: does src/a.ts bring the rule in?
+  test.each<[string, string[], boolean]>([
+    ["1,000 in one", [`{src,${many(999).slice(1)}/**`], true],
+    ["1,001 in one", [`{src,${many(1000).slice(1)}/**`], false],
+    ["1,001, and a plain one", [`${many(1001)}/**`, "src/**"], true],
+    ["1,000 and then 2", [`${many(1000)}/**`, "{src,lib}/**"], false],
+    ["999 and then 2", [`${many(999)}/**`, "{src,lib}/**"], false],
+    ["998 and then 2", [`${many(998)}/**`, "{src,lib}/**"], true],
+    ["1,000 and then a group of one", [`${many(1000)}/**`, "{src}/**"], false],
+    ["one over the limit uses none of it", [`${many(600)}/**`, `${many(600, "b")}/x`, "{src,lib}/**"], true],
+    ["the same one twice counts twice", [`{${"q,".repeat(998)}q}/x`, "{src,lib}/**"], false],
+    ["groups multiply", [`${five12}/x`, `${five12}/x`, "{src,lib}/**"], true],
+    ["plain ones don't count", [...Array.from({ length: 1500 }, (_, i) => `d${i}/**`), "{src,lib}/**"], true],
+  ])("%s", (_, patterns, loads) => {
+    const c = claudePaths(patterns);
+    expect(c.unsure).toEqual([]);
+    expect(c.all).toBe(false);
+    expect(claudeMatches(c, "src/a.ts", steps())).toBe(loads);
+  });
+  test("lint and why say so", async () => {
+    const cwd = repo({ ".claude/rules/a.md": rule(`"{src,${many(1000).slice(1)}/**"`), "src/a.ts": "" });
+    expect((await why(cwd, ".claude/rules/a.md")).answer).toBe("no");
+    expect((await dead(cwd))[0]!.message).toMatch(/past 1,000 patterns/);
+  });
+});
+
+describe("asitis' own limits", () => {
+  const TEN = "{a,b,c,d,e,f,g,h,i,j}";
+  const names = Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`packages/some-long-name-${i % 40}/source/folder/file-${i}.ts`, ""]));
+  test("hundreds of rules that expand to the limit: every command answers, and says what it didn't check", async () => {
+    const files: Record<string, string> = { ...names, ".claude/rules/zz.md": rule('"packages/**"'), ".claude/rules/aa.md": rule('"src/**"') };
+    for (let r = 0; r < 150; r++) files[`.claude/rules/h${String(r).padStart(3, "0")}.md`] = `---\npaths:\n${Array.from({ length: 50 }, (_, i) => `  - "${TEN}${TEN}${TEN}/x${r}_${i}/**"\n`).join("")}---\nx\n`;
+    const cwd = repo(files);
+    const t0 = performance.now();
+    const all = await lint(cwd);
+    expect((await cli(cwd, ["loads"])).code).toBe(0);
+    expect((await cli(cwd, ["budget"])).code).toBe(0);
+    // A rule that's fine is answered whatever the others hold.
+    expect(await why(cwd, ".claude/rules/zz.md")).toMatchObject({ answer: "later", matches: 1500 });
+    expect(performance.now() - t0).toBeLessThan(20_000);
+    expect(all.filter((f) => /didn't check whether these paths/.test(f.message)).length).toBeGreaterThan(50);
+    expect((await cli(cwd, ["loads", "--tool", "claude-code"])).out).toMatch(/stopped counting/);
+  }, 60_000);
+  test("a pattern that's too long to work out: Can't tell, and lint says it wasn't checked", async () => {
+    const cwd = repo({ ".claude/rules/a.md": rule(`"${`{${"abcdefghij".repeat(5)},b}`.repeat(9)}${"w".repeat(700)}/**"`), "src/a.ts": "" });
+    expect((await why(cwd, ".claude/rules/a.md")).answer).toBe("unknown");
+    expect((await dead(cwd)).map((f) => f.message).join()).toMatch(/didn't check/);
+  });
+  test("deep and unbalanced braces", () => {
+    const t0 = performance.now();
+    for (const p of ["{".repeat(900), `${"{a,".repeat(200)}b${"}".repeat(200)}`, "{a,b}".repeat(180), `${"{,".repeat(300)}`, "}{".repeat(400), `{${"{a,b},".repeat(120)}}`]) claudePaths([p, p, p]);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});

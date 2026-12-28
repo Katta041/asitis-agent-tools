@@ -24,10 +24,10 @@ import { inTestTree, notProjectInstructions } from "../places.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { gitignored } from "../refs.js";
-import { dirOf, namedInRules, FileIndex, importTargets, parentOf } from "../load/files.js";
+import { claudeOf, dirOf, namedInRules, FileIndex, importTargets, parentOf } from "../load/files.js";
 import { patternList } from "../load/glob.js";
 import { kiroPatterns } from "../load/kiro-refs.js";
-import { claudePaths, claudePatterns, deadWords, type ClaudePaths } from "../load/claude-paths.js";
+import { claudePaths, claudePatterns, deadWords, holdsNothing, type ClaudePaths } from "../load/claude-paths.js";
 import { countClaude, countMatches } from "../load/match.js";
 import { emitGroup, lineSimilarity, rulesOf, type Pending, type Rules } from "./drift.js";
 
@@ -172,11 +172,11 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
   let empty: Set<string> | null = null; // filled at the first dead rule
   for (const d of ctx.docs) {
     if (ctx.deadline.expired) return;
-    if (d.file.root.extra || !d.frontmatter.present || !d.frontmatter.data) continue;
+    if (d.file.root.extra) continue;
     const rel = d.file.rel;
     // A template or example rule is written for the project it gets copied into.
     if (inTestTree(rel) || (d.kind.kind !== "skill" && (notProjectInstructions(rel) || (await files.inSkill(dirOf(rel)))))) continue;
-    const data = d.frontmatter.data;
+    const data = d.frontmatter.present ? d.frontmatter.data : null;
     let key: string;
     let tool: string;
     let base: string[];
@@ -186,7 +186,18 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       return at <= 0 ? "" : rel.slice(0, at - 1);
     };
     if (d.kind.kind === "claude-rule" || namedInRules(rel) || (d.kind.kind === "skill" && /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(rel))) {
-      const written = claudePatterns(data["paths"]);
+      const written = claudePatterns(claudeOf(d).data["paths"]);
+      if (!written.length || holdsNothing(written)) continue;
+      if (countClaude(source, written, holder(".claude"), "").gaveUp) {
+        ctx.report(d.path, {
+          severity: "info",
+          rule: "path-rule-matches-nothing",
+          message: "asitis didn't check whether these paths match anything: there's more to match than it does in one run. Fewer or shorter patterns in the rules would let it",
+          line: keyLine(d, "paths"),
+          fingerprintText: "paths: not checked",
+        });
+        continue;
+      }
       const c = claudePaths(written);
       if (reportDead(ctx, d, written, c) || d.kind.kind === "skill" || c.all || c.unsure.length) continue;
       claude = c;
@@ -194,7 +205,8 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       tool = "Claude Code loads this rule only when it reads a matching file, so it doesn't load now";
       // Claude Code memory docs: patterns are relative to the folder that holds .claude.
       base = [holder(".claude")];
-    } else if (d.kind.kind === "cursor-rule") {
+    } else if (!data) continue;
+    else if (d.kind.kind === "cursor-rule") {
       if (data["alwaysApply"] === true || data["alwaysApply"] === "true") continue;
       key = "globs";
       tool = "Cursor attaches this rule only when a matching file is in context, so it doesn't attach by itself now";
@@ -217,7 +229,7 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
       base = [holder(".kiro"), ""];
     } else continue;
     const kiro = d.kind.kind === "kiro-steering";
-    const patterns = claude ? claude.written : kiro ? kiroPatterns(data[key]) : patternList(data[key]);
+    const patterns = claude ? claude.written : kiro ? kiroPatterns(data![key]) : patternList(data![key]);
     if (!patterns.length || !whole) continue;
     const other = claude ? null : countMatches(source, patterns, base);
     const m = other ?? countClaude(source, patterns, base[0]!, "");
