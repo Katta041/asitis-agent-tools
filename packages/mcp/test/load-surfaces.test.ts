@@ -164,7 +164,7 @@ describe("asitis loads", () => {
     const root = temp(MONO);
     for (const [args, msg] of [
       [["loads", "nope"], /asitis: nope: folder not found/],
-      [["loads", "CLAUDE.md"], /not a folder/],
+      [["loads", "CLAUDE.md"], /^asitis: CLAUDE\.md: not a folder; to see which agents load this file, run npx -y asitis why CLAUDE\.md\n$/],
       [["loads", "--tool", "vim"], /--tool takes claude-code, codex, gemini-cli, cursor, grok-tui, copilot or kiro/],
       [["loads", "a", "b"], /at most one folder/],
       [["budget", "--tool", "codex"], /--tool only applies to asitis loads/],

@@ -5,8 +5,12 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ## [Unreleased]
 
 ### Added
+- `asitis why <file>` and `load_plan`'s optional `file` input. `load/why.ts` maps a plan's steps and skipped entries to yes, later, depends, no or unknown; `load/why-items.ts` covers skills, commands and subagents. A file with no plan entry is unknown unless there's a doc, source file or run behind a "no". `LoadPlan` gained `items` and `shadowedBy`, which no other output shows.
 - `agent-name-duplicate` (warning): different files with one `name` under the same `.claude/agents` folder. Names are compared as written. Skips exact copies, nested folders and files with no name or description.
 - `claude-permission-rule-dead`: a `*` before a trailing `:*` in a Bash rule, one leading slash before a system folder (`/etc`, `/Users`) the project doesn't have, in `deny` and `ask` only, and `$HOME` or `$CLAUDE_PROJECT_DIR` in a path rule. Allow rules get no ready-made replacement.
+
+### Changed
+- `asitis loads <file>` points to `asitis why <file>`.
 
 ### Fixed
 - False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.

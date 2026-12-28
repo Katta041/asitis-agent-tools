@@ -237,6 +237,9 @@ export function globMatches(g: CompiledGlob, base: string, rel: string, budget: 
   }
 }
 
+/** paths that hold nothing back: Claude Code 2.1.357 loads a rule or lists a skill with only ** at launch. It waits for a match with **\/*. */
+export const matchesAll = (patterns: readonly string[]): boolean => patterns.length > 0 && patterns.every((p) => p === "**" || p === "/**");
+
 /** Splits a frontmatter value (YAML list, or a comma-separated string) into patterns. Commas inside braces stay. */
 export function patternList(v: unknown): string[] {
   const out: string[] = [];

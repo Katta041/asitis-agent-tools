@@ -196,6 +196,12 @@ export function stripBlockComments(doc: Doc): string {
   return s.text;
 }
 
+/** Whether Claude Code finds nothing to load in it: it strips frontmatter and HTML comments first. */
+export function nothingToLoad(doc: Doc): boolean {
+  const text = stripBlockComments(doc);
+  return (doc.frontmatter.present ? text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\n)?---[ \t]*(?:\r?\n|$)/, "") : text).trim() === "";
+}
+
 function withoutComments(doc: Doc): string {
   let out = "";
   let copied = 0;

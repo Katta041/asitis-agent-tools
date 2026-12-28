@@ -4,14 +4,18 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-More config that doesn't do what it looks like. Every case below was run in Claude Code 2.1.357 first.
+More config that doesn't do what it looks like. Every lint case below was run in Claude Code 2.1.357 first.
 
 ### Added
+- `asitis why <file>`: does each agent load this file, when, and if not, what's stopping it. Works for instruction files, rules, skills, commands and subagents, and for a README that a CLAUDE.md imports. It says "Can't tell" where I have neither docs nor a test, and prints the fix when the cause is clear. `--from <dir>` asks for a session started somewhere else. In MCP clients it's the `file` input of `load_plan`.
 - `agent-name-duplicate`: two different subagents in one `.claude/agents` folder with the same `name`. Claude Code loads one of them. Exact copies aren't flagged.
 - `claude-permission-rule-dead` finds three more kinds of rule (with `--include config`):
   - `Bash(git push * main:*)`. With `:*` at the end, the earlier `*` only matches a real asterisk, so as a deny rule it let `git push origin main` through.
   - `Read(/etc/**)` in `deny` or `ask`. In project settings that's an `etc` folder in the project, not the system one; `Read(//etc/**)` covers that. It stays quiet when the project has the folder.
   - `Read($HOME/.ssh/**)` and `Read($CLAUDE_PROJECT_DIR/**)`. Variables aren't expanded in rules.
+
+### Changed
+- `asitis loads AGENTS.md` still stops with an error, since it wants a folder, but the message now gives the `asitis why` command for that file.
 
 ### Fixed
 - `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.

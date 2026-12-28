@@ -68,6 +68,19 @@ export interface LoadsArgs {
   allowBroadRoot: boolean;
 }
 
+export interface WhyArgs {
+  command: "why";
+  /** The file asked about, as given (relative to the current folder). */
+  file: string;
+  /** --from: the folder a session starts in (default: the root). */
+  from: string | undefined;
+  root: string | undefined;
+  tools: string[];
+  format: "text" | "json";
+  maxFileBytes: number | undefined;
+  allowBroadRoot: boolean;
+}
+
 export interface SendsArgs {
   command: "sends";
   /** The folder to scan, as given (default: the current folder). */
@@ -85,7 +98,7 @@ export const SENDS_FAIL_ON: readonly SendsFailOn[] = ["high", "medium", "info", 
 
 export const LOADS_TOOLS = ["claude-code", "codex", "gemini-cli", "cursor", "grok-tui", "copilot", "kiro"] as const;
 
-export type Parsed = LintArgs | BudgetArgs | LoadsArgs | SendsArgs | { command: "help"; topic?: "lint" | "budget" | "loads" | "sends" } | { command: "version" };
+export type Parsed = LintArgs | BudgetArgs | LoadsArgs | WhyArgs | SendsArgs | { command: "help"; topic?: "lint" | "budget" | "loads" | "why" | "sends" } | { command: "version" };
 
 /** "error, warning, note or never". */
 const orList = (xs: readonly string[]): string => `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
@@ -174,6 +187,7 @@ export function parse(argv: string[]): Parsed {
         "allow-broad-root": { type: "boolean" },
         "fail-on-hidden-security": { type: "boolean" },
         tool: { type: "string", multiple: true },
+        from: { type: "string", multiple: true },
         badge: { type: "boolean" },
         notes: { type: "boolean" },
         "allow-partial": { type: "boolean" },
@@ -194,17 +208,18 @@ export function parse(argv: string[]): Parsed {
   const { values: v, positionals } = parsed;
   if (v.help) {
     const topic = positionals[0];
-    return topic === "lint" || topic === "budget" || topic === "loads" || topic === "sends" ? { command: "help", topic } : { command: "help" };
+    return topic === "lint" || topic === "budget" || topic === "loads" || topic === "why" || topic === "sends" ? { command: "help", topic } : { command: "help" };
   }
   if (v.version) return { command: "version" };
   const [command, ...rest] = positionals;
-  if (command === undefined) throw new UserError("no command given; run asitis lint, asitis budget, asitis loads, asitis sends or asitis --help");
+  if (command === undefined) throw new UserError("no command given; run asitis lint, asitis budget, asitis loads, asitis why, asitis sends or asitis --help");
 
   const root = single("--root", v.root);
   const maxFileBytes = maxFileMb(single("--max-file-mb", v["max-file-mb"]));
   const allowBroadRoot = !!v["allow-broad-root"];
 
-  if (command !== "loads" && v.tool?.length) throw new UserError("--tool only applies to asitis loads");
+  if (command !== "loads" && command !== "why" && v.tool?.length) throw new UserError("--tool only applies to asitis loads and asitis why");
+  if (command !== "why" && v.from?.length) throw new UserError(`--from only applies to asitis why${command === "loads" ? "; asitis loads takes the folder as its argument" : ""}`);
   if (command !== "budget" && v["if-contains"]?.length) throw new UserError("--if-contains only applies to asitis budget");
   if (command !== "budget" && (v.base?.length || v.head?.length)) throw new UserError(`--${v.base?.length ? "base" : "head"} only applies to asitis budget`);
   if (command !== "sends") {
@@ -212,7 +227,7 @@ export function parse(argv: string[]): Parsed {
     if (v.all && command !== "loads") throw new UserError("--all only applies to asitis loads and asitis sends");
   }
   if (command === "sends") return sendsArgs(v as Values, rest);
-  if (command === "budget" || command === "loads") {
+  if (command === "budget" || command === "loads" || command === "why") {
     for (const [flag, given] of [
       ["--fail-on", v["fail-on"]],
       ["--config", v.config],
@@ -230,8 +245,9 @@ export function parse(argv: string[]): Parsed {
     if (v["allow-partial"]) throw new UserError("--allow-partial only applies to asitis lint");
     if (v.badge) throw new UserError("--badge only applies to asitis lint");
     if (v.notes) throw new UserError("--notes only applies to asitis lint");
-    if (command === "loads") {
-      if (rest.length > 1) throw new UserError("asitis loads takes at most one folder, the one a session starts in");
+    if (command === "loads" || command === "why") {
+      if (command === "loads" && rest.length > 1) throw new UserError("asitis loads takes at most one folder, the one a session starts in");
+      if (command === "why" && rest.length !== 1) throw new UserError(rest.length ? "asitis why takes one file at a time" : "asitis why needs a file, for example asitis why AGENTS.md");
       const tools: string[] = [];
       for (const t of (v.tool ?? []).flatMap((x) => x.split(","))) {
         const k = t.trim();
@@ -240,6 +256,7 @@ export function parse(argv: string[]): Parsed {
         if (!tools.includes(k)) tools.push(k);
       }
       const format = pick("--format", single("--format", v.format), ["text", "json"] as const, "text");
+      if (command === "why") return { command: "why", file: rest[0]!, from: single("--from", v.from), root, tools, format, maxFileBytes, allowBroadRoot };
       if (v.all && format !== "text") throw new UserError("--all only applies to --format text");
       return { command: "loads", dir: rest[0], root, tools, all: !!v.all, format, maxFileBytes, allowBroadRoot };
     }
@@ -265,7 +282,7 @@ export function parse(argv: string[]): Parsed {
       allowBroadRoot,
     };
   }
-  if (command !== "lint") throw new UserError(`unknown command ${shown(command)}; the commands are lint, budget, loads and sends`);
+  if (command !== "lint") throw new UserError(`unknown command ${shown(command)}; the commands are lint, budget, loads, why and sends`);
 
   const format = pick("--format", single("--format", v.format), FORMATS, "text");
   const writeBaseline = !!v["write-baseline"];

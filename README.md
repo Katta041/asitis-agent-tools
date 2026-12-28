@@ -90,6 +90,25 @@ Codex: about 8.2k tokens at launch from 2 files; 1 file cut
 
 One person's CLAUDE.local.md is enough to stop Claude Code reading the team's AGENTS.md, `See (@guide.md) for the review checklist` imports nothing because of the parentheses, and Codex cuts the API package's AGENTS.md after 6,332 of its 9,135 bytes. None of that shows on GitHub. `asitis lint` checks the whole repo the same way: vendor size limits, broken `@imports`, rules that contradict each other, instructions hidden in HTML comments or invisible characters, and SKILL.md frontmatter.
 
+To ask about one file, there's `asitis why`. In a repo with an AGENTS.md and a CLAUDE.md that doesn't mention it:
+
+```text
+$ npx -y asitis why AGENTS.md
+AGENTS.md, for a session started in the project root:
+
+Claude Code   No           CLAUDE.md is here and doesn't import it
+Codex         Yes          when a session starts
+Gemini CLI    No           Gemini CLI reads GEMINI.md, unless its settings name another file
+Cursor        Yes          when a session starts (assumed)
+Copilot       Yes          when a session starts
+
+Fix: add the line @AGENTS.md to CLAUDE.md
+
+asitis can't see your home folder, your settings or installed plugins, and those can change this.
+```
+
+It takes skills, rules, commands and subagents too, and says "Can't tell" when neither the vendor's docs nor a test of mine answers it. The Claude Code answers were checked against real sessions; the ones for the other agents come from their docs and source, except for some Codex skill behavior I ran.
+
 **Install**, pick one:
 
 - Any terminal, nothing to install: `npx -y asitis lint`
@@ -475,6 +494,7 @@ npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes, from
 npx -y asitis budget                    # tokens each agent loads every session
 npx -y asitis budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis loads packages/api        # what each agent loads when it starts in packages/api (--all for every file)
+npx -y asitis why AGENTS.md             # does each agent load this one file, when, and what stops it
 npx -y asitis sends                     # every outside host the agent setup here can send data to
 ```
 
@@ -630,7 +650,7 @@ Eight read-only MCP tools:
 | `outline` | ATX and setext headings with line numbers, skipping frontmatter and fenced code. |
 | `lint_steering` | Frontmatter on line 1 and valid YAML; required `name` and `description` for SKILL.md and subagents; unknown keys; length against vendor limits; broken relative links and `@path` imports; zero-width, bidi and other invisible characters; hidden HTML comments that read like instructions; text hidden with inline styles; duplicate and contradictory-looking rules; across files, an AGENTS.md that Claude Code never reads, mirrored files that drift apart, and Codex's shared 32 KiB budget. With no path, lints every steering file in the folder. Applies `.asitisrc.json` and suppression comments. `include: ["skills"]` also scans the scripts in skill folders, and `include: ["config"]` audits `.claude/settings.json` and MCP config files. |
 | `context_budget` | Approximate tokens per file and per tool for what loads every session: Claude Code (CLAUDE.md plus `@imports` up to 4 hops, or AGENTS.md when there is no CLAUDE.md; rules without `paths`; MEMORY.md first 200 lines when you add your memory folder as a second root; the skill and subagent listing), Codex (root AGENTS.md, first 32 KiB), Gemini CLI (GEMINI.md plus imports up to 5 levels), Cursor always-applied rules, Copilot repository instructions, Windsurf and Cline rules. Long lists are cut; totals still count every file. |
-| `load_plan` | What each agent loads when a session starts in a folder (`cwd`), in order: files at launch with their `@imports`, files that load later and when (a subfolder CLAUDE.md on first read, rules on matching files, nested skills), what gets cut (Codex's shared 32 KiB, MEMORY.md 200 lines), what is never read and why, and totals. Each step says whether it rests on vendor docs, a test in the real tool, or an assumption. `tool` picks one agent; 60 steps per agent per call, `offset` pages. Kiro (`tool: kiro`) is included by default only when the project has `.kiro/steering/`. |
+| `load_plan` | What each agent loads when a session starts in a folder (`cwd`), in order: files at launch with their `@imports`, files that load later and when (a subfolder CLAUDE.md on first read, rules on matching files, nested skills), what gets cut (Codex's shared 32 KiB, MEMORY.md 200 lines), what is never read and why, and totals. Each step says whether it rests on vendor docs, a test in the real tool, or an assumption. `tool` picks one agent; 60 steps per agent per call, `offset` pages. Kiro (`tool: kiro`) is included by default only when the project has `.kiro/steering/`. With `file`, whether each agent loads that one file and what stops it, as in `asitis why`. |
 | `find_steering_files` | Every steering file, grouped by when it loads: every session, on match (`paths`, `globs`, `applyTo`), on invocation (skills, commands, agents, prompts), on demand (nested instruction files), memory. |
 | `sends` | Every outside host the agent setup in the project folder can send data to, with file and line: skills and commands that post data or pipe a download into a shell, hooks and hook scripts that post on every event, remote and unpinned MCP servers, credentials in MCP URLs and permission rules, model gateways and OpenTelemetry exporters that include prompts. Reads markdown, hooks, settings, MCP config and the scripts in skill and hook folders, in the project folder only, and never prints a credential or env value. `all: true` adds plain downloads. Same scan as `asitis sends`; see [`docs/sends.md`](docs/sends.md). |
 | `suggest_fixes` | Fixes for mechanical findings (invisible characters, frontmatter not on line 1, skill name fields, trailing whitespace, a missing final newline, instruction-like HTML comments) as a unified diff, plus the old and new text for each edit. Each fix is marked safe or review. It never writes; your assistant applies the edits you accept. |

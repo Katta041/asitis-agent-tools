@@ -26,3 +26,12 @@ export function setsImplicitInvocation(text: string): boolean {
     return /^["']?\s{0,20}:\s{0,20}[^\s#]/.test(l.slice(at + "allow_implicit_invocation".length));
   });
 }
+
+/** Whether the file sets allow_implicit_invocation to false, so Codex uses the skill only when you name it. */
+export function implicitInvocationOff(text: string): boolean {
+  return text.split(/\r?\n/).some((l) => {
+    const at = l.indexOf("allow_implicit_invocation");
+    if (at < 0 || l.trimStart().startsWith("#")) return false;
+    return /^["']?\s{0,20}:\s{0,20}(?:false|False|FALSE)(?![\w-])/.test(l.slice(at + "allow_implicit_invocation".length));
+  });
+}
