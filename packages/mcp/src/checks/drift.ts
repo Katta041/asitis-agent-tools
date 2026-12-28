@@ -37,7 +37,7 @@ import type { CheckContext, ExtraFile, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
-import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
 import { DOC } from "../load/sources.js";
 
 export interface DriftOptions {
@@ -243,6 +243,8 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const nested = new Map<string, Pending[]>();
   /** The note for each AGENTS.md in another tool's folder. */
   const otherTools = new Map<string, string>();
+  /** AGENTS.md files whose fate hangs on a CLAUDE.md that's a link asitis doesn't open. */
+  const unsure = new Map<string, Pending[]>();
   const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
@@ -260,6 +262,18 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       const b = await bringsIn(files, c, doc);
       if (b === null) unknown = true;
       if (b) { covered = true; break; }
+    }
+    const hangs = covered ? null : await hangsOn(files, counting);
+    if (hangs) {
+      // Another tool's folder, or a file that only points to CLAUDE.md: nothing worth a note either way.
+      if (OTHER_TOOL_DIR.test(doc.file.rel) || pointsToClaudeMd(doc.text)) continue;
+      const folders = counting.map((c) => (namedInRules(c) ? scopeOf(c) : dirOf(c).replace(/(?:^|\/)\.claude$/, "")));
+      const from = folders.some((f) => f === "" || f === dir) ? "" : folders.reduce((a, b) => (b.length < a.length ? b : a));
+      const where = from ? ` in a session started in ${dp(from)} or below it` : "";
+      const g = unsure.get(`${where}\0${hangs.unless}`) ?? [];
+      g.push({ path: doc.path, issue: { severity: "info", rule: "agents-md-shadowed", message: `Claude Code skips this AGENTS.md${where} ${hangs.unless}. If Claude should read this one, check that file for a line that imports it. See ${DOC.claudeAgentsMd}`, line: 1 } });
+      unsure.set(`${where}\0${hangs.unless}`, g);
+      continue;
     }
     if (covered || unknown) continue;
     const onlyLocal = counting.every((c) => c.endsWith("CLAUDE.local.md"));
@@ -318,6 +332,10 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
     nested.set(key, g);
+  }
+  for (const [key, items] of unsure) {
+    const [where, unless] = key.split("\0") as [string, string];
+    emitGroup(ctx, items, (others) => `Claude Code skips this AGENTS.md and ${others}${where}, each one ${unless}. If Claude should read them, check that file for lines that import them. See ${DOC.claudeAgentsMd}`);
   }
   for (const [key, items] of nested) {
     const [rule, top, nearest] = key.split("\0") as [string, string, string];

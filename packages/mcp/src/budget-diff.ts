@@ -9,6 +9,7 @@ import type { Deadline } from "./discover.js";
 import type { Doc } from "./doc.js";
 import { pasteable } from "./escape.js";
 import { TOOL_NAME } from "./kinds.js";
+import { UNOPENED } from "./load/claude.js";
 import { scopeOf } from "./load/files.js";
 import { loadContext, plan, type LoadContext, type ToolId } from "./load/index.js";
 import { UserError, type Sandbox } from "./paths.js";
@@ -363,12 +364,16 @@ async function compare(base: LoadContext, head: LoadContext, baseInfo: SideInfo,
   files.sort((x, y) => Math.abs(y.head - y.base) - Math.abs(x.head - x.base) || (x.path < y.path ? -1 : 1));
 
   const warnings: string[] = [];
-  const side = (label: string, ctx: LoadContext, b: ProjectBudget): void => {
+  // An instruction file asitis doesn't open counts as nothing. Said only when one side has it, since that's what moves a total.
+  const uncounted = (b: ProjectBudget): string[] => b.tools.flatMap((t) => t.warnings.filter((w) => w.includes(UNOPENED)));
+  const side = (label: string, ctx: LoadContext, b: ProjectBudget, other: ProjectBudget): void => {
+    const there = uncounted(other);
+    for (const w of uncounted(b).filter((x) => !there.includes(x)).slice(0, 5)) warnings.push(`${label}: ${w}`);
     for (const s of ctx.skippedFiles.slice(0, 10)) warnings.push(`${label}: not read: ${s}`);
     if (ctx.skippedFiles.length > 10) warnings.push(`${label}: ${ctx.skippedFiles.length - 10} more files not read`);
     if (b.walkNote) warnings.push(`${label}: ${b.walkNote}`);
   };
-  side(`base ${baseInfo.commit ? short(baseInfo.commit) : baseInfo.ref}`, base, bb);
-  side(headInfo.commit ? `head ${short(headInfo.commit)}` : "working tree", head, hb);
+  side(`base ${baseInfo.commit ? short(baseInfo.commit) : baseInfo.ref}`, base, bb, hb);
+  side(headInfo.commit ? `head ${short(headInfo.commit)}` : "working tree", head, hb, bb);
   return { base: baseInfo, head: headInfo, tools, folders, foldersNotCompared: Math.max(0, dirs.length - MAX_DIFF_FOLDERS), files, warnings };
 }

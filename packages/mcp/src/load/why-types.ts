@@ -28,6 +28,8 @@ export interface Verdict {
   patterns?: readonly string[];
   /** Files the patterns match now; null when that can't be counted. */
   matches?: number | null;
+  /** Nothing is known to load it, but a file asitis doesn't open could import it. */
+  maybe?: true;
 }
 
 export interface WhyRow extends Verdict {

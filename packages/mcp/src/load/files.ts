@@ -6,6 +6,7 @@
 import path from "node:path";
 import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
+import { dp } from "../escape.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
@@ -45,6 +46,7 @@ export class FileIndex {
   private readonly opened = new Map<string, Doc | null>();
   private readonly reals = new Map<string, string | null>();
   private readonly skillDirs = new Map<string, boolean>();
+  private readonly blind = new Map<string, string | null>();
   private extra = 0;
   readonly byRel = new Map<string, Doc>();
   readonly byReal = new Map<string, Doc>();
@@ -100,6 +102,26 @@ export class FileIndex {
       out = p?.state === "ok" && p.real && p.size !== undefined && !(await this.isDir(rel)) ? p.real : null;
     }
     this.reals.set(rel, out);
+    return out;
+  }
+
+  /**
+   * For a symlink asitis doesn't follow or open, what it points to in words: "a file outside the project
+   * folder" (never where, or whether it's there) or ".rules, which isn't markdown". Null for everything else,
+   * so for a link to nothing inside the root, and for one to a folder there.
+   */
+  async unopened(rel: string): Promise<string | null> {
+    if (this.blind.has(rel)) return this.blind.get(rel)!;
+    let out: string | null = null;
+    if (!this.byRel.has(rel) && (await this.list(dirOf(rel)))?.get(rel.slice(rel.lastIndexOf("/") + 1)) === "symlink") {
+      const p = await this.sandbox.probe(this.abs(rel), this.sandbox.primary.real).catch(() => null);
+      if (p?.state === "outside") out = "a file outside the project folder";
+      else if (p?.state === "ok" && p.rel !== undefined && !(await this.isDir(rel))) {
+        const refused = policyRefusal(p.rel);
+        if (refused) out = refused.includes("is not a markdown file") ? `${dp(p.rel)}, which isn't markdown` : `${dp(p.rel)}, a kind of file asitis never reads`;
+      }
+    }
+    this.blind.set(rel, out);
     return out;
   }
 
@@ -408,13 +430,14 @@ export async function bringsIn(files: FileIndex, claudeRel: string, agents: Doc)
 /** Instruction files Claude Code reads in one folder, in the order it reads them. */
 export const CLAUDE_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] as const;
 
-/** CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md of one folder, whatever is in them. */
+/** CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md of one folder, whatever is in them, links asitis doesn't open included. */
 export async function claudeFilesAt(files: FileIndex, d: string): Promise<string[]> {
   const out: string[] = [];
-  if (await files.hasFile(d, "CLAUDE.md")) out.push(join(d, "CLAUDE.md"));
+  const there = async (dir: string, name: string): Promise<boolean> => (await files.hasFile(dir, name)) || (await files.unopened(join(dir, name))) !== null;
+  if (await there(d, "CLAUDE.md")) out.push(join(d, "CLAUDE.md"));
   const dotClaude = (await files.list(d))?.get(".claude");
-  if ((dotClaude === "dir" || dotClaude === "symlink") && (await files.hasFile(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
-  if (await files.hasFile(d, "CLAUDE.local.md")) out.push(join(d, "CLAUDE.local.md"));
+  if ((dotClaude === "dir" || dotClaude === "symlink") && (await there(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
+  if (await there(d, "CLAUDE.local.md")) out.push(join(d, "CLAUDE.local.md"));
   return out;
 }
 
@@ -429,6 +452,28 @@ export async function claudeFilesIn(files: FileIndex, d: string): Promise<string
   const out: string[] = [];
   for (const rel of await claudeFilesAt(files, d)) if (await holdsText(files, rel)) out.push(rel);
   return out;
+}
+
+/**
+ * What an AGENTS.md hangs on when one of the files that would switch it off is a link asitis doesn't open, or null
+ * when none is. For an AGENTS.md that none of the others brings in. Claude Code 2.1.357 (28 December 2026) skips
+ * it when the linked file holds text, and loads it when that file is blank, missing or imports it.
+ */
+export async function hangsOn(files: FileIndex, counting: readonly string[]): Promise<{ by: string; unless: string } | null> {
+  const links: Array<{ rel: string; to: string }> = [];
+  for (const rel of new Set(counting)) {
+    const to = await files.unopened(rel);
+    if (to !== null) links.push({ rel, to });
+  }
+  const first = links[0];
+  if (!first) return null;
+  // A CLAUDE.md that was read and holds text has switched it off already. Then only an import helps.
+  const others = new Set(counting).size > links.length;
+  const gone = links.some((l) => l.to.startsWith("a file outside")) ? "missing, blank" : "blank";
+  if (links.length === 1) return { by: first.rel, unless: `unless ${dp(first.rel)} ${others ? "imports it" : `is ${gone} or imports it`}. ${dp(first.rel)} is a link to ${first.to}, and asitis doesn't open it` };
+  const names = links.map((l) => dp(l.rel));
+  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]!}`;
+  return { by: first.rel, unless: `unless one of ${list} imports it${others ? "" : `, or all of them are ${gone.replace(", ", " or ")}`}. They're links to files asitis doesn't open` };
 }
 
 /** Files that switch off Claude Code's AGENTS.md fallback, from this folder up to the root, nearest first. */

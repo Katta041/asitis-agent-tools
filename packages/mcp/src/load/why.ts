@@ -18,8 +18,8 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, gitRootOf, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
-import { LINKED_OUTSIDE, RULE_ENDING } from "./claude.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, gitRootOf, hangsOn, importTargets, join, parentOf, nothingToLoad, nothingWords, scopeOf, within } from "./files.js";
+import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
 import { DOC } from "./sources.js";
@@ -141,7 +141,11 @@ function mentions(d: Doc, t: Target): boolean {
 /** Whether two files sit in one folder, with .claude counted as the folder around it. */
 const beside = (a: string, b: string): boolean => dirOf(a).replace(/(?:^|\/)\.claude$/, "") === dirOf(b).replace(/(?:^|\/)\.claude$/, "");
 
-async function shadowed(ctx: LoadContext, t: Target, by: string, skip: SkippedFile): Promise<Verdict> {
+async function shadowed(ctx: LoadContext, p: LoadPlan, t: Target, by: string, skip: SkippedFile): Promise<Verdict> {
+  const own = scopeOf(t.rel);
+  const counting = within(p.cwd, own) ? await countingFiles(ctx.files, p.cwd) : [...(await claudeFilesIn(ctx.files, own)), ...(await countingFiles(ctx.files, p.cwd))];
+  const hangs = await hangsOn(ctx.files, [...counting, ...countingRules(ctx.docs, p.cwd)]);
+  if (hangs) return depends(`Claude Code skips it ${hangs.unless}`, "tested", TESTED);
   const doc = await ctx.files.doc(by);
   const how = doc && mentions(doc, t) ? "only names it where imports aren't read (code, HTML or brackets)" : "doesn't import it";
   return no(`${dp(by)} is ${beside(by, t.rel) ? "here" : "above it"} and ${how}`, ground(skip.basis), skip.source);
@@ -186,11 +190,41 @@ async function wrongCaseClaude(ctx: LoadContext, dir: string): Promise<string | 
   return null;
 }
 
+/** A .claude folder here or above that's a link out of the root. A CLAUDE.md in there counts, and asitis can't see it. */
+async function linkedClaudeFolder(ctx: LoadContext, dir: string): Promise<string | null> {
+  for (let d: string | null = dir; d !== null; d = parentOf(d)) if ((await ctx.files.unopened(join(d, ".claude"))) !== null) return join(d, ".claude");
+  return null;
+}
+
+/** An instruction file Claude Code loads in this session and asitis doesn't open: what it imports is unknown. */
+async function unopenedLoaded(ctx: LoadContext, p: LoadPlan): Promise<{ rel: string; to: string } | null> {
+  const rels = p.steps.filter((s) => s.kind === "missing" && s.note?.includes(UNOPENED)).map((s) => s.path);
+  for (const u of ctx.walk.unlinted ?? []) if (/(?:^|\/)(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(u.path) && !namedInRules(u.path) && scopeOf(u.path) !== p.cwd && within(scopeOf(u.path), p.cwd)) rels.push(u.path);
+  for (const rel of rels) {
+    const to = await ctx.files.unopened(rel);
+    if (to === null) continue;
+    // Below the start folder an AGENTS.md is read only where no CLAUDE.md is.
+    if (baseOf(rel) === "AGENTS.md" && ((await claudeFilesIn(ctx.files, scopeOf(rel))).length || (await countingFiles(ctx.files, p.cwd)).length)) continue;
+    return { rel, to };
+  }
+  return null;
+}
+
+/** Turns "nothing loads it" into "depends" when a file asitis doesn't open could import it. */
+async function orImported(ctx: LoadContext, p: LoadPlan, t: Target, v: Verdict): Promise<Verdict> {
+  if (p.tool !== "claude-code" || v.importer || (v.answer !== "no" && v.answer !== "unknown") || (t.doc && nothingToLoad(t.doc))) return v;
+  const u = await unopenedLoaded(ctx, p);
+  if (!u || (await ctx.files.real(u.rel)) === t.real) return v;
+  return { ...depends(`only if ${dp(u.rel)} imports it. That's a link to ${u.to}, and asitis doesn't open it. Without an import, ${v.answer === "no" ? `it's a no: ${v.detail}` : `${v.detail}`}`, "tested", TESTED), maybe: true };
+}
+
 async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind, v: Verdict | null): Promise<Verdict | null> {
   const base = baseOf(t.rel);
   if (!ITEMS.has(kind) && t.doc && nothingToLoad(t.doc) && v?.answer !== "no") return { ...no(nothingWords(t.doc), "tested", TESTED), ...(v?.importer ? { importer: v.importer } : {}) };
   if (base === "AGENTS.md" && !/(?:^|\/)\.claude\/rules\//.test(t.rel) && v && (v.answer === "yes" || v.answer === "later") && !/imported by|through/.test(v.detail)) {
     const odd = await wrongCaseClaude(ctx, within(p.cwd, scopeOf(t.rel)) ? p.cwd : scopeOf(t.rel));
+    const folder = await linkedClaudeFolder(ctx, within(p.cwd, scopeOf(t.rel)) ? p.cwd : scopeOf(t.rel));
+    if (folder) return depends(`${v.detail}, unless ${dp(folder)}, a link out of the project folder, holds a CLAUDE.md`, "tested", TESTED);
     if (odd) return depends(`yes on Linux; on a Mac or Windows disk ${dp(odd)} counts as CLAUDE.md and Claude Code reads that instead`, "tested", TESTED);
   }
   const paths = pathsOf(ctx, t.rel, t.real);
@@ -303,7 +337,7 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
   if (!v) {
     const s = p.skipped.find((x) => is(x.path));
     const by = p.shadowedBy?.get(t.real);
-    if (s && by !== undefined) v = await shadowed(ctx, t, by, s);
+    if (s && by !== undefined) v = await shadowed(ctx, p, t, by, s);
     else if (s && /could not be read/.test(s.reason)) v = unknown("asitis could not read this file");
     else if (s) v = no(esc(s.reason, 300), ground(s.basis), s.source);
   }
@@ -373,6 +407,8 @@ async function wrongCase(ctx: LoadContext, p: LoadPlan, t: Target, want: string)
   const onPath = within(p.cwd, dir);
   if (p.tool === "claude-code" && (kind === "claude-md" || want === "AGENTS.md")) {
     const real = want === "AGENTS.md" ? await countingFiles(ctx.files, onPath ? p.cwd : dir) : [];
+    const hangs = await hangsOn(ctx.files, real);
+    if (hangs) return depends(`${linux}, and there Claude Code skips it ${hangs.unless}`, "tested", TESTED);
     if (real.length) return no(`${dp(real[0]!)} is there, so Claude Code doesn't look for AGENTS.md`, "documented", DOC.claudeAgentsMd);
     const other = want === "AGENTS.md" ? await wrongCaseClaude(ctx, onPath ? p.cwd : dir) : null;
     if (other) return no(`on a Mac or Windows disk ${dp(other)} counts as CLAUDE.md and Claude Code reads that instead; on Linux the name has to be ${want}`, "tested", TESTED);
@@ -405,6 +441,7 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
       v = x.answer === "yes" || x.answer === "later" || x.answer === "depends" ? x : no("a skill has to be a folder with a SKILL.md in it", tool === "claude-code" ? "tested" : "documented", tool === "claude-code" ? TESTED : "https://agentskills.io/specification");
     } else v = await verdict(ctx, p, t);
     if (v.answer === "unknown" && !t.doc && BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel)) v = (await unreadLink(ctx, p, t)) ?? v;
+    v = await orImported(ctx, p, t, v);
     if (v.answer === "unknown" && /(?:^|\/)node_modules\//.test(t.rel)) v = unknown("asitis doesn't look inside node_modules");
     // A pattern with no matching file: it can load, but nothing here makes it.
     if (v.answer === "later" && v.matches === 0) v = { ...v, answer: "not-now", detail: `no file matches yet; it loads ${v.detail}` };
@@ -652,7 +689,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
   const unseen = (rs: WhyRow[]): WhyRow[] => (!cut || kind !== "agents-md" ? rs : rs.map((r) => (r.tool === "claude-code" && !r.importer && (r.answer === "yes" || r.answer === "later") ? { ...r, ...depends(`${r.detail}, unless a folder above this one has a CLAUDE.md; asitis hasn't looked there`, r.basis ?? "documented", r.source ?? DOC.claudeAgentsMd) } : r)));
   const all = unseen(await allRows(from));
   const loadsAs = (r: WhyRow): boolean => r.answer === "yes" || r.answer === "later" || r.answer === "not-now" || r.answer === "depends";
-  const rows = itself ? all : all.filter((r) => loadsAs(r) || r.importer);
+  const rows = itself ? all : all.filter((r) => !r.maybe && (loadsAs(r) || r.importer));
   const report: WhyReport = { file: asked.rel, from, rows, problems: problemsOf(t), notes: cut ? [ABOVE_NOTE] : [] };
 
   if (!itself) {
@@ -660,6 +697,8 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     const start = `${dp(t.rel)} isn't a file agents load by themselves`;
     if (!rows.length && !skill && AGENT_CONFIG.test(t.rel)) report.headline = `${dp(t.rel)} is an agent's settings or part of its setup, which asitis why doesn't cover. The agent may well read it by itself.`;
     else report.headline = rows.length ? `${start}, but ${dp(rows.find((r) => r.importer)?.importer ?? "another file")} ${rows.some(loadsAs) ? "imports" : "names"} it.` : skill ? `${start}. It's part of the skill in ${dp(skill)}, and an agent opens it when that skill tells it to.` : `${start}, and nothing they load imports it.`;
+    const link = !rows.length && !skill && all.some((r) => r.maybe) ? await unopenedLoaded(ctx, await plans(from, "claude-code")) : null;
+    if (link) report.headline = `${start}, and nothing asitis read imports it. ${dp(link.rel)} is a link to ${link.to}, and asitis doesn't open it, so it can't tell whether that file does.`;
   }
   if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${links.length > 1 ? `${links.slice(0, -1).map((l) => dp(l.rel)).join(", ")} and ${dp(links[links.length - 1]!.rel)}, links` : `${dp(as.rel)}, a link`} to it.`;
   const dead = rows.filter((r) => r.matches === 0);
@@ -675,7 +714,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     const there = unseen(await allRows(own));
     const changed = there.filter((r) => {
       const was = all.find((x) => x.tool === r.tool)!;
-      return was.answer !== r.answer && (itself || loadsAs(r));
+      return was.answer !== r.answer && (itself || (loadsAs(r) && !r.maybe));
     });
     if (changed.length) report.own = { from: own, rows: changed };
   }

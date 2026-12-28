@@ -12,6 +12,8 @@ An `AGENTS.md` with a `CLAUDE.md` or `.claude/CLAUDE.md` in the same folder or a
 
 It's a note for an AGENTS.md in another tool's folder (`.codex/`, `.antigravity/`, `.gemini/`, `.opencode/`, `.cursor/`, `.windsurf/`, `.kiro/`), since Claude skipping that file is probably what you want.
 
+It's also a note when the CLAUDE.md is a link to a file asitis doesn't open: one that isn't markdown, such as `.rules`, or one outside the project folder. Claude Code skips the AGENTS.md unless that file is blank, missing or imports it (2.1.357, 28 Dec 2026), and asitis can't see which.
+
 ## Why it matters
 
 AGENTS.md is read by Claude Code only when no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md sits in the folder or above. Import it with @AGENTS.md or symlink one to the other.

@@ -23,6 +23,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - Brace patterns had no limit on the text they make: 100 rules of 50 patterns could run node out of memory in every command and take the MCP server with it. Expansion is counted before it's done, a rule's list shares Claude Code's 1,000, and a run has its own cap on compiled lines and matching steps (`load/match.ts`). Empty alternatives (`src/{a,}.ts`) are kept.
 - `why` suggests a rename only for a file at the top of the project or in `.claude`, with no frontmatter and nothing that names it. It used to tell people to rename `docs/agents.md`.
 - `CLAUDE.md` as a link to a file that isn't markdown (`.rules`) loads, so `why` says yes for both.
+- `FileIndex.unopened` and `hangsOn` in `load/files.ts`: an AGENTS.md that hangs on a linked CLAUDE.md, CLAUDE.local.md or `.claude/CLAUDE.md` asitis doesn't open is `depends` in `why`, a skipped entry in the plan and an `agents-md-shadowed` note in lint. A link out of the root gets the same words whether or not its target exists.
 - `load_plan` with a `file` in a second allowed folder is an error. It used to answer for the first folder.
 - The Claude Code load model follows eight things seen on 2.1.357 (the list at the top of `load/claude.ts`). `loads`, `budget`, the drift checks and `why` share it: `claudeFilesIn`, `countingRules` and `rulePatterns` in `load/files.ts`.
 

@@ -51,7 +51,6 @@ import path from "node:path";
 import type { Doc } from "../doc.js";
 import { dp } from "../escape.js";
 import { inMemoryFolder } from "../kinds.js";
-import { policyRefusal } from "../paths.js";
 import { memoryIndexLoad } from "../memory-index.js";
 import { VENDOR } from "../limits.js";
 import { approxTokens } from "../tokens.js";
@@ -65,6 +64,7 @@ import {
   claudeFilesIn,
   dirOf,
   expandImports,
+  hangsOn,
   join,
   missingImportWarnings,
   scopeOf,
@@ -190,17 +190,16 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     for (const rel of counting) instr.push({ rel, dir: scopeOf(rel) });
   } else {
     for (const d of chain) {
-      for (const name of ["AGENTS.md", ".claude/AGENTS.md"]) if (await files.hasFile(name.includes("/") ? join(d, ".claude") : d, "AGENTS.md")) instr.push({ rel: join(d, name), dir: d });
+      for (const name of ["AGENTS.md", ".claude/AGENTS.md"]) if (await files.hasFile(name.includes("/") ? join(d, ".claude") : d, "AGENTS.md") || (await files.unopened(join(d, name))) !== null) instr.push({ rel: join(d, name), dir: d });
     }
   }
   for (const it of instr) {
     const d = await files.doc(it.rel);
     if (!d) {
-      // A link to .rules or notes.txt: Claude Code loads it whatever it's called (2.1.357), and asitis only opens markdown.
-      const real = await files.real(it.rel);
-      const to = real === null ? null : path.relative(sandbox.primary.real, real).split(path.sep).join("/");
-      if (to !== null && to !== it.rel && policyRefusal(to)?.includes("is not a markdown file")) {
-        const why = `a link to ${dp(to)}, which isn't markdown. Claude Code loads it, but ${UNOPENED}`;
+      // A link to .rules, or out of the root: Claude Code loads it whatever it's called (2.1.357), and asitis doesn't open it.
+      const to = await files.unopened(it.rel);
+      if (to !== null) {
+        const why = `a link to ${to}. Claude Code loads it, but ${UNOPENED}`;
         steps.push({ path: it.rel, kind: "missing", trigger: "launch", when: launchWhen, tokens: 0, scope: it.dir, counted: false, basis: "documented", source: DOC.claudeMemoryLoad, note: why });
         warnings.push(`${dp(it.rel)} is ${why}`);
         continue;
@@ -235,6 +234,8 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   if (usingClaude) {
     // A CLAUDE.local.md on its own switches the fallback off too; say so instead of "there is a CLAUDE.md".
     const onlyLocal = counting.length > 0 && counting.every((c) => c.endsWith("CLAUDE.local.md"));
+    // A link among them that asitis doesn't open: whether AGENTS.md loads hangs on what's in that file.
+    const hangs = await hangsOn(files, switches);
     // A rule that imports it brings it in further down, with the rules.
     const viaRule = async (a: Doc): Promise<boolean> => {
       for (const c of switches.slice(counting.length)) if (await bringsIn(files, c, a)) return true;
@@ -243,12 +244,17 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     for (const d of chain) {
       const dot = (await files.hasFile(join(d, ".claude"), "AGENTS.md")) ? await files.doc(join(d, ".claude/AGENTS.md")) : null;
       if (dot && !seen.has(dot.file.real) && !(await viaRule(dot))) shadowedBy.set(dot.file.real, switches.find((c) => scopeOf(c) === d) ?? switches[switches.length - 1]!);
-      if (dot && shadowedBy.has(dot.file.real)) skipped.push({ path: dot.path, reason: "a CLAUDE.md in the start folder or above switches off the AGENTS.md fallback, and no CLAUDE.md imports it", ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+      if (dot && shadowedBy.has(dot.file.real)) skipped.push({ path: dot.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : "a CLAUDE.md in the start folder or above switches off the AGENTS.md fallback, and no CLAUDE.md imports it", ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
       const rel = join(d, "AGENTS.md");
       const agents = (await files.hasFile(d, "AGENTS.md")) ? await files.doc(rel) : null;
       if (!agents || seen.has(agents.file.real) || (await viaRule(agents))) continue;
       const by = (counting.length ? counting : switches).find((c) => scopeOf(c) === d) ?? (counting.length ? counting : switches).at(-1)!;
       shadowedBy.set(agents.file.real, by);
+      if (hangs) {
+        warnings.push(`Claude Code skips ${dp(agents.path)} here ${hangs.unless}, so ${dp(agents.path)} isn't counted`);
+        skipped.push({ path: agents.path, reason: `Claude Code skips it ${hangs.unless}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+        continue;
+      }
       const msg = onlyLocal
         ? `Claude Code ignores ${agents.path} here: ${by} switches off the AGENTS.md fallback just as a CLAUDE.md would, and it does not import AGENTS.md. Add the line @AGENTS.md to ${by}, or set Project instructions to claude-md-and-agents-md`
         : namedInRules(by)
@@ -479,7 +485,8 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
           let imported = false;
           for (const c of above) if (await bringsIn(files, c, d)) { imported = true; break; }
           if (!imported) shadowedBy.set(d.file.real, above[0]!);
-          if (!imported) skipped.push({ path: d.path, reason: own ? `Claude Code reads the CLAUDE.md in ${scope} instead` : `${above[0]} switches off the AGENTS.md fallback for this folder`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+          const hangs = imported ? null : await hangsOn(files, above);
+          if (!imported) skipped.push({ path: d.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : own ? `Claude Code reads the CLAUDE.md in ${scope} instead` : `${above[0]} switches off the AGENTS.md fallback for this folder`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
           continue;
         }
       }
