@@ -6,7 +6,7 @@ The short name for the `asitis` CLI. It checks CLAUDE.md, AGENTS.md, SKILL.md, C
 npx -y asitis lint
 ```
 
-Run it at the root of a repo, without a version, because an exact one fails where npm is told to wait before taking new releases. Pin it in CI (`npx -y asitis@0.4.18 lint`) so a run can't change under you. On one with a CLAUDE.md next to an AGENTS.md it prints:
+Run it at the root of a repo, without a version, because an exact one fails where npm is told to wait before taking new releases. Pin it in CI (`npx -y asitis@0.5.0 lint`) so a run can't change under you. On one with a CLAUDE.md next to an AGENTS.md it prints:
 
 ```text
 AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that

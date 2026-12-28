@@ -2,7 +2,7 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-28
 
 ### Added
 - `load_plan` takes a `file`, and answers whether each agent loads it, when, and what's stopping it if not.
