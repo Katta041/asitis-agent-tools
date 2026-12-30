@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | warning | one file | no | yes |
+| format | warning, varies (see below) | one file | no | yes |
+
+Severity: a note for a markdown or text file shared from a sibling folder or your home folder; a warning for the rest.
 
 ## What it catches
 

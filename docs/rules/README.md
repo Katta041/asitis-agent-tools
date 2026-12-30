@@ -11,7 +11,7 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | Rule | Severity | What it catches |
 |---|---|---|
 | [frontmatter-not-line-1](frontmatter-not-line-1.md) | error | Frontmatter does not start on line 1 |
-| [frontmatter-bom](frontmatter-bom.md) | warning | A byte order mark comes before the frontmatter |
+| [frontmatter-bom](frontmatter-bom.md) | warning, varies | A byte order mark comes before the frontmatter |
 | [frontmatter-unclosed](frontmatter-unclosed.md) | error | Frontmatter opens with --- and never closes |
 | [frontmatter-yaml](frontmatter-yaml.md) | error, varies | Frontmatter is not valid YAML |
 | [frontmatter-not-mapping](frontmatter-not-mapping.md) | error | Frontmatter is valid YAML but not a key: value mapping |
@@ -39,9 +39,9 @@ The file is not read the way its author expects: frontmatter, required fields, v
 | [broken-link](broken-link.md) | warning, varies | Relative link or anchor points to nothing |
 | [broken-import](broken-import.md) | warning | An @import or a Kiro #[[file:]] reference names a file that does not exist |
 | [link-outside-root](link-outside-root.md) | note | Link points outside the project and was not checked |
-| [import-outside-root](import-outside-root.md) | warning | An @import or a Kiro file reference reaches outside the project |
-| [stale-path](stale-path.md) | warning | A path in backticks names a file or folder that is not in the repository |
-| [dead-command](dead-command.md) | warning | npm, pnpm, yarn, bun or make command runs a script or target that is not defined |
+| [import-outside-root](import-outside-root.md) | warning, varies | An @import or a Kiro file reference reaches outside the project |
+| [stale-path](stale-path.md) | warning, varies | A path in backticks names a file or folder that is not in the repository |
+| [dead-command](dead-command.md) | warning, varies | npm, pnpm, yarn, bun or make command runs a script or target that is not defined |
 | [orphan-memory](orphan-memory.md) | warning | Memory topic file is not linked from MEMORY.md |
 | [trailing-whitespace](trailing-whitespace.md) | note | Lines end in spaces or tabs that change nothing when rendered |
 | [final-newline](final-newline.md) | note | File with line breaks does not end with one |

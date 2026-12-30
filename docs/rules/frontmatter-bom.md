@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | warning | one file | no | yes |
+| format | warning, varies (see below) | one file | no | yes |
+
+Severity: a note in the .claude folders Claude Code reads anyway, a warning elsewhere.
 
 ## What it catches
 

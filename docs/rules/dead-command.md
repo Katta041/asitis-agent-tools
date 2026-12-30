@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | warning | one file | no | yes |
+| format | warning, varies (see below) | one file | no | yes |
+
+Severity: a note when the line shows an example, or a skill could mean another project; a warning for the rest.
 
 ## What it catches
 
@@ -12,7 +14,9 @@ An `npm run`, `npm test`, `pnpm`, `pnpm run`, `yarn`, `yarn run` or `bun run` co
 
 Off by default. It reads `package.json` and Makefile files, so it runs only with `--include config` (CLI) or `include: ["config"]` (`lint_steering`), like the other checks that read files besides markdown. Only script, dependency and target names are kept from those files, never a script body.
 
-Not reported: commands with workspace or folder flags (`-w`, `--filter`, `--prefix`, `-C`, `-r`), sample commands (`npm test -- specific-file.js`, a table row that explains a `{{TOKEN}}`, "in the consumer repo: `...`", `npm test` right under a comment that says "if tests exist"), commands after `cd` or `pushd` in the same block or earlier on the same line, placeholders such as `npm run <script>`, and a folder with no `package.json`. `yarn`, `pnpm` without `run` and `bun run` also start binaries from `node_modules/.bin`, so for them only names that read as scripts (`build`, `lint`, `test:unit`) are checked, and never the name of a dependency. A trailing `...` is not part of the name (`pnpm test:e2e...`). When the nearest Makefile has `include` lines, pattern rules or targets built from variables, make commands are not checked, because its targets cannot be listed without running make.
+Not reported: commands with workspace or folder flags (`-w`, `--filter`, `--prefix`, `-C`, `-r`), sample commands (`npm test -- specific-file.js`, a table row that explains a `{{TOKEN}}`, "in the consumer repo: `...`", `npm test` right under a comment that says "if tests exist"), a command a line says must not be there ("No `npm run x` in readmes"), the text of a file to write ("Create `.husky/pre-commit`" above the block), commands after `cd` or `pushd` in the same block or earlier on the same line, placeholders such as `npm run <script>`, and a folder with no `package.json`. `yarn`, `pnpm` without `run` and `bun run` also start binaries from `node_modules/.bin`, so for them only names that read as scripts (`build`, `lint`, `test:unit`) are checked, and never the name of a dependency. A trailing `...` is not part of the name (`pnpm test:e2e...`). When the nearest Makefile has `include` lines, pattern rules or targets built from variables, make commands are not checked, because its targets cannot be listed without running make.
+
+It's a note, not a warning, when the command may be for another project: the file has `cd <registry repo>` or similar, or a skill, command or agent names a script and the nearest `package.json` has no scripts at all. A "Good: `npm test` passes" line is a note too, since it shows how to word a check.
 
 ## Why it matters
 
