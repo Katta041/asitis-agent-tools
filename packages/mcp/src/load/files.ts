@@ -8,6 +8,7 @@ import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
 import { dp } from "../escape.js";
 import { loadsByImport } from "../lint.js";
+import { couldHoldImports } from "./could-import.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
@@ -100,7 +101,7 @@ export class FileIndex {
     let out: string | null = known ? known.file.real : null;
     if (!known) {
       const p = await this.sandbox.probe(this.abs(rel), this.sandbox.primary.real).catch(() => null);
-      out = p?.state === "ok" && p.real && p.size !== undefined && !(await this.isDir(rel)) ? p.real : null;
+      out = p?.state === "ok" && p.real && p.file ? p.real : null;
     }
     this.reals.set(rel, out);
     return out;
@@ -294,7 +295,7 @@ export interface ImportHit {
   via?: string[];
   /** The parsed file, when it was read. */
   doc?: Doc;
-  /** A file that loads and that asitis doesn't open. */
+  /** A file that loads, that asitis doesn't open and that could import more. */
   unread?: true;
   /** The real file, for an import Claude Code doesn't load because of the name it's written with. */
   refused?: { real: string; ending: string };
@@ -339,7 +340,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: "not loaded as written (see lint_steering), not counted", depth, via });
       continue;
     }
-    if (!anyName && probe.state === "ok" && probe.real && !loadsByImport(read || want)) {
+    if (!anyName && probe.file && probe.real && !loadsByImport(read || want)) {
       const ending = path.posix.extname(read || want).slice(0, 20);
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: `${NAME_REFUSED} ${ending}, not counted`, depth, via, refused: { real: probe.real, ending } });
       continue;
@@ -369,7 +370,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
         note: secret ? "WARNING: a secrets or settings file is imported into context; estimated from size, not read" : "not markdown; estimated from file size, not read",
         depth,
         via,
-        unread: true,
+        ...(couldHoldImports(sandbox.display(probe.real), probe) ? { unread: true as const } : {}),
         rel: sandbox.display(probe.real),
       });
       continue;
@@ -393,12 +394,16 @@ export function missingImportWarnings(entries: ReadonlyArray<{ path: string; mis
     .map((e) => `${e.path} (${e.missingFrom!.path}, line ${e.missingFrom!.line}) points to a file that does not exist, so nothing from it loads. Fix the path or remove the line`);
 }
 
-/** Root-relative targets of a file's @imports that stay inside the root. */
-export function importTargets(doc: Doc): string[] {
-  const dir = dirOf(doc.file.rel);
+/**
+ * Root-relative targets of a file's @imports that stay inside the root. Only the ones that load as written:
+ * not "(@x.md)", and for Claude Code not x.mdc. They count from the folder the file is really in.
+ */
+export function importTargets(doc: Doc, tool: "claude" | "gemini" = doc.kind.kind === "gemini-md" ? "gemini" : "claude"): string[] {
+  const dir = dirOf(doc.file.linkTarget ?? doc.file.rel);
   const out: string[] = [];
-  for (const im of importsOf(doc)) {
-    const p = im.path;
+  for (const im of importsOf(doc, tool)) {
+    const p = importTarget(im, tool);
+    if (!p || (tool === "claude" && !loadsByImport(p))) continue;
     if (p.startsWith("~") || p.startsWith("/") || /^[A-Za-z]:/.test(p)) continue;
     const t = path.posix.normalize(join(dir, p));
     if (t === ".." || t.startsWith("../")) continue;
@@ -432,7 +437,9 @@ export async function bringsIn(files: FileIndex, claudeRel: string, agents: Doc)
         if (real === null || seen.has(real)) continue;
         if (real === agentsReal) return true;
         seen.add(real);
-        if (/\.md$/i.test(t)) next.push(t);
+        // By its real name, as in expandImports: notes.txt, a link to notes.md, is read and its imports followed.
+        const to = files.sandbox.display(real).replace(/\\/g, "/");
+        if (!policyRefusal(to)) next.push(to);
       }
     }
     frontier = next;

@@ -251,3 +251,132 @@ describe("imports Claude Code doesn't load because of their name", () => {
     expect(await lint(cwd, "broken-import")).toEqual([]);
   });
 });
+
+// From the review of 0.5.1. Each case is one of its small repos.
+describe("the name in the import counts in every place that follows imports", () => {
+  const TEXT = "# Agents\nRun the tests before you push.\nKeep commits small and focused.\n";
+  const rules = async (cwd: string, ...args: string[]): Promise<Array<Finding & { line: number; severity: string }>> => (await json<{ findings: Array<Finding & { line: number; severity: string }> }>(cwd, ["lint", ...args])).findings;
+  const claude = async <T>(cwd: string, ...args: string[]): Promise<T> => (await json<{ tools: T[] }>(cwd, ["loads", "--tool", "claude-code", ...args])).tools[0]!;
+  test.each<[string, Record<string, string>]>([
+    ["a link named .mdc", { "CLAUDE.md": "# C\n@.cursor/rules/main.mdc\n", ".cursor/rules/main.mdc": "->../../AGENTS.md" }],
+    ["a link named .tpl", { "CLAUDE.md": "# C\n@shared.tpl\n", "shared.tpl": "->AGENTS.md" }],
+    ["a link named .mdx, one file further", { "CLAUDE.md": "# C\n@a.md\n", "a.md": "text\n@shared.mdx\n", "shared.mdx": "->AGENTS.md" }],
+    ["brackets", { "CLAUDE.md": "# C\nSee (@AGENTS.md)\n" }],
+  ])("lint warns about AGENTS.md behind %s, and why says No", async (_name, files) => {
+    const cwd = repo({ "AGENTS.md": TEXT, ...files });
+    expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("no");
+    for (const a of [[], ["AGENTS.md"]]) expect((await rules(cwd, ...a)).filter((f) => f.ruleId === "agents-md-shadowed"), a.join()).toHaveLength(1);
+  });
+  test("imports count from the folder a linked CLAUDE.md is really in", async () => {
+    const cwd = repo({ "AGENTS.md": TEXT, "CLAUDE.md": "->conf/c.md", "conf/c.md": "# C\n@../AGENTS.md\n" });
+    expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("yes");
+    expect((await rules(cwd)).filter((f) => f.ruleId === "agents-md-shadowed")).toEqual([]);
+  });
+  test("notes.txt, a link to notes.md, is read and followed", async () => {
+    const cwd = repo({ "AGENTS.md": TEXT, "CLAUDE.md": "# C\n@notes.txt\n", "notes.txt": "->notes.md", "notes.md": "@AGENTS.md\n" });
+    expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("yes");
+    expect((await rules(cwd)).filter((f) => f.ruleId === "agents-md-shadowed")).toEqual([]);
+  });
+  test("bold around a name that doesn't load is no maybe", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n\n**@x.mdc** has the rules.\n", "x.mdc": "Text.\n" });
+    const w = await why(cwd, "x.mdc");
+    expect(w.headline).toContain("nothing they load imports it");
+    expect(w.agents).toEqual([]);
+  });
+  test("duplicate lines: a rule that CLAUDE.md names as .mdc isn't loaded with it", async () => {
+    const line = "- Always run the full test suite before you push a branch to origin.\n";
+    const files = { "CLAUDE.md": `# C\n${line}@n/x.mdc\n`, "n/x.mdc": `# X\n${line}` };
+    expect((await rules(repo(files), "CLAUDE.md", "n/x.mdc")).filter((f) => f.ruleId === "duplicate-across-files")).toEqual([]);
+    const md = { "CLAUDE.md": `# C\n${line}@n/x.md\n`, "n/x.md": `# X\n${line}` };
+    expect((await rules(repo(md), "CLAUDE.md", "n/x.md")).filter((f) => f.ruleId === "duplicate-across-files")).toHaveLength(1);
+  });
+  test("an HTML block: x.mdc gets the reason that holds outside it too, a picture gets none", async () => {
+    const all = await rules(repo({ "CLAUDE.md": "# C\n\n<div>\n@x.mdc\n@docs/a.png\n@docs/a.md\n</div>\n", "x.mdc": "x\n", "docs/a.png": "p", "docs/a.md": "a\n" }));
+    const b = all.filter((f) => f.ruleId === "broken-import");
+    expect(b.map((f) => f.line)).toEqual([4, 6]);
+    expect(b[0]!.message).toContain("name ends in .mdc");
+    expect(b[1]!.message).toContain("HTML block");
+  });
+
+  test.each([["@src", "Helpers are in @src\n"], ["@docs/", "Docs are in @docs/ and tasks via @taskmaster\n"], ["a folder with a dot", "See @my.mdx/ for them\n"]])("%s is a folder: nothing in it is imported", async (_name, line) => {
+    const cwd = repo({ "AGENTS.md": TEXT, "CLAUDE.md": `# Claude\n${line}`, "src/a.ts": "x\n", "docs/a.txt": "x\n", "my.mdx/a.txt": "x\n" });
+    expect((await why(cwd, "AGENTS.md")).agents[0]).toMatchObject({ answer: "no", detail: "CLAUDE.md is here and doesn't import it" });
+    const said = [JSON.stringify(await claude(cwd)), JSON.stringify((await json<{ tools: unknown[] }>(cwd, ["budget"])).tools), ...(await rules(cwd)).map((f) => f.message)].join("\n");
+    expect(said).not.toMatch(/doesn't open|[Uu]nless|could import|name ends in/);
+    expect(said).toContain("Claude Code skips this AGENTS.md because CLAUDE.md exists");
+  });
+
+  test("a subfolder's CLAUDE.md that imports r.txt: lint says unless, as loads and why do", async () => {
+    const cwd = repo({ "AGENTS.md": TEXT, "CLAUDE.md": "# C\n", "sub/CLAUDE.md": "# sub\n@r.txt\n", "sub/r.txt": "t\n" });
+    expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("depends");
+    const f = (await rules(cwd)).filter((x) => x.ruleId === "agents-md-shadowed");
+    expect(f).toHaveLength(1);
+    expect(f[0]!.message).toMatch(/^Unless sub\/r\.txt imports it \(sub\/CLAUDE\.md imports that file/);
+  });
+
+  test("x.mdx and x.markdown inside an imported file: one warning that names the file", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n@a.md\n", "a.md": "text a\n@x.mdx\n@gone.mdx\n@p.png\n", "x.mdx": "# x\n@nope.md\n", "p.png": "p" });
+    const f = (await rules(cwd)).filter((x) => x.ruleId === "broken-import");
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ path: "CLAUDE.md", line: 2, severity: "warning" });
+    expect(f[0]!.message).toMatch(/the import at a\.md line 2 is not loaded: Claude Code doesn't load an import whose name ends in \.mdx/);
+  });
+  test("lint knows .markdown as well as .mdc and .mdx", async () => {
+    const f = (await rules(repo({ "CLAUDE.md": "# C\n@x.markdown\n", "x.markdown": "x\n" }))).filter((x) => x.ruleId === "broken-import");
+    expect(f.map((x) => x.message).join()).toContain("name ends in .markdown");
+  });
+  test("lint doesn't follow a name that doesn't load, whatever it links to", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n@t.tpl\n@u.tpl\n", "t.tpl": "->r.txt", "r.txt": "r\n", "u.tpl": "->u.md", "u.md": "@gone/missing.md\n" });
+    expect((await rules(cwd)).filter((f) => f.path === "CLAUDE.md")).toEqual([]);
+  });
+
+  test.each(["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "tsconfig.base.json", "empty.txt"])("%s holds no imports, so there's no maybe", async (name) => {
+    const cwd = repo({ "AGENTS.md": TEXT, "CLAUDE.md": `# C\nIt's in @${name}\n`, [name]: name === "empty.txt" ? "" : '{"devDependencies":{"@types/node":"1"}}\n' });
+    expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("no");
+    const p = await claude<{ steps: Array<{ path: string }>; warnings: string[] }>(cwd);
+    expect(p.steps.map((s) => s.path)).toContain(name); // it does load
+    expect(p.warnings.join()).not.toMatch(/unless|doesn't open/);
+    expect((await rules(cwd)).find((f) => f.ruleId === "agents-md-shadowed")!.message).toMatch(/^Claude Code skips/);
+  });
+  test("another .json could be notes: still a maybe", async () => {
+    expect((await why(repo({ "AGENTS.md": TEXT, "CLAUDE.md": "@notes.json\n", "notes.json": "{}\n" }), "AGENTS.md")).agents[0]!.answer).toBe("depends");
+  });
+
+  test("600 rules: lint AGENTS.md agrees with the full lint", async () => {
+    const files: Record<string, string> = { "AGENTS.md": TEXT, "CLAUDE.md": "# C\n" };
+    for (let i = 0; i < 599; i++) files[`.claude/rules/r${String(i).padStart(3, "0")}.md`] = `# r${i}\n`;
+    files[".claude/rules/z/zz.md"] = "@../../../AGENTS.md\n";
+    const cwd = repo(files);
+    for (const a of [[], ["AGENTS.md"]]) expect((await rules(cwd, ...a)).filter((f) => f.ruleId === "agents-md-shadowed"), a.join()).toEqual([]);
+  });
+  test("a rules folder too big to look through: lint says so", async () => {
+    const files: Record<string, string> = { "AGENTS.md": TEXT, "CLAUDE.md": "# C\n" };
+    for (let i = 0; i < 5001; i++) files[`.claude/rules/n${i}.txt`] = "";
+    const f = (await rules(repo(files), "AGENTS.md")).find((x) => x.ruleId === "agents-md-shadowed");
+    expect(f!.message).toContain("asitis didn't look at every rule: .claude/rules holds too many files");
+  });
+
+  test("a glob note names every pattern that needs **/", async () => {
+    const mdc = (globs: string): string => `---\ndescription: d\nglobs: ${globs}\nalwaysApply: false\n---\nUse type hints in every function here.\n`;
+    const cwd = repo({ ".cursor/rules/two.mdc": mdc("*.py, *.ts"), ".cursor/rules/three.mdc": mdc("*.py, *.ts, ?.tsx"), ".cursor/rules/deep.mdc": mdc("*.py, nowhere/**"), "src/x.py": "", "src/y.ts": "" });
+    const of = (all: Finding[], n: string): string => all.find((f) => f.path === `.cursor/rules/${n}.mdc` && f.ruleId === "path-rule-matches-nothing")!.message;
+    const all = await rules(cwd);
+    expect(of(all, "two")).toContain("Write '**/*.py' and '**/*.ts' if you mean every folder");
+    expect(of(all, "three")).toContain("Write '**/*.py', '**/*.ts' and '**/?.tsx' if you mean every folder");
+    expect(of(all, "deep")).toContain("Write '**/*.py' if you mean every folder");
+  });
+
+  test.each<[string, Record<string, string>]>([
+    ["the root's rule", { ".claude/rules/a.md": "# r\n@../../AGENTS.md\n" }],
+    ["sub's own rule", { "sub/.claude/rules/a.md": "# r\n@../../../AGENTS.md\n" }],
+  ])("started in sub, %s imports AGENTS.md: it waits for approval, and @AGENTS.md in CLAUDE.md would too", async (_name, files) => {
+    // 2.1.357, 31 December 2026: claude -p started in sub loaded it neither from the rule nor from CLAUDE.md.
+    type P = { warnings: string[]; steps: Array<{ path: string; trigger: string }> };
+    for (const [md, more] of [["# C\n", files], ["# C\n@AGENTS.md\n", {}]] as const) {
+      const p = await claude<P>(repo({ "AGENTS.md": TEXT, "CLAUDE.md": md, "sub/a.ts": "x\n", ...more }), "sub");
+      expect(p.steps.find((s) => s.path === "AGENTS.md")!.trigger).toBe("on-approval");
+      expect(p.warnings.join("\n")).toMatch(/outside sub \(AGENTS\.md\)\. Claude Code loads it only after you approve/);
+      expect(p.warnings.join("\n")).not.toContain("ignores AGENTS.md");
+    }
+  });
+});

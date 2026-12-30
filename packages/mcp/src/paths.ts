@@ -529,7 +529,7 @@ export class Sandbox {
    * Checks whether a link or import target exists without reading it.
    * Targets outside the roots are reported, never touched.
    */
-  async probe(target: string, baseDir: string): Promise<{ state: "ok" | "missing" | "outside"; size?: number; real?: string; rel?: string }> {
+  async probe(target: string, baseDir: string): Promise<{ state: "ok" | "missing" | "outside"; size?: number; file?: boolean; real?: string; rel?: string }> {
     const lex = this.lexical(target, baseDir);
     if (!lex) return { state: "outside" };
     let real: string;
@@ -543,7 +543,7 @@ export class Sandbox {
     const inside = this.contain(real);
     if (!inside) return { state: "outside" };
     const st = await fsp.stat(inside.real).catch(() => null);
-    return st ? { state: "ok", size: st.isFile() ? st.size : 0, real: inside.real, rel: inside.rel } : { state: "missing" };
+    return st ? { state: "ok", size: st.isFile() ? st.size : 0, file: st.isFile(), real: inside.real, rel: inside.rel } : { state: "missing" };
   }
 
   /**

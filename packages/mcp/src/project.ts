@@ -16,7 +16,7 @@ import { APP_SKILL_NAME, lintDoc, maybeAppSkill, readsAsRule, type Issue, type L
 import { UserError, type Sandbox } from "./paths.js";
 import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
-import { importsOf } from "./load/files.js";
+import { importTargets } from "./load/files.js";
 import { inTestFolder } from "./places.js";
 import { INVISIBLE_NAMES, isVariationSelector } from "./scan.js";
 
@@ -813,9 +813,8 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
   // A file a CLAUDE.md @-imports loads with it.
   for (const d of docs) {
     if (groups.get(d) !== "claude-code" || d.kind.kind !== "claude-md") continue;
-    const dir = path.posix.dirname(d.file.rel);
-    for (const im of importsOf(d, "claude")) {
-      const target = byRel.get(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, im.path)));
+    for (const t of importTargets(d)) {
+      const target = byRel.get(t);
       if (target && !groups.has(target)) groups.set(target, "claude-code");
     }
   }

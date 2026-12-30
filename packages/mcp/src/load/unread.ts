@@ -12,13 +12,11 @@
 //   link to x.mdc, does;
 // - the four-hop limit counts these files like any other. A rule's imports work the same way.
 
-import path from "node:path";
 import { dp } from "../escape.js";
 import { VENDOR } from "../limits.js";
-import { loadsByImport } from "../lint.js";
 import { policyRefusal } from "../paths.js";
-import { importTarget } from "../scan.js";
-import { dirOf, importsOf, join, type FileIndex } from "./files.js";
+import { couldHoldImports } from "./could-import.js";
+import { importTargets, type FileIndex } from "./files.js";
 import type { UnreadImport } from "./types.js";
 
 /** Imports looked at per file, as in expandImports. */
@@ -47,18 +45,13 @@ async function search(files: FileIndex, start: string): Promise<UnreadImport[]> 
     for (const rel of frontier) {
       const d = await files.doc(rel);
       if (!d) continue;
-      const dir = dirOf(d.file.linkTarget ?? d.file.rel);
-      for (const im of importsOf(d).slice(0, MAX_PER_FILE)) {
-        const t = importTarget(im, "claude");
-        if (!t || /^(?:[~/]|[A-Za-z]:)/.test(t) || !loadsByImport(t)) continue;
-        const to = path.posix.normalize(join(dir, t));
-        if (to === ".." || to.startsWith("../")) continue;
+      for (const to of importTargets(d, "claude").slice(0, MAX_PER_FILE)) {
         const real = await files.real(to);
         if (seen.has(real)) continue;
         seen.add(real);
         const shown = files.sandbox.display(real!).replace(/\\/g, "/");
-        if (policyRefusal(shown)) out.push({ rel: shown, by: rel });
-        else next.push(to);
+        if (!policyRefusal(shown)) next.push(shown);
+        else if (couldHoldImports(shown, await files.sandbox.probe(real!, files.sandbox.primary.real))) out.push({ rel: shown, by: rel });
       }
     }
     frontier = next;

@@ -5,18 +5,19 @@
 // rule further down once Claude works in that folder. A rule's paths hold back its own text and not its imports.
 
 import type { Deadline } from "../discover.js";
-import type { Doc } from "../doc.js";
+import { analyse, type Doc } from "../doc.js";
 import { VENDOR } from "../limits.js";
 import type { Sandbox } from "../paths.js";
 import { chainTo, expandImports, join, nothingToLoad, rulePatterns, scopeOf, type FileIndex } from "./files.js";
 
-/** Files looked at per .claude/rules folder beyond the ones lint already has, and how deep. */
-const MAX_RULES = 200;
-const MAX_DEPTH = 6;
+/** Files and folders looked at per .claude/rules folder. A run stops at the deadline as well. */
+const MAX_RULES = 5000;
 
 export class RuleImports {
   private readonly brought = new Map<string, Promise<Set<string>>>();
   private readonly listed = new Map<string, Promise<string[]>>();
+  /** The .claude/rules folders with more in them than was looked at. */
+  readonly cut = new Set<string>();
   constructor(
     private readonly files: FileIndex,
     private readonly sandbox: Sandbox,
@@ -49,7 +50,7 @@ export class RuleImports {
   }
 
   private async expand(rel: string): Promise<Set<string>> {
-    const d = await this.files.doc(rel);
+    const d = await this.open(rel);
     const out = new Set<string>();
     if (!d || nothingToLoad(d) || d.file.buf.length > VENDOR.claudeMaxFileBytes) return out;
     if (!rulePatterns(d).length) out.add(d.file.real);
@@ -57,21 +58,40 @@ export class RuleImports {
     return out;
   }
 
+  /** FileIndex opens a few hundred files at most. When that's used up, a rule is still read here. */
+  private async open(rel: string): Promise<Doc | null> {
+    const d = await this.files.doc(rel);
+    if (d) return d;
+    try {
+      const f = await this.sandbox.open(this.files.abs(rel));
+      return analyse(f, this.sandbox.displayFile(f));
+    } catch {
+      return null;
+    }
+  }
+
   private async look(top: string): Promise<string[]> {
     const out: string[] = [];
-    let level = [top];
-    for (let depth = 0; depth < MAX_DEPTH && level.length; depth++) {
-      const next: string[] = [];
-      for (const dir of level) for (const [name, type] of (await this.files.list(dir)) ?? []) {
-        if (out.length + next.length >= MAX_RULES) return out;
+    const seen = new Set<string>();
+    let n = 0;
+    for (const dirs = [top]; dirs.length; ) {
+      const dir = dirs.shift()!;
+      // Links can lead back up, so each real folder is listed once.
+      const real = (await this.sandbox.probe(this.files.abs(dir), this.sandbox.primary.real).catch(() => null))?.real;
+      if (!real || seen.has(real)) continue;
+      seen.add(real);
+      for (const [name, type] of (await this.files.list(dir)) ?? []) {
+        if (++n > MAX_RULES || this.deadline.expired) {
+          this.cut.add(top);
+          return out;
+        }
         const rel = join(dir, name);
-        if (type === "dir" || (type === "symlink" && !name.endsWith(".md") && (await this.files.isDir(rel)))) next.push(rel);
+        if (type === "dir" || (type === "symlink" && !name.endsWith(".md") && (await this.files.isDir(rel)))) dirs.push(rel);
         else if (name.endsWith(".md")) out.push(rel);
       }
-      level = next;
     }
     return out;
   }
 }
 
-const isRule = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/[^\n]+\.md$/.test(rel);
+export const isRule = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/[^\n]+\.md$/.test(rel);
