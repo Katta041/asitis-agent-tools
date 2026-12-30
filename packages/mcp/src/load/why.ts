@@ -182,7 +182,8 @@ function inMarkup(ctx: LoadContext, p: LoadPlan, t: Target): string | null {
       // Inside a block such as <div> or <p> nothing is followed, except after a comment that ends on the line.
       html ??= htmlBlockMask(d.lines, d.fence);
       if (d.fence[li] || (html[li] && !/^ {0,3}<!--/.test(d.lines.line(li)))) continue;
-      if (targets.includes(path.posix.normalize(join(dirOf(d.file.linkTarget ?? d.file.rel), (m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/[._]+$/, ""))))) return d.file.rel;
+      const named = (m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/[._]+$/, "");
+      if (loadsByImport(named) && targets.includes(path.posix.normalize(join(dirOf(d.file.linkTarget ?? d.file.rel), named)))) return d.file.rel;
     }
   }
   return null;

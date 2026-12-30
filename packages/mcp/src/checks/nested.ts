@@ -173,11 +173,14 @@ function reportRootOnly(ctx: CheckContext, d: Doc, key: string, patterns: string
   if (patterns.every((p) => p === d.file.rel.split("/").pop())) return false;
   const m = countMatches(source, patterns, base, "root");
   if (m.count !== 0 || !m.complete || m.unreadable.length) return false;
-  const first = patterns.find((p) => rootOnly(p) && /^[\w.*?{},-]{1,80}$/.test(p));
+  const mine = patterns.filter(rootOnly);
+  const plain = mine.length > 0 && mine.every((p) => /^[\w.*?{},-]{1,80}$/.test(p));
+  const write = mine.slice(0, 5).map((p) => `'**/${p}'`);
+  const all = write.length > 1 ? `${write.slice(0, -1).join(", ")} and ${write[write.length - 1]!}` : write[0]!;
   ctx.report(d.path, {
     severity: "info",
     rule: "path-rule-matches-nothing",
-    message: `No file in this project matches ${key} ${patterns.slice(0, 3).map((p) => q(p, 80)).join(", ")}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""} where ${key === "globs" ? "Cursor" : "Copilot"}'s docs say it looks: a pattern without a slash is for the root folder only. ${deeper === 1 ? "1 file further down has" : `${fmt(deeper)} files further down have`} a name that fits. ${first ? `Write '**/${first}' if you mean every folder` : "Put **/ in front of the pattern if you mean every folder"}`,
+    message: `No file in this project matches ${key} ${patterns.slice(0, 3).map((p) => q(p, 80)).join(", ")}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""} where ${key === "globs" ? "Cursor" : "Copilot"}'s docs say it looks: a pattern without a slash is for the root folder only. ${deeper === 1 ? "1 file further down has" : `${fmt(deeper)} files further down have`} a name that fits. ${plain ? `Write ${all}${mine.length > 5 ? `, and the other ${fmt(mine.length - 5)} the same way,` : ""} if you mean every folder` : "Put **/ in front of each pattern that has no slash if you mean every folder"}`,
     line: keyLine(d, key),
     fingerprintText: `${key}: ${patterns.join(",")}`,
   });

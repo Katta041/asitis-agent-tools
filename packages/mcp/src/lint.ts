@@ -1735,7 +1735,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       else if (sharedNote(im.path, doc)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
       else c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
     } else {
-      const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
+      const why = await notLoadedAsWritten(im, want, tool, dir, sandbox, probe.file);
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
       else if (probe.real && (tool !== "claude" || loadsByImport(importTarget(im, tool) || want))) loaded.push({ im, real: probe.real });
     }
@@ -1815,6 +1815,12 @@ async function importsInHtmlBlocks(doc: Doc, agents: boolean, dir: string, sandb
     if (/[<>{}]/.test(im.path) || im.path.startsWith("~")) continue;
     const want = importIntent(im, "claude");
     if (!want || (await sandbox.probe(want, dir)).state !== "ok") continue;
+    // Out of the block x.mdc wouldn't load either, so say that, and nothing about a picture.
+    if (!loadsByImport(importTarget(im, "claude") || want)) {
+      const why = await notLoadedAsWritten(im, want, "claude", dir, sandbox);
+      if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
+      continue;
+    }
     let top = im.line - 1;
     while (top > 0 && html[top - 1]) top--;
     const tag = doc.lines.line(top).trim().slice(0, 40);
@@ -1850,8 +1856,11 @@ async function checkKiroRefs(doc: Doc, sandbox: Sandbox, c: Collector): Promise<
 
 const TOOL_NAME = { claude: "Claude Code", gemini: "Gemini CLI" } as const;
 
+/** Markdown by a name Claude Code doesn't load through an import. */
+const OTHER_MARKDOWN = /\.(?:mdc|mdx|markdown)$/i;
+
 /** Why an import whose file exists still loads nothing, or null when it loads. */
-async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox): Promise<string | null> {
+async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox, file = true): Promise<string | null> {
   const read = importTarget(im, tool);
   if (read === null) {
     return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.355)" : ""}. Take it out of the parentheses or put a space on both sides`;
@@ -1859,7 +1868,7 @@ async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | 
   if (read === "") return null;
   if (read === want || (await sandbox.probe(read, dir)).state !== "missing") {
     // Only for markdown by another name: whoever imports a picture hardly expects text from it.
-    if (tool !== "claude" || !/\.(?:mdc|mdx|markdown)$/i.test(read)) return null;
+    if (tool !== "claude" || !file || !OTHER_MARKDOWN.test(read)) return null;
     return `${TOOL_NAME[tool]} doesn't load an import whose name ends in ${path.posix.extname(read)} (checked in Claude Code 2.1.357). Import a .md file instead. If the file has to keep its name, a link to it with a name ending in .md loads`;
   }
   const extra = read.slice(want.length);
@@ -1916,12 +1925,15 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
     if (IMPORT_KINDS.includes(child.kind.kind)) return;
     const childDir = path.dirname(child.file.real);
     for (const im of importsOf(child, tool)) {
-      if (!importIsSurelyFile(im) || !IMPORTED_TEXT.test(im.path) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
+      const other = tool === "claude" && OTHER_MARKDOWN.test(importIntent(im, tool));
+      if (!importIsSurelyFile(im) || !(other || IMPORTED_TEXT.test(im.path)) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
       const want = importIntent(im, tool);
       if (!want) continue;
       const label = q([...chain, `@${want}`].join(" -> "), 300);
       const where = `${child.path} line ${im.line}`;
       const probe = await sandbox.probe(want, childDir);
+      // Whether x.mdx is there or not, it never loads. Said only when it is: a doc may name one in passing.
+      if (other && !probe.file) continue;
       if (probe.state === "missing") {
         if (await optionalImport(want, childDir, sandbox)) c.add("info", "broken-import", `${label}: ${optionalMessage("the last file")}`, topLine);
         else c.add("warning", "broken-import", `${label}: the last file does not exist (imported at ${where}), so that part of the instructions never loads. Fix the path there or remove the import`, topLine);

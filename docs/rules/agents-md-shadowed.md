@@ -16,7 +16,9 @@ It's also a note when the CLAUDE.md is a link to a file asitis doesn't open: one
 
 An AGENTS.md that a `.claude/rules` file in the same folder or above imports gets no finding: it loads through the rule, also when the rule has `paths`, which hold back the rule's own text and not its imports (2.1.357, 30 Dec 2026).
 
-A CLAUDE.md or a rule that imports a file like `r.txt` or `.rules` keeps the warning, and the message starts with "Unless r.txt imports it". Claude Code follows the imports in such a file too (2.1.357, 30 Dec 2026), and asitis reads only markdown, so look in there first.
+A CLAUDE.md or a rule that imports a file like `r.txt` or `.rules` keeps the warning, and the message starts with "Unless r.txt imports it". Claude Code follows the imports in such a file too (2.1.357, 30 Dec 2026), and asitis reads only markdown, so look in there first. The same goes for a subfolder's CLAUDE.md, whose imports load once Claude works there. A folder, an empty file, `package.json`, a lock file or a `tsconfig.json` doesn't count: nobody puts an import in one, though asitis can't check that.
+
+An import by a name Claude Code doesn't load doesn't help either: with `@main.mdc`, a link to AGENTS.md, the warning stays.
 
 ## Why it matters
 

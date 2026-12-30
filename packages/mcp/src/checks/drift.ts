@@ -38,7 +38,7 @@ import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
 import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
-import { RuleImports } from "../load/rule-imports.js";
+import { isRule, RuleImports } from "../load/rule-imports.js";
 import { DOC } from "../load/sources.js";
 import { ifImported, unreadBy, unreadImports } from "../load/unread.js";
 
@@ -252,15 +252,26 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const unsure = new Map<string, Pending[]>();
   const ruleImports = new RuleImports(files, ctx.sandbox, ctx.docs, ctx.deadline);
   const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
+  const countingFor = async (rel: string): Promise<{ dir: string; counting: string[] }> => {
+    let dir = dirOf(rel);
+    if (dir === ".claude" || dir.endsWith("/.claude")) dir = dirOf(dir);
+    return { dir, counting: [...(await countingFiles(files, dir)), ...countingRules(ruleDocs, dir)] };
+  };
+  // Instruction files anywhere in the project: one in a subfolder loads once Claude works there, and a file
+  // it imports can bring in an AGENTS.md from any folder. loads and why count those the same way.
+  let everywhere: Promise<string[]> | null = null;
+  const loading = async (): Promise<string[]> => {
+    const out = ctx.docs.filter((d) => !d.file.root.extra && ((d.kind.kind === "claude-md" && !d.file.rel.endsWith(".claude/CLAUDE.local.md")) || isRule(d.file.rel))).map((d) => d.file.rel);
+    for (const d of agentsDocs) if (!/(?:^|\/)\.agents\//.test(d.file.rel) && !(await countingFor(d.file.rel)).counting.length) out.push(d.file.rel);
+    return out;
+  };
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
     // Claude Code memory docs (read 15 November 2026), "When Claude Code reads AGENTS.md": nothing under
     // a .agents/ folder is read, with or without a CLAUDE.md, so a CLAUDE.md is not what hides it.
     if (/(?:^|\/)\.agents\//.test(doc.file.rel)) continue;
     if (namedInRules(doc.file.rel)) continue; // loads as a rule
-    let dir = dirOf(doc.file.rel);
-    if (dir === ".claude" || dir.endsWith("/.claude")) dir = dirOf(dir);
-    const counting = [...(await countingFiles(files, dir)), ...countingRules(ruleDocs, dir)];
+    const { dir, counting } = await countingFor(doc.file.rel);
     if (!counting.length) continue; // Claude Code reads this AGENTS.md itself
     let unknown = false;
     let covered = false;
@@ -271,6 +282,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     }
     const rules = covered ? [] : await ruleImports.rulesFor(dir);
     if (await ruleImports.bring(rules, doc)) covered = true;
+    if (ctx.deadline.expired) return result; // the rules weren't all looked at
     const hangs = covered ? null : await hangsOn(files, counting);
     if (hangs) {
       // Another tool's folder, or a file that only points to CLAUDE.md: nothing worth a note either way.
@@ -330,9 +342,10 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
-    const unread = await unreadImports(files, [...counting, ...rules]);
+    const unread = await unreadImports(files, [...counting, ...rules, ...(await (everywhere ??= loading()))]);
     const lead = (what: string): string => (unread.length ? `Unless ${ifImported(unread, what)} (${unreadBy(unread)}), ` : "");
     issue.message = lead("it") + issue.message;
+    if (ruleImports.cut.size) issue.message += `. asitis didn't look at every rule: ${[...ruleImports.cut].slice(0, 3).map(dp).join(", ")} holds too many files, so one of the others may import it`;
     const other = OTHER_TOOL_DIR.exec(doc.file.rel)?.[1];
     if (nearestDir === dir) {
       ctx.report(doc.path, issue);
