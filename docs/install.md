@@ -12,7 +12,7 @@ If the server can't start, it prints one line saying why, for example `Refusing 
 
 ## Cursor
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjAiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D)
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjEiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D)
 
 Or put this in `.cursor/mcp.json` in the project:
 
