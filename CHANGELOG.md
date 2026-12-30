@@ -4,7 +4,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [0.5.1] - 2026-12-31
 
-Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.
+Bug fixes. `why`, `loads` and `budget` got some Claude Code imports wrong, and five rules had false alarms in a few repos. Most projects will see the same findings as before: on 200 public repos I hadn't used, 2 of 1,179 went away and 2 were new. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.
 
 ### Changed
 - `stale-path`: a path the same file tells the agent to write ("append to `data/bot/working.md`") is a note. So are example columns and `{{TOKEN}}` rows in tables, "Published to `config/x.php`", and in skills a file name above a code sample. One other line that names the path as a real file keeps the warning.

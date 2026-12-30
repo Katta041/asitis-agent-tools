@@ -5,7 +5,7 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 ## [0.5.1] - 2026-12-31
 
 ### Fixed
-- Fewer false alarms from `stale-path`, `dead-command`, `duplicate-across-files`, `import-outside-root` and `frontmatter-bom`. Some are notes now. `stale-path` only drops to a note when every line that names the path gives a reason, such as "append to" it.
+- False alarms in `stale-path`, `dead-command`, `duplicate-across-files`, `import-outside-root` and `frontmatter-bom`. Many are notes now.
 - An AGENTS.md that a rule imports is no longer reported as skipped.
 - Imports Claude Code doesn't load because of the file's name (`.mdc`, `.mdx`, `.markdown`, `.png`, `.tpl` and others) aren't in the token budget. `/asitis:md-lint` warns about the first three.
 
