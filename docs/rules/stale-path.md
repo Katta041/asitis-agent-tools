@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | format | warning, varies (see below) | one file | no | yes |
 
-Severity: a note when the text says the path may be made later or lives elsewhere; a warning for the rest.
+Severity: a note when every mention of the path has a reason: the file says to write it, it's an example or a published config, or a skill may mean another project; a warning for the rest.
 
 ## What it catches
 
@@ -14,18 +14,20 @@ A repo path in backticks, such as `` `src/api/routes.ts` `` or `` `packages/web/
 
 On by default. Besides the steering file it reads only files named `.gitignore` (for their patterns), checks whether paths exist and lists folders, and skips any path a `.gitignore` covers: a local config the file mentions, such as a gitignored `e2e/auth.config.ts`, is missing from every clone by design. Paths under folders such as `results/`, `output/`, `tmp/`, `logs/` and `screenshots/` are skipped, since those usually hold run output, and so are per-developer files such as `conf/custom.ini`, `settings.local.json` or `credentials.json`.
 
-Not reported: paths in fenced code blocks, globs, URLs, placeholders (`<name>`, `{id}`, `$DIR`, `...`, `path/to/x`, `your-app/`, `YYYY-MM-DD-topic.md`, `thread-N.md`, `ChapXX/`, `ComponentName/`), home and absolute paths, `node_modules`, build output folders, dot folders other than `.github` at any depth (tool state such as `.claude/worktrees/` or `bench/.results/`), gh-aw's `.github/aw/` prompts and `.github/copilot-instructions.md` (often listed as a file tools look for), git submodules, a folder that became a module (`src/handlers/` when `src/handlers.py` exists), and link text (`broken-link` checks the target). A folder whose parent exists but holds three entries or fewer (`board/drafts/` next to `board/tasks/` and `board/config.yml`) is skipped too, because git keeps no empty folders and a tool creates them when it needs them. Text between generator markers such as `<!-- TOOL GUIDELINES START -->` and `<!-- TOOL GUIDELINES END -->` is skipped, since another tool wrote it and keeps it up to date. Lines that talk about creating, moving or removing files, give an example ("e.g.", "i.e."), or say a path may not be there ("If `a/b.ts` exists", "is gone", "there is no `a/b/`", also in Chinese, Japanese and Korean), a path a line says it isn't ("標準の `app/Models/` ではない"), a table row that explains a `{{TOKEN}}`, a list under a line that says its files "may be absent", every item of a list under a line about output ("Read all 4 output files:"), lines after a "For example:" lead-in, sections headed Example or Template (and their subsections, also in Chinese), sections that say their files come from elsewhere ("load these files from `owner/repo`", "not available locally", a package's docs under `node_modules/`), and paragraphs that name another repository (`` `acme/sdk` ``, a github.com link, "the charts repo") are skipped too, because their paths are often somewhere else.
+Not reported: paths in fenced code blocks, globs, URLs, placeholders (`<name>`, `{id}`, `$DIR`, `...`, `path/to/x`, `your-app/`, `YYYY-MM-DD-topic.md`, `thread-N.md`, `ChapXX/`, `ComponentName/`), home and absolute paths, `node_modules`, build output folders, dot folders other than `.github` at any depth (tool state such as `.claude/worktrees/` or `bench/.results/`), gh-aw's `.github/aw/` prompts and `.github/copilot-instructions.md` (often listed as a file tools look for), git submodules, a folder that became a module (`src/handlers/` when `src/handlers.py` exists), and link text (`broken-link` checks the target). A folder whose parent exists but holds three entries or fewer (`board/drafts/` next to `board/tasks/` and `board/config.yml`) is skipped too, because git keeps no empty folders and a tool creates them when it needs them. Text between generator markers such as `<!-- TOOL GUIDELINES START -->` and `<!-- TOOL GUIDELINES END -->` is skipped, since another tool wrote it and keeps it up to date. Lines that talk about creating, moving or removing files, give an example ("e.g.", "i.e."), or say a path may not be there ("If `a/b.ts` exists", "is gone", "there is no `a/b/`", also in Chinese, Japanese and Korean), every item of a list under a line about output ("Read all 4 output files:"), lines after a "For example:" lead-in, sections headed Example or Template (and their subsections, also in Chinese), sections that say their files come from elsewhere ("load these files from `owner/repo`", "not available locally", a package's docs under `node_modules/`), and paragraphs that name another repository (`` `acme/sdk` ``, a github.com link, "the charts repo") are skipped too, because their paths are often somewhere else.
+
+A path the line says it isn't ("標準の `app/Models/` ではない", "不是 `src/old/`") is skipped for that mention only.
 
 It's a note, not a warning, when the line says where new files should go and names a folder ("Browser tests should live in `tests/Browser/`", "Place tests under `src/__tests__/`"). The folder may be made with the first file, or it may have moved. "Tests live in `tests/e2e/`" says the folder is there, so that stays a warning.
 
-It's also a note when the path looks like one that gets made or belongs somewhere else, because it can still be out of date:
+It's also a note when the text gives another reason, because the path can still be out of date:
 
-- the file says to write it ("append to `working.md`", "Write to `docs/plans/PLAN-{slug}.md`"), it's in a list under "All data stored in ...:", or the next line says "Create it once"
-- it's where a copy goes ("Published to `config/x.php`"), or it's a Laravel package's config file named in a skill
-- it's in a table column headed Example, alone on the line above a code block, or one of several tools' folders on the same line
-- the line is about "a standard X project", or the file sends the reader to another repository (`cd <registry repo>`)
+- the file says to write it ("append to `data/bot/working.md`") or to write a file in that folder ("Write to `docs/plans/PLAN-{slug}.md`")
+- it's in a table column headed Example, or in a row that explains a `{{TOKEN}}`
+- it's a config file and the line says "Published to `config/x.php`"
+- in a skill, command or agent file only: a `config/x.php` in a Laravel app, a path alone on the line above a code block, or any path when the file has `cd <registry repo>` or similar
 
-A line that talks about existing files in the folder, or a file that sits there under a new name (`0.notes.md` for `notes.md`), keeps the warning.
+Each mention needs a reason of its own, wherever it is in the file. If one line just names the path as a real file, or talks about existing files there, it's a warning. The finding stays on the first mention either way, so a baseline still matches. A file that sits there under a longer name (`0.notes.md` for `notes.md`) was probably renamed, so saying to write to the old name doesn't soften it.
 
 ## Why it matters
 

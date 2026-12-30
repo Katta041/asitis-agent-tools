@@ -1,6 +1,7 @@
 // stale-path and dead-command after the 28 December 2026 accuracy run (stale-path 11 of 20 right,
 // dead-command 0 of 3). Next to every case that goes quiet or drops to a note is one that has to stay
-// a warning. Fixtures are synthetic.
+// a warning. The review of the release candidate broke the first version of several of these; those cases
+// are here too. Fixtures are synthetic.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -35,66 +36,95 @@ const stale = async (body: string, extra: Files = {}): Promise<string[]> => show
 const staleSkill = async (body: string, extra: Files = {}): Promise<string[]> =>
   show(await lint({ ...REPO, ...extra, ".claude/skills/tidy/SKILL.md": `${SKILL}${body}\n` }), "stale-path").map((s) => `${Number(s.split(" ")[0]) - 5} ${s.split(" ")[1]}`);
 
-describe("stale-path: files a run writes", () => {
-  test("a note when the file says it gets written, by full path or by a name of its own", async () => {
-    expect(await stale("Read `data/bot/working.md` first.\n\nAt the end, append to `working.md`.")).toEqual(["1 note"]);
-    expect(await stale("Read `data/bot/lessons.md` first.\n\nLog all new lessons to `data/bot/lessons.md`.")).toEqual(["1 note"]);
-    expect(await stale("Read `data/bot/working.md` first.\n\n**Save last:** Update `working.md` with blockers.")).toEqual(["1 note"]);
+describe("stale-path: files the steering file says to write", () => {
+  test("a note when the path is what gets written, whichever line comes first", async () => {
+    expect(await stale("Read `data/bot/working.md` first.\n\nAt the end, append to `data/bot/working.md`.")).toEqual(["1 note"]);
+    expect(await stale("At the end, append a summary to `data/bot/working.md`.\n\nRead `data/bot/working.md` first.")).toEqual(["1 note"]);
     expect(await stale("Entry point: `src/panel/Panel.tsx`.\n\nCreate `src/panel/Panel.tsx` once.")).toEqual(["1 note"]);
   });
 
-  test("a note for the folder it writes into, unless the line says files are already there", async () => {
+  test("a note for the folder a file is written into", async () => {
     expect(await stale("Read the plan from `docs/plans/`.\n\nWrite to: `docs/plans/PLAN-{slug}.md`")).toEqual(["1 note"]);
-    expect(await stale("Read `docs/plans/` for existing plans.\n\nWrite to: `docs/plans/PLAN-{slug}.md`")).toEqual(["1 warning"]);
+    expect(await stale("Records live in `src/records/`.\n\nCreate new records in `src/records/`.")).toEqual(["1 warning"]);
+    expect(await stale("Records live in `src/records/`.\n\nCreate `src/records/` first.")).toEqual(["1 note"]);
+    expect(await stale("Record types live in `src/records/`.")).toEqual(["1 warning"]);
+    expect(await stale("Read `docs/plans/`.\n\nNever write to `docs/plans/a.md`.")).toEqual(["1 warning"]);
   });
 
-  test("a note for files named together when one of them is written; a file on another line stays", async () => {
-    expect(await stale("- The contents of `docs/bot/a.md`, `docs/bot/b.md`\n- Settings: `docs/bot/rules.md`\n\nThen write `docs/bot/a.md` from scratch.")).toEqual(["1 note", "1 note", "2 warning"]);
+  test("a mention of existing files brings the warning back, whichever line comes first", async () => {
+    for (const body of ["Append to `docs/log.md` after each choice.\n\nRead `docs/log.md` for existing decisions.", "Read `docs/log.md` for existing decisions.\n\nAppend to `docs/log.md` after each choice.", "Append to `docs/log.md` after each choice.\n\nRead `docs/log.md` for existing decisions.\n\nRead `docs/log.md` for earlier ones."])
+      expect(await stale(body), body).toEqual(["1 warning"]);
+    expect(await stale("Read `docs/plans/` for existing plans.\n\nWrite to: `docs/plans/PLAN-{slug}.md`")).toEqual(["1 warning"]);
+    // For every reason, not only this one.
+    expect(await stale("Published to `config/search.php`, next to the existing files.")).toEqual(["1 warning"]);
+    expect(await stale("Browser tests should live in `tests/Browser/`.\n\nCopy the existing tests in `tests/Browser/`.")).toEqual(["1 warning"]);
   });
 
   test("still a warning when the verb is about something else", async () => {
     for (const l of [
-      "Update `src/store/chat.ts` when an event changes.",
-      "Update `docs/ops.md` when a step changes.",
+      "It creates problems when you ignore `docs/ops.md`.",
+      "For the record, `docs/ops.md` is the source of truth.",
+      "The change log lives at `docs/ops.md`.",
+      "The audit log is `docs/ops.md`.",
+      "Update `docs/ops.md` in the same session when the design shifts.",
+      "Save your notes to `docs/ops.md`.",
+      "Log all new lessons to `docs/ops.md`.",
+      "You must leave it alone and only append to the notes, `docs/ops.md` is read-only.",
       "Never write to `docs/ops.md`.",
+      "You shouldn't append to `docs/ops.md`.",
       "Create a route by copying the shape of `docs/ops.md`.",
       "Create a page from `docs/ops.md`.",
-      "Save time and read `src/store/chat.ts`.",
-      "The logs are explained in `docs/ops.md`.",
+      "The rules are written in `docs/ops.md`.",
       "Create a branch. The steps are in `docs/ops.md`.",
+      "Write handlers in `src/store/chat.ts`.",
+      "Append new handlers to `src/store/chat.ts`.",
     ]) {
       const p = /`([^`]+)`/.exec(l)![1]!;
       expect(await stale(`See \`${p}\` for the details.\n\n${l}`), l).toEqual(["1 warning"]);
     }
   });
 
-  test("a common name written somewhere says nothing about a longer path", async () => {
-    expect(await stale("The guide is `docs/guide/README.md`.\n\nWrite `README.md` last.")).toEqual(["1 warning"]);
-    expect(await stale("The entry is `src/app/index.ts`.\n\nCreate `index.ts` in each package.")).toEqual(["1 warning"]);
+  test("a bare name, or a file next to the one that's written, says nothing about this path", async () => {
+    expect(await stale("The tests read `src/app/fixtures.json`.\n\nAppend to `fixtures.json` when an endpoint is added.")).toEqual(["1 warning"]);
+    expect(await stale("- The contents of `docs/bot/a.md`, `docs/bot/b.md`\n\nThen write `docs/bot/a.md` from scratch.")).toEqual(["1 warning", "1 note"]);
   });
 
   test("a renamed file is still a warning, whoever writes to it", async () => {
-    expect(await stale("Log updates in `docs/notes.md`.", { "docs/0.notes.md": "x\n" })).toEqual(["1 warning"]);
-    expect(await stale("Log updates in `docs/notes.md`.")).toEqual(["1 note"]);
+    expect(await stale("Append to `docs/notes.md`.", { "docs/0.notes.md": "x\n" })).toEqual(["1 warning"]);
+    expect(await stale("Append to `docs/notes.md`.")).toEqual(["1 note"]);
   });
 
-  test("a name that sounds like run state isn't enough without a line that writes it", async () => {
-    expect(await stale("Check `data/bot/recovery-state.json` first.")).toEqual(["1 warning"]);
-    expect(await stale("Check `data/bot/recovery-state.json` first.\n\nUpdate `data/bot/recovery-state.json` at the end of every cycle.")).toEqual(["1 note"]);
+  test("a line near the path isn't a reason: stored data, may not exist, create it", async () => {
+    expect(await stale("Session data is stored by these modules:\n- `src/session/store.ts`")).toEqual(["2 warning"]);
+    expect(await stale("Session data is stored in these:\n- `src/session/store.ts`\n\nThe store is implemented in `src/session/store.ts`, read it first.")).toEqual(["2 warning"]);
+    expect(await stale("Key files:\n- `src/a1.txt` holds the handlers\n- The lock file may not exist on CI\n- `src/store/chat.ts` holds chat")).toEqual(["4 warning"]);
+    expect(await stale("The cache folder may not exist on a fresh clone.\n\n- `src/store/chat.ts` holds chat")).toEqual(["3 warning"]);
+    expect(await stale("`docs/schema.md` documents every table.\nRead it before a migration. Add it to context when you edit models.")).toEqual(["1 warning"]);
+  });
+});
+
+describe("stale-path: one finding per path, on its first mention", () => {
+  const ROW = "| Area | Example |\n|---|---|\n| Auth | `src/auth/login.ts` |";
+  test("a later line that names the path brings the warning back on the first line, so 0.5.0 baselines match", async () => {
+    expect(await stale(`${ROW}\n\nSign-in is in \`src/auth/login.ts\`.`)).toEqual(["3 warning"]);
+    expect(await stale(`Sign-in is in \`src/auth/login.ts\`.\n\n${ROW}`)).toEqual(["1 warning"]);
+    const fs = await lint({ ...REPO, "CLAUDE.md": `${ROW}\n\nSign-in is in \`src/auth/login.ts\`.\n` });
+    expect(fs.find((f) => f.ruleId === "stale-path")?.message).toContain("Line 5 names it as a real path");
   });
 
-  test("a list under a line about stored data is a note; other lists aren't", async () => {
-    expect(await stale("All data stored inside the folder:\n- `src/db/library.json`: metadata")).toEqual(["2 note"]);
-    expect(await stale("Where the data layer lives:\n- `src/db/client.ts`: queries")).toEqual(["2 warning"]);
+  test("two mentions with a reason stay one note, with the first reason", async () => {
+    const fs = (await lint({ ...REPO, "CLAUDE.md": `${ROW}\n| Auth again | \`src/auth/login.ts\` |\n\n| Token | Value |\n|---|---|\n| \`{{LOGIN}}\` | \`src/auth/login.ts\` |\n` })).filter((f) => f.ruleId === "stale-path");
+    expect(fs.map((f) => `${f.line} ${f.severity}`)).toEqual(["3 note"]);
+    expect(fs[0]!.message).toContain("column of examples");
   });
 
-  test("a list whose lead says the files may be absent is quiet, and only that list", async () => {
-    expect(await stale("1. Check `docs/`. Neither file below is created in advance, so it may\n   be absent, which means nothing is written down yet:\n   - `docs/decisions.md`: why things are as they are\n   - `docs/plan.md`: current design intent\n2. The store:\n   - `src/store/chat.ts`")).toEqual(["6 warning"]);
+  test("findings come in file order, notes and warnings together", async () => {
+    expect(await stale("| Example | Owner |\n|---|---|\n| `src/zz/a.ts` | `src/zz/b.ts` |\n\nAppend to `docs/zz/c.md`.\n\nSee `src/zz/d.ts` and `src/zz/a.ts`.")).toEqual(["3 warning", "3 warning", "5 note", "7 warning"]);
   });
 
-  test("a component the next line says to create is a note", async () => {
-    expect(await stale("- A reusable panel in `src/dev/Panel.tsx`.\n  Create it once and reuse it.")).toEqual(["1 note"]);
-    expect(await stale("- A reusable panel in `src/dev/Panel.tsx`.\n- Create it once and reuse it.")).toEqual(["1 warning"]);
+  test("a later mention in a paragraph about another repository, or a list of output files, doesn't count", async () => {
+    expect(await stale(`${ROW}\n\nThe run saves these files:\n- \`src/auth/login.ts\``)).toEqual(["3 note"]);
+    expect(await stale(`${ROW}\n\nThe charts repo has it in \`src/auth/login.ts\`.`)).toEqual(["3 note"]);
   });
 });
 
@@ -105,91 +135,124 @@ describe("stale-path: paths that aren't claims about this repo", () => {
     expect(await stale("- 모델은 `src/Models/`가 아니라 `src/lib/`")).toEqual([]);
   });
 
-  test("the other path on that line, and a line that only ends in a negative, still count", async () => {
+  test("only that mention: another path on the line, or the same path later, still counts", async () => {
     expect(await stale("- モデルは `src/Domain/` に配置（標準の `src/Models/` ではない）")).toEqual(["1 warning"]);
-    expect(await stale("- `src/Models/` は必須ではない")).toEqual(["1 warning"]);
+    expect(await stale("这不是 `src/api/routes.ts` 的职责。\n\n路由在 `src/api/routes.ts`。")).toEqual(["1 warning"]);
+    expect(await stale("これは `src/api/routes.ts` ではなく設定の話です。\n\nルートは `src/api/routes.ts` にあります。")).toEqual(["1 warning"]);
   });
 
-  test("a note in a table column headed Example, a warning in the others and in a later sentence", async () => {
+  test("\"if it isn't\", a question and \"either a or b\" aren't a negation", async () => {
+    for (const l of [
+      "핸들러는 `src/api/h.ts` 가 아니면 동작하지 않습니다.", // 가 아니면
+      "入口が `src/api/h.ts` ではなければ失敗します。", // ではなければ
+      "如果不是 `src/api/h.ts`，就会失败。", // 如果不是
+      "不是 `src/api/h.ts` 就是 `src/a1.txt`。", // 不是 a 就是 b
+      "`src/api/h.ts` は必須ではない",
+    ]) expect(await stale(l), l).toEqual(["1 warning"]);
+  });
+
+  test("a note in a table column headed Example, a warning in the others", async () => {
     const T = "| # | Pattern | Example |\n|---|---|---|\n";
     expect(await stale(`${T}| A | \`a|b\` next to it | \`src/auth/login.ts\` → \`src/auth/login.test.ts\` |`)).toEqual(["3 note", "3 note"]);
     expect(await stale(`${T}| A | \`src/auth/login.ts\` | none |`)).toEqual(["3 warning"]);
-    expect(await stale(`${T}| A | x | \`src/auth/login.ts\` |\n\nSign-in is in \`src/auth/login.ts\`.`)).toEqual(["5 warning"]);
     expect(await stale("| Area | Example file |\n|---|---|\n| Auth | `src/auth/login.ts` |")).toEqual(["3 warning"]);
   });
 
-  test("quiet in a row that explains a template token", async () => {
-    expect(await stale("| Token | Meaning | Value |\n|---|---|---|\n| `{{DEPLOY_SCRIPT}}` | Your script | `./src/deploy.sh` |\n| Deploy | Ours | `src/ship.sh` |")).toEqual(["4 warning"]);
+  test("a note, not silence, in a row that explains a template token", async () => {
+    expect(await stale("| Token | Meaning | Value |\n|---|---|---|\n| `{{DEPLOY_SCRIPT}}` | Your script | `./src/deploy.sh` |\n| Deploy | Ours | `src/ship.sh` |")).toEqual(["3 note", "4 warning"]);
   });
 
-  test("a note where a line says a copy goes; copying a file into a folder is still a warning", async () => {
+  test("published config is a note; anything else published or copied is a warning", async () => {
     expect(await stale("Published to `config/search.php`:")).toEqual(["1 note"]);
-    expect(await stale("Adopters copy that helper beside the workflow as `docs/ci/audit.py`.")).toEqual(["1 note"]);
-    expect(await stale("Copy `docs/plan-base.md`.\n\nCopies `a.js` into `src/vendor-js/`.")).toEqual(["1 warning", "3 warning"]);
+    expect(await stale("The API schema is published to `docs/openapi.md`, read it before changing a route.")).toEqual(["1 warning"]);
+    expect(await stale("Copy the error handling the same way as `src/api/errors.ts`.")).toEqual(["1 warning"]);
   });
 
-  test("a Laravel package config named in a skill is a note, elsewhere a warning", async () => {
+  test("a config file a skill names in a Laravel app is a note that doesn't claim whose it is", async () => {
     const artisan = { artisan: "<?php\n" };
     expect(await staleSkill("Enable events in `config/permission.php`:", artisan)).toEqual(["1 note"]);
     expect(await staleSkill("Enable events in `config/permission.php`:")).toEqual(["1 warning"]);
     expect(await stale("Enable events in `config/permission.php`:", artisan)).toEqual(["1 warning"]);
+    const fs = await lint({ ...REPO, ...artisan, ".claude/skills/tidy/SKILL.md": `${SKILL}Enable events in \`config/permission.php\`:\n` });
+    expect(fs.find((f) => f.ruleId === "stale-path")?.message).toContain("If it's a Laravel package's config file");
   });
 
-  test("a note for a bare path that names the sample below it, a warning when the line says more", async () => {
-    expect(await stale("`src/data/todos.ts`:\n\n```ts\nexport {};\n```")).toEqual(["1 note"]);
-    expect(await stale("Routes are registered in `src/App.jsx`:\n\n```jsx\n<Route />\n```")).toEqual(["1 warning"]);
-    expect(await stale("`src/data/todos.ts`:\n\nHolds the todos.")).toEqual(["1 warning"]);
+  test("a bare path above a sample is a note in a skill only", async () => {
+    const body = "`src/data/todos.ts`:\n\n```ts\nexport {};\n```";
+    expect(await staleSkill(body)).toEqual(["1 note"]);
+    expect(await stale(body)).toEqual(["1 warning"]);
+    expect(await staleSkill("Routes are registered in `src/App.jsx`:\n\n```jsx\n<Route />\n```")).toEqual(["1 warning"]);
+    expect(await staleSkill("`src/data/todos.ts`:\n\nHolds the todos.")).toEqual(["1 warning"]);
   });
 
-  test("a note for one tool's folder in a line that lists several tools' folders", async () => {
+  test("other tools' folders on the line, or a kind of project, aren't a reason", async () => {
     const gh = { ".github/workflows/ci.yml": "x\n", ".github/CODEOWNERS": "x\n", ".github/a.md": "x\n", ".github/b.md": "x\n" };
-    expect(await stale("Add skills to any of `.claude/skills/`, `.github/skills/` or `.codex/skills/`.", gh)).toEqual(["1 note"]);
-    expect(await stale("Our skills are in `.github/skills/`.", gh)).toEqual(["1 warning"]);
-    expect(await stale("Our skill is `.github/skills/deploy/SKILL.md`, next to `.claude/skills/`.", gh)).toEqual(["1 warning"]);
-  });
-
-  test("a note for a kind of project, not for this one", async () => {
-    expect(await stale("In a standard Acme project, `src/mvp.yml` is the main path.")).toEqual(["1 note"]);
-    expect(await stale("In the Acme project, `src/mvp.yml` is the main path.")).toEqual(["1 warning"]);
+    expect(await stale("Skills are loaded from `.github/skills/` and `.claude/skills/`.", gh)).toEqual(["1 warning"]);
+    expect(await stale("In a standard Next.js app, `src/api/middleware.ts` is the entry point for auth.")).toEqual(["1 warning"]);
   });
 });
 
-describe("a file that works in another repository", () => {
+describe("a skill that works in another repository", () => {
+  const at = async (file: string, cd: string): Promise<string[]> => {
+    const head = file.endsWith("SKILL.md") ? SKILL : "";
+    const fs = await lint({ ...REPO, "package.json": '{"scripts":{"dev":"x"}}', [file]: `${head}\`src/smoke.sh\` checks the install.\n\nRun \`npm run typecheck\` too.\n\n\`\`\`bash\n${cd}\n\`\`\`\n` });
+    return [...show(fs, "stale-path"), ...show(fs, "dead-command")].map((x) => x.split(" ")[1]!);
+  };
   test("paths and commands are notes after cd <registry repo>, not after cd <your-repo>", async () => {
-    const at = async (cd: string): Promise<string[]> => {
-      const fs = await lint({ ...REPO, "package.json": '{"scripts":{"dev":"x"}}', "CLAUDE.md": `\`src/smoke.sh\` checks the install.\n\nRun \`npm run typecheck\` too.\n\n\`\`\`bash\n${cd}\n\`\`\`\n` });
-      return [...show(fs, "stale-path"), ...show(fs, "dead-command")];
-    };
-    expect(await at("cd <registry repo>")).toEqual(["1 note", "3 note"]);
-    for (const cd of ["cd <your-repo>", "cd <repo>", "cd <this repo>", "cd <path>", "cd src"]) expect(await at(cd), cd).toEqual(["1 warning", "3 warning"]);
+    expect(await at(".claude/skills/tidy/SKILL.md", "cd <registry repo>")).toEqual(["note", "note"]);
+    for (const cd of ["cd <your-repo>", "cd <repo>", "cd <this repo>", "cd <path>", "cd src"]) expect(await at(".claude/skills/tidy/SKILL.md", cd), cd).toEqual(["warning", "warning"]);
+  });
+  test("one release step in CLAUDE.md doesn't soften the whole file", async () => {
+    expect(await at("CLAUDE.md", "cd <infra-repo>")).toEqual(["warning", "warning"]);
   });
 });
 
 describe("dead-command", () => {
   const dead = async (body: string, scripts = '{"dev":"x"}'): Promise<string[]> => show(await lint({ "package.json": `{"scripts":${scripts}}`, "CLAUDE.md": `${body}\n` }), "dead-command");
-  const deadSkill = async (body: string, pkg: string): Promise<string[]> => show(await lint({ "package.json": pkg, ".claude/skills/tidy/SKILL.md": `${SKILL}${body}\n` }), "dead-command").map((s) => s.split(" ")[1]!);
+  const deadSkill = async (body: string, pkg = '{"scripts":{"dev":"x"}}'): Promise<string[]> => show(await lint({ "package.json": pkg, ".claude/skills/tidy/SKILL.md": `${SKILL}${body}\n` }), "dead-command").map((s) => s.split(" ")[1]!);
 
-  test("quiet for a command that must not appear", async () => {
-    expect(await dead("- No `npm run exercise` commands in readmes")).toEqual([]);
+  test("a note for a command that must not appear, a warning when \"no\" is about its result", async () => {
+    expect(await dead("- No `npm run exercise` commands in readmes")).toEqual(["1 note"]);
+    expect(await dead("- No `npm run exercise` in readmes")).toEqual(["1 note"]);
+    expect(await dead("Merge only when there are no `npm run typecheck` errors.")).toEqual(["1 warning"]);
     expect(await dead("- No commit without `npm run exercise`")).toEqual(["1 warning"]);
   });
 
-  test("quiet for the text of a file to write, not for commands to run", async () => {
-    expect(await dead("### 4. Create `.husky/pre-commit`\n\nWrite this file (no shebang needed):\n\n```\nnpx lint-staged\nnpm run typecheck\n```")).toEqual([]);
-    expect(await dead("Add `.husky/pre-push`:\n\n```sh\nnpm run typecheck\n```")).toEqual([]);
-    expect(await dead("### 4. Create `.husky/pre-commit`\n\nThen check it:\n\n```\nnpm run typecheck\n```")).toEqual(["6 warning"]);
-    expect(await dead("### Create a release\n\n```\nnpm run release\n```")).toEqual(["4 warning"]);
-    expect(await dead("Write this file:\n\n```\nnpm run typecheck\n```\n\nThen run:\n\n```\nnpm run typecheck\n```")).toEqual(["4 warning", "10 warning"]);
+  test("the text of a file a skill writes is a note", async () => {
+    expect(await deadSkill("### 4. Create `.husky/pre-commit`\n\nWrite this file (no shebang needed):\n\n```\nnpx lint-staged\nnpm run typecheck\n```")).toEqual(["note"]);
+    expect(await deadSkill("### Create `.husky/pre-commit`\n\n```\nnpm run typecheck\n```")).toEqual(["note"]);
+    expect(await deadSkill("Add `.husky/pre-push`:\n\n```sh\nnpm run typecheck\n```")).toEqual(["note"]);
   });
 
-  test("a note for a Good and Bad pair", async () => {
-    expect(await dead("- Good: `npm test` passes\n- Bad: it works")).toEqual(["1 note"]);
-    expect(await dead("- Good to know: `npm test` is slow")).toEqual(["1 warning"]);
+  test("commands to run stay warnings, in skills too", async () => {
+    for (const body of [
+      "Add your changes to `CHANGELOG.md`, then run:",
+      "## Add a migration in `src/core/`",
+      "After you save `src/a.ts`, check the types with this:",
+      "Create `docs/a.md`, then run:",
+      "Create `docs/a.md` and check it:",
+      "Create `src/core/`:",
+      "Create `docs/a.md`",
+      "### 4. Create `.husky/pre-commit`\n\nThen check it:",
+      "### 4. Create `.husky/pre-commit`\n\nWrite this file, then run:",
+      "### Create a release",
+      "Write this file:",
+    ]) expect(await deadSkill(`${body}\n\n\`\`\`sh\nnpm run typecheck\n\`\`\``), body).toEqual(["warning"]);
+    expect(await deadSkill("Create `.husky/pre-push`:\n\n```sh\nnpm run typecheck\n```\n\nThen:\n\n```sh\nnpm run typecheck\n```")).toEqual(["note", "warning"]);
+  });
+
+  test("in CLAUDE.md the hook's text is this repo's hook, so it's a warning", async () => {
+    expect(await dead("Create `.husky/pre-commit`:\n\n```sh\nnpm run lint-stagedd\n```")).toEqual(["4 warning"]);
+    expect(await dead("## 4. Create `.husky/pre-commit`\n\nWrite this file:\n\n```sh\nnpm run nope\n```")).toEqual(["6 warning"]);
+  });
+
+  test("\"Good:\" before a command isn't a reason", async () => {
+    expect(await dead("Good: `npm run verify` before every push.")).toEqual(["1 warning"]);
   });
 
   test("in a skill, a package.json without any script makes it a note", async () => {
     expect(await deadSkill("Run `npm run build` before you push.", '{"dependencies":{}}')).toEqual(["note"]);
-    expect(await deadSkill("Run `npm run build` before you push.", '{"scripts":{"dev":"x"}}')).toEqual(["warning"]);
+    expect(await deadSkill("Run `npm run build` before you push.")).toEqual(["warning"]);
     expect(await dead("Run `npm run build` before you push.", "{}")).toEqual(["1 warning"]);
   });
 });
@@ -202,4 +265,13 @@ describe("cost", () => {
     await stale(body, { "package.json": '{"scripts":{"dev":"x"}}' });
     expect(performance.now() - t0).toBeLessThan(5000);
   }, 20_000);
+
+  // 14 s for 9.5 MB with the first version of the regex, which tried every dot against every verb.
+  test("thousands of files to write with long names stay fast", async () => {
+    const lead = `${"add ".repeat(10)}\`${".".repeat(400)}:`;
+    const block = `${lead}\n\n\`\`\`sh\nnpm run nope\n\`\`\`\n\n`;
+    const t0 = performance.now();
+    await lint({ "package.json": '{"scripts":{"dev":"x"}}', ".claude/skills/tidy/SKILL.md": `${SKILL}${block.repeat(8000)}` });
+    expect(performance.now() - t0).toBeLessThan(3000);
+  }, 60_000);
 });
