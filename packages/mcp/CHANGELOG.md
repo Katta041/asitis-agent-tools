@@ -13,7 +13,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ### Fixed
 - `load/rule-imports.ts`: lint follows the imports of `.claude/rules` files, so an AGENTS.md that one brings in isn't called shadowed. `loads` and `budget` no longer warn that they ignore it.
-- `expandImports` goes by the name in the import, as Claude Code 2.1.357 does: `.mdc`, `.mdx`, `.markdown` and pictures don't load and aren't counted. `s.md`, a link to `x.mdc`, does load. Copilot and Gemini CLI are counted as before.
+- `expandImports` and `importTargets` go by the name in the import, as Claude Code 2.1.357 does. `.mdc`, `.mdx`, `.markdown` and anything off the `IMPORTED_TEXT` list, such as pictures and `.tpl`, don't load and aren't counted. `s.md`, a link to `x.mdc`, does load. `broken-import` warns about the first three. Copilot and Gemini CLI are counted as before.
 - `load/unread.ts`: names the imported files asitis doesn't open and what that leaves unknown. `LoadPlan` gained `unread` and `refused`.
 - `duplicate-across-files` skips dividers, bare paths, short nested items and a lead-in followed by a different import.
 - The near-copy advice in `instruction-drift` says to copy what's missing first, then import, with the right relative path.

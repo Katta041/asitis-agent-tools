@@ -4,7 +4,7 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [0.5.1] - 2026-12-31
 
-Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before.
+Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.
 
 ### Changed
 - `stale-path`: a path the same file tells the agent to write ("append to `data/bot/working.md`") is a note. So are example columns and `{{TOKEN}}` rows in tables, "Published to `config/x.php`", and in skills a file name above a code sample. One other line that names the path as a real file keeps the warning.
@@ -19,7 +19,9 @@ Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. S
 - `stale-path` skips a path where the line says "not `x`" in Japanese, Chinese or Korean. Other lines that name it still count.
 - `duplicate-across-files` no longer compares divider lines, bare paths, nested checklist items of up to three words, or "Refer to this file:" when a different file follows.
 - `agents-md-shadowed` no longer warns about an AGENTS.md that a `.claude/rules` file imports. It loads through the rule, even when the rule has `paths`.
-- Claude Code doesn't load an import whose name ends in `.mdc`, `.mdx`, `.markdown` or `.png`. `loads` and `budget` counted them, so a Claude Code total can go down. `why` says No, and `broken-import` warns about the first three.
+- `broken-import` warns when a CLAUDE.md, or a file it imports, imports an existing `.mdc`, `.mdx` or `.markdown` file. Claude Code 2.1.357 doesn't load those.
+- `loads` and `budget` leave out every import Claude Code doesn't load because of its name: the three above, and any other ending that isn't on asitis's list of text and code files, such as `.png`, `.pdf`, `.tpl` or `.tf`. A Claude Code total can go down with no file changed. `why` says No for those files.
+- An AGENTS.md that CLAUDE.md imports only through a link with such a name (`@main.mdc`) gets the `agents-md-shadowed` warning. 0.5.0 took it as loaded.
 - `why`, `loads`, `budget` and `lint` say so when a CLAUDE.md, AGENTS.md or rule imports a file asitis doesn't open, such as `r.txt` or `.rules`. Claude Code follows the imports in that file too, so a flat "No" could be wrong.
 - The advice for a CLAUDE.md that's nearly a copy of AGENTS.md no longer suggests a symlink. It would have lost the lines that differ.
 

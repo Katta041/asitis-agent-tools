@@ -97,7 +97,7 @@ describe("agents-md-shadowed", () => {
 describe("import-outside-root", () => {
   test("a TypeScript alias in a sentence isn't an import; an absolute path is", async () => {
     const fs = await lint({ "CLAUDE.md": "# A\n\nImports from @/actions and @/routes, and internal @/ aliases.\n\n@/etc/shared/rules.md\n\n@/srv/shared/rules\n\n@~/shared.md\n" });
-    expect(places(fs, "import-outside-root")).toEqual(["CLAUDE.md:5 warning", "CLAUDE.md:7 warning", "CLAUDE.md:9 note"]);
+    expect(places(fs, "import-outside-root")).toEqual(["CLAUDE.md:5 warning", "CLAUDE.md:7 warning", "CLAUDE.md:9 warning"]);
   });
 });
 
