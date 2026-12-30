@@ -85,4 +85,12 @@ describe("import-outside-root", () => {
   const at = async (line: string): Promise<string[]> => places(await lint({ "CLAUDE.md": `# A\n\n${line}\n` }), "import-outside-root").map((p) => p.split(" ")[1]!);
   test.each(["@../shared/ORG.md", "@../../Master.Prompt/CLAUDE.md", "@./../shared/ORG.md", "@~/.claude/prefs.md", "Org rules are in @../shared/ORG.md"])("%s is a note", async (l) => expect(await at(l)).toEqual(["note"]));
   test.each(["@~/.aws/credentials", "@~/.ssh/id_rsa", "@../../.env", "@../secrets.json", "@/etc/shared/rules.md", "@/Users/someone/notes.md"])("%s is still a warning", async (l) => expect(await at(l)).toEqual(["warning"]));
+  test("one ../ too many for a file at the top of the project is a mistake, not a shared file", async () => {
+    const of = async (rel: string, line: string): Promise<string[]> => places(await lint({ "AGENTS.md": "# Top\n", [rel]: `# A\n\n${line}\n` }), "import-outside-root");
+    expect(await of("a/b/CLAUDE.md", "@../../../AGENTS.md")).toEqual(["a/b/CLAUDE.md:3 warning"]);
+    expect(await of("a/b/CLAUDE.md", "@../../../../AGENTS.md")).toEqual(["a/b/CLAUDE.md:3 note"]);
+    expect(await of("a/b/CLAUDE.md", "@../../../shared/ORG.md")).toEqual(["a/b/CLAUDE.md:3 note"]);
+    expect(await of("CLAUDE.md", "@../AGENTS.md")).toEqual(["CLAUDE.md:3 note"]);
+    expect(await of("a/b/CLAUDE.md", "@../../AGENTS.md")).toEqual([]);
+  });
 });

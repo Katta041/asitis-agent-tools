@@ -1730,7 +1730,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
         im.line,
       );
     } else if (probe.state === "outside") {
-      if (SHARED_NOTES.test(im.path)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
+      const slip = await oneUpTooMany(im.path, doc, sandbox);
+      if (slip) c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} climbs out of the project, but ${q(slip, 200)} is at the top of it. There is one ../ too many`, im.line);
+      else if (SHARED_NOTES.test(im.path)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
       else c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
     } else {
       const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
@@ -1768,6 +1770,15 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
 }
 const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
 
+/** The file at the top of the project that an import missed by climbing exactly one folder past it, or null. A file at the top can only climb out on purpose. */
+async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise<string | null> {
+  const parts = target.replace(/^\.\//, "").split("/");
+  const ups = parts.findIndex((p) => p !== "..");
+  const depth = doc.file.rel.split("/").length - 1;
+  if (depth < 1 || ups !== depth + 1) return null;
+  const rest = parts.slice(ups).join("/");
+  return (await sandbox.probe(rest, doc.file.root.real)).state === "ok" ? rest : null;
+}
 /** Markdown or text shared from a sibling folder or your home folder (@../shared/ORG.md, @~/.claude/prefs.md): written on purpose. */
 const SHARED_NOTES = /^(?:~|(?:\.\/)?\.\.)\/.*\.(?:md|mdc|mdx|markdown|txt)$/i;
 /**
