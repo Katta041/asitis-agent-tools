@@ -18,13 +18,14 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, scopeOf, stripBlockComments, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
 import { COPILOT_LIST, COPILOT_UNSURE } from "./copilot.js";
 import { GEMINI_TRUST } from "./gemini.js";
 import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
-import { ifImported, loadsByImport, unreadBy, unreadNames } from "./unread.js";
+import { ifImported, unreadBy, unreadNames } from "./unread.js";
+import { loadsByImport } from "../lint.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
 import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
@@ -371,6 +372,8 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
     else if (s) v = no(esc(s.reason, 300), ground(s.basis), s.source);
   }
   if (p.tool === "claude-code") v = await claudeExtra(ctx, p, t, kind, v);
+  const named = p.refused?.get(t.real);
+  if (named && (!v || v.answer === "no") && !v?.importer) return { ...no(`${dp(named.by)} imports it, but ${NAME_REFUSED} ${dp(named.ending)}`, "tested", TESTED), importer: named.by };
   if (p.tool === "claude-code" && (!v || v.answer === "no")) {
     const by = inMarkup(ctx, p, t);
     if (by) return { ...unknown(`${dp(by)} names it with other characters against the @path (bold, a tag, a link, ! or ?). Claude Code followed most of those in our runs, so put it on a line of its own to be sure`), importer: by };

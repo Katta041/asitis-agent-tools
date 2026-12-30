@@ -3,10 +3,11 @@
 // Claude Code follows the imports in such a file too, so whatever it names can load without asitis seeing
 // why. asitis reads only markdown (paths.ts), so it names the file and says what it can't tell.
 //
-// Claude Code 2.1.357 (macOS, claude -p, project settings only, 24 sessions, 30 December 2026):
+// Claude Code 2.1.357 (macOS, claude -p, project settings only, 36 sessions, 30 December 2026):
 // - a .txt, .json, .yaml, .toml, .py, .ts, .sh, .csv, .lock, .html, .xml, .rst, .log or .env file loads, and so
 //   does one with no extension (.rules, TEAM, Makefile). The imports in each of them are followed, in a comment
 //   or a string as well, from the folder that file is really in;
+// - 48 more text and code extensions load, and 20 others don't, just as lint.ts lists them;
 // - .png, .mdx, .mdc, .markdown, .tpl, .env.local and x.rules don't load. The name in the import decides: s.md, a
 //   link to x.mdc, does;
 // - the four-hop limit counts these files like any other. A rule's imports work the same way.
@@ -14,14 +15,11 @@
 import path from "node:path";
 import { dp } from "../escape.js";
 import { VENDOR } from "../limits.js";
-import { IMPORTED_TEXT } from "../lint.js";
+import { loadsByImport } from "../lint.js";
 import { policyRefusal } from "../paths.js";
 import { importTarget } from "../scan.js";
 import { dirOf, importsOf, join, type FileIndex } from "./files.js";
 import type { UnreadImport } from "./types.js";
-
-/** Whether Claude Code loads an import written with this name, whatever the file is. */
-export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name);
 
 /** Imports looked at per file, as in expandImports. */
 const MAX_PER_FILE = 200;

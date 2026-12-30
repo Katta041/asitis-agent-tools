@@ -7,6 +7,7 @@ import path from "node:path";
 import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
 import { dp } from "../escape.js";
+import { loadsByImport } from "../lint.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
@@ -293,19 +294,23 @@ export interface ImportHit {
   via?: string[];
   /** The parsed file, when it was read. */
   doc?: Doc;
-  /** The name in the @import, for a file asitis doesn't open. */
-  written?: string;
+  /** A file that loads and that asitis doesn't open. */
+  unread?: true;
+  /** The real file, for an import Claude Code doesn't load because of the name it's written with. */
+  refused?: { real: string; ending: string };
   /** Display path of the real imported file (root-relative POSIX in the primary root), when found. */
   rel?: string;
 }
 
 const MAX_IMPORTS_LISTED = 200;
+export const NAME_REFUSED = "Claude Code doesn't load an import whose name ends in";
 
 /**
  * Expands @imports depth first up to maxHops, counting each file once (seen holds real paths and
- * stops cycles). Relative paths resolve from the importing file's folder.
+ * stops cycles). Relative paths resolve from the importing file's folder. Claude Code goes by the name in the
+ * import: x.mdc and x.png don't load. `anyName` is for a tool nobody has checked that on.
  */
-export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" | "gemini" = "claude", via: string[] = [doc.path]): Promise<ImportHit[]> {
+export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" | "gemini" = "claude", via: string[] = [doc.path], anyName = tool === "gemini"): Promise<ImportHit[]> {
   if (depth > maxHops) return [];
   const out: ImportHit[] = [];
   const dir = path.dirname(doc.file.real);
@@ -334,6 +339,11 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: "not loaded as written (see lint_steering), not counted", depth, via });
       continue;
     }
+    if (!anyName && probe.state === "ok" && probe.real && !loadsByImport(read || want)) {
+      const ending = path.posix.extname(read || want).slice(0, 20);
+      out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: `${NAME_REFUSED} ${ending}, not counted`, depth, via, refused: { real: probe.real, ending } });
+      continue;
+    }
     // "@next/rspack-core" or "@user" that names no file is text to the reader, not a broken import: leave it out.
     if (probe.state === "missing" && !importIsSurelyFile(im)) continue;
     if (probe.state !== "ok" || !probe.real || !probe.rel) {
@@ -359,7 +369,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
         note: secret ? "WARNING: a secrets or settings file is imported into context; estimated from size, not read" : "not markdown; estimated from file size, not read",
         depth,
         via,
-        written: read || want,
+        unread: true,
         rel: sandbox.display(probe.real),
       });
       continue;
@@ -368,7 +378,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
       const f = await sandbox.open(probe.real);
       const child = analyse(f, sandbox.displayFile(f));
       out.push({ path: child.path, tokens: bodyTokens(child, true), note: depth === 1 ? "imported" : `imported, ${depth} hops deep`, depth, via, doc: child, rel: sandbox.display(probe.real) });
-      out.push(...(await expandImports(sandbox, child, seen, depth + 1, deadline, maxHops, tool, [...via, child.path])));
+      out.push(...(await expandImports(sandbox, child, seen, depth + 1, deadline, maxHops, tool, [...via, child.path], anyName)));
     } catch (e) {
       out.push({ path: sandbox.display(probe.real), tokens: 0, note: e instanceof UserError ? e.message : "could not be read", depth, via, rel: sandbox.display(probe.real) });
     }

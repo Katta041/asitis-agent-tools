@@ -88,7 +88,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     const what = name === "copilot-instructions.md" ? (dir ? `repository instructions for ${dir}` : "repository instructions") : dir ? `${name} for ${dir}` : `root ${name}`;
     steps.push({ path: doc.path, kind: "file", trigger: launch ? "launch" : "on-read", when, tokens: docTokens(doc), scope: dir, counted: launch && !twin, ...b, note: twin ? `the same text as ${twin.path}, sent once` : what });
     if (twin || name === "GEMINI.md") return;
-    const hits = await expandImports(ctx.sandbox, doc, new Set([doc.file.real]), 1, ctx.deadline, HOPS);
+    const hits = await expandImports(ctx.sandbox, doc, new Set([doc.file.real]), 1, ctx.deadline, HOPS, "claude", undefined, true);
     steps.push(...importSteps(hits, { trigger: launch ? "launch" : "on-read", when, scope: dir, counted: launch, ...behaviour(TOOL, "imports", b.basis, DOC.copilotCliRef) }));
   };
 

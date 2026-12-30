@@ -93,6 +93,8 @@ export interface LoadPlan {
   shadowedBy?: ReadonlyMap<string, string>;
   /** Claude Code: files it imports and asitis doesn't open, whose own imports it follows. */
   unread?: readonly UnreadImport[];
+  /** Claude Code: files imported by a name it doesn't load, such as x.mdc (real path), and the file that imports them. */
+  refused?: ReadonlyMap<string, { by: string; ending: string }>;
 }
 
 export interface UnreadImport {

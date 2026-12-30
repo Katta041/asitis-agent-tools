@@ -162,3 +162,92 @@ test("missing-applyTo doesn't state what the older Local harness does as if it w
   expect(f).toHaveLength(1);
   expect(f[0]!.message).toMatch(/Copilot's docs don't say.*older Local harness/);
 });
+
+describe("an AGENTS.md that a rule imports isn't skipped", () => {
+  const rule = (to: string, paths = ""): string => `${paths ? `---\npaths: "${paths}"\n---\n` : ""}@${to}\n\nRule text.\n`;
+  test.each<[string, Record<string, string>, string]>([
+    ["a rule without paths", { ".claude/rules/r.md": rule("../../AGENTS.md") }, "AGENTS.md"],
+    ["a rule with paths", { ".claude/rules/r.md": rule("../../AGENTS.md", "src/**"), "src/x.ts": "" }, "AGENTS.md"],
+    ["a rule with paths that match nothing", { ".claude/rules/r.md": rule("../../AGENTS.md", "./src/**") }, "AGENTS.md"],
+    ["a rule in a subfolder of rules", { ".claude/rules/team/r.md": rule("../../../AGENTS.md") }, "AGENTS.md"],
+    ["one more hop", { ".claude/rules/r.md": rule("../../m.md"), "m.md": "@AGENTS.md\n" }, "AGENTS.md"],
+    ["a rule that links to it", { ".claude/rules/r.md": "->../../AGENTS.md" }, "AGENTS.md"],
+    ["the root's rule for a subfolder", { ".claude/rules/r.md": rule("../../pkg/AGENTS.md"), "pkg/AGENTS.md": `${AG}pkg\n`, "AGENTS.md": "" }, "pkg/AGENTS.md"],
+    ["a subfolder's own rule", { "pkg/.claude/rules/r.md": rule("../../AGENTS.md", "src/**"), "pkg/AGENTS.md": `${AG}pkg\n`, "AGENTS.md": "" }, "pkg/AGENTS.md"],
+    ["with only a CLAUDE.local.md", { "CLAUDE.md": "", "CLAUDE.local.md": "Mine.\n", ".claude/rules/r.md": rule("../../AGENTS.md") }, "AGENTS.md"],
+  ])("%s", async (_name, files, file) => {
+    const cwd = repo({ "CLAUDE.md": "# C\n", "AGENTS.md": AG, ...files });
+    expect((await why(cwd, file)).agents[0]!.answer).toMatch(/^(?:yes|later)$/);
+    for (const args of [[], [file]]) {
+      const all = (await json<{ findings: Finding[] }>(cwd, ["lint", ...args])).findings;
+      expect(all.filter((f) => /agents-md-shadowed|claude-local-hides/.test(f.ruleId)), args.join()).toEqual([]);
+    }
+    // loads and budget said "ignores AGENTS.md here" above a list with AGENTS.md in it.
+    const start = path.dirname(file) === "." ? [] : [path.dirname(file)];
+    const { warnings, steps } = (await json<{ tools: Array<{ warnings: string[]; steps: Array<{ path: string }> }> }>(cwd, ["loads", ...start, "--tool", "claude-code"])).tools[0]!;
+    expect(steps.map((s) => s.path).join()).toMatch(/AGENTS|r\.md/);
+    expect(warnings.filter((w) => w.includes(`ignores ${file} here`) || w.includes(`skips ${file} here`))).toEqual([]);
+  });
+  test("loads keeps the warning when a rule in a subfolder imports it, which is only later", async () => {
+    const cwd = repo({ "CLAUDE.md": "# C\n", "AGENTS.md": AG, "pkg/.claude/rules/r.md": rule("../../../AGENTS.md") });
+    expect((await json<{ tools: Array<{ warnings: string[] }> }>(cwd, ["loads", "--tool", "claude-code"])).tools[0]!.warnings.join()).toContain("ignores AGENTS.md here");
+  });
+  test.each<[string, Record<string, string>]>([
+    ["a rule that imports something else", { ".claude/rules/r.md": rule("../../docs/a.md"), "docs/a.md": "A.\n" }],
+    ["an import in code", { ".claude/rules/r.md": "Write `@../../AGENTS.md` in it.\n" }],
+    ["a file Claude Code doesn't take as a rule", { ".claude/rules/r.mdc": rule("../../AGENTS.md") }],
+    ["a rule with paths and the same text", { ".claude/rules/r.md": `---\npaths: "src/**"\n---\n${AG}` }],
+    ["a rule in a subfolder, which loads only for work there", { "pkg/.claude/rules/r.md": rule("../../../AGENTS.md") }],
+  ])("%s: still a warning", async (_name, files) => {
+    const cwd = repo({ "CLAUDE.md": "# C\n", "AGENTS.md": AG, ...files });
+    for (const args of [[], ["AGENTS.md"]]) expect((await json<{ findings: Finding[] }>(cwd, ["lint", ...args])).findings.filter((f) => f.ruleId === "agents-md-shadowed" && f.path === "AGENTS.md"), args.join()).toHaveLength(1);
+  });
+  test("a rule that imports a file asitis doesn't open: unless", async () => {
+    const f = await lint(repo({ "CLAUDE.md": "# C\n", "AGENTS.md": AG, ".claude/rules/r.md": rule("../../r.txt"), "r.txt": "x\n" }), "agents-md-shadowed");
+    expect(f[0]!.message).toMatch(/^Unless r\.txt imports it \(\.claude\/rules\/r\.md imports that file/);
+  });
+});
+
+describe("imports Claude Code doesn't load because of their name", () => {
+  const plan = async (cwd: string, tool = "claude-code"): Promise<{ totals: { launchTokens: number; launchSteps: number }; steps: Array<{ path: string; kind: string; tokens: number; note?: string }> }> => (await json<{ tools: never[] }>(cwd, ["loads", "--tool", tool])).tools[0]!;
+  const BIG = "word ".repeat(400);
+  test.each(["x.mdc", "x.mdx", "x.markdown", "x.png", "x.rules"])("%s is listed as not loaded and not counted", async (name) => {
+    const cwd = repo({ "CLAUDE.md": `# C\n\n@${name}\n`, [name]: BIG });
+    const bare = repo({ "CLAUDE.md": `# C\n\n@${name}\n` });
+    const p = await plan(cwd);
+    expect(p.totals).toMatchObject({ launchSteps: 1, launchTokens: (await plan(bare)).totals.launchTokens });
+    expect(p.steps.find((s) => s.path === `@${name}`)).toMatchObject({ kind: "missing", tokens: 0, note: expect.stringContaining(`name ends in ${path.extname(name)}`) });
+    const w = await why(cwd, name);
+    expect(w.agents[0]).toMatchObject({ answer: "no" });
+    expect(w.agents[0]!.detail).toContain("CLAUDE.md imports it, but Claude Code doesn't load");
+    expect(w.headline).toContain("CLAUDE.md names it");
+    const b = await json<{ tools: Array<{ tool: string; tokens: number }> }>(cwd, ["budget"]);
+    expect(b.tools.find((t) => t.tool === "claude-code")!.tokens).toBe(p.totals.launchTokens);
+    // Nobody has checked this in Copilot, so its answer stays.
+    expect((await plan(cwd, "copilot")).totals.launchTokens).toBeGreaterThan(400);
+  });
+  test("the name in the import decides: s.md, a link to x.mdc, loads, beside a direct import too", async () => {
+    const cwd = repo({ "CLAUDE.md": "@x.mdc\n\n@s.md\n", "x.mdc": BIG, "s.md": "->x.mdc" });
+    expect((await plan(cwd)).totals.launchTokens).toBeGreaterThan(400);
+    expect((await why(cwd, "x.mdc")).agents[0]!.answer).toBe("yes");
+  });
+  test("what such a file imports doesn't load either", async () => {
+    const cwd = repo({ "CLAUDE.md": "@x.mdc\n", "x.mdc": "@docs/a.md\n@docs/gone.md\n", "docs/a.md": "A.\n" });
+    expect((await why(cwd, "docs/a.md")).headline).toMatch(/nothing they load imports it/);
+    const f = await lint(cwd, "broken-import");
+    expect(f).toHaveLength(1);
+    expect(f[0]!.message).toMatch(/^"@x\.mdc" is not loaded: Claude Code doesn't load an import whose name ends in \.mdc/);
+  });
+  test("lint: one finding a line, none for a picture, a text file or a link named .md", async () => {
+    const cwd = repo({ "CLAUDE.md": "@x.mdx.\n\n(@x.mdx)\n\n@a.png\n\n@s.md\n\n@gone.mdc\n", "x.mdx": "x\n", "a.png": "p", "s.md": "->x.mdx" });
+    const all = (await json<{ findings: Array<Finding & { line: number }> }>(cwd, ["lint"])).findings.filter((f) => f.path === "CLAUDE.md");
+    expect(all.map((f) => [f.line, f.ruleId])).toEqual([[1, "broken-import"], [3, "broken-import"], [9, "broken-import"]]);
+    expect(all[1]!.message).toMatch(/right after "\("/);
+    expect(all[2]!.message).toMatch(/does not exist/);
+  });
+  test("Gemini CLI's imports aren't touched", async () => {
+    const cwd = repo({ "GEMINI.md": "@x.mdx\n", "x.mdx": BIG });
+    expect((await plan(cwd, "gemini-cli")).totals.launchTokens).toBeGreaterThan(400);
+    expect(await lint(cwd, "broken-import")).toEqual([]);
+  });
+});

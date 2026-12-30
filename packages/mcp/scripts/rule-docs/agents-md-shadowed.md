@@ -5,7 +5,9 @@ It's a note for an AGENTS.md in another tool's folder (`.codex/`, `.antigravity/
 
 It's also a note when the CLAUDE.md is a link to a file asitis doesn't open: one that isn't markdown, such as `.rules`, or one outside the project folder. Claude Code skips the AGENTS.md unless that file is blank, missing or imports it (2.1.357, 28 Dec 2026), and asitis can't see which.
 
-A CLAUDE.md that imports a file like `r.txt` or `.rules` keeps the warning, and the message starts with "Unless r.txt imports it". Claude Code follows the imports in such a file too (2.1.357, 30 Dec 2026), and asitis reads only markdown, so look in there first.
+An AGENTS.md that a `.claude/rules` file in the same folder or above imports gets no finding: it loads through the rule, also when the rule has `paths`, which hold back the rule's own text and not its imports (2.1.357, 30 Dec 2026).
+
+A CLAUDE.md or a rule that imports a file like `r.txt` or `.rules` keeps the warning, and the message starts with "Unless r.txt imports it". Claude Code follows the imports in such a file too (2.1.357, 30 Dec 2026), and asitis reads only markdown, so look in there first.
 
 ## Bad
 ```text

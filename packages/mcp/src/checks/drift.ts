@@ -38,6 +38,7 @@ import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
 import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { RuleImports } from "../load/rule-imports.js";
 import { DOC } from "../load/sources.js";
 import { ifImported, unreadBy, unreadImports } from "../load/unread.js";
 
@@ -249,6 +250,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const otherTools = new Map<string, string>();
   /** AGENTS.md files whose fate hangs on a CLAUDE.md that's a link asitis doesn't open. */
   const unsure = new Map<string, Pending[]>();
+  const ruleImports = new RuleImports(files, ctx.sandbox, ctx.docs, ctx.deadline);
   const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
@@ -267,6 +269,8 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       if (b === null) unknown = true;
       if (b) { covered = true; break; }
     }
+    const rules = covered ? [] : await ruleImports.rulesFor(dir);
+    if (await ruleImports.bring(rules, doc)) covered = true;
     const hangs = covered ? null : await hangsOn(files, counting);
     if (hangs) {
       // Another tool's folder, or a file that only points to CLAUDE.md: nothing worth a note either way.
@@ -326,7 +330,7 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
-    const unread = await unreadImports(files, counting);
+    const unread = await unreadImports(files, [...counting, ...rules]);
     const lead = (what: string): string => (unread.length ? `Unless ${ifImported(unread, what)} (${unreadBy(unread)}), ` : "");
     issue.message = lead("it") + issue.message;
     const other = OTHER_TOOL_DIR.exec(doc.file.rel)?.[1];

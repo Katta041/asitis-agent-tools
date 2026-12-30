@@ -1726,7 +1726,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     } else {
       const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
-      else if (probe.real) loaded.push({ im, real: probe.real });
+      else if (probe.real && (tool !== "claude" || loadsByImport(importTarget(im, tool) || want))) loaded.push({ im, real: probe.real });
     }
   }
   if (loaded.length) await checkImportChains(doc, loaded, tool, sandbox, c);
@@ -1824,8 +1824,12 @@ async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | 
   if (read === null) {
     return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.355)" : ""}. Take it out of the parentheses or put a space on both sides`;
   }
-  if (read === want || read === "") return null;
-  if ((await sandbox.probe(read, dir)).state !== "missing") return null;
+  if (read === "") return null;
+  if (read === want || (await sandbox.probe(read, dir)).state !== "missing") {
+    // Only for markdown by another name: whoever imports a picture hardly expects text from it.
+    if (tool !== "claude" || !/\.(?:mdc|mdx|markdown)$/i.test(read)) return null;
+    return `${TOOL_NAME[tool]} doesn't load an import whose name ends in ${path.posix.extname(read)} (checked in Claude Code 2.1.357). Import a .md file instead. If the file has to keep its name, a link to it with a name ending in .md loads`;
+  }
   const extra = read.slice(want.length);
   return `${TOOL_NAME[tool]} reads the path as ${q(read, 200)}, with the ${q(extra, 20)} on the end, and no file has that name. Put a space before the ${q(extra, 20)} or drop it`;
 }
@@ -1833,10 +1837,12 @@ async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | 
 /** Imported files opened per linted file when following import chains. */
 const MAX_CHAIN_FILES = 100;
 /**
- * Extensions Claude Code 2.1.312 loads through an import; anything else ("@figures/plot.png") is
+ * Extensions Claude Code loads through an import (2.1.312, and 48 of them tried again in 2.1.357); anything else ("@figures/plot.png") is
  * skipped as a non-text file, so whether it exists does not matter.
  */
-export const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
+const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
+/** Whether Claude Code loads an import written with this name. The name decides, not the file a link leads to (2.1.357, 30 December 2026). */
+export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name);
 /** Template placeholders in an imported file: "@epics/[current-epic]/EPIC.md", "@docs/001-xxx.md", "@<file>.md". */
 const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
 
