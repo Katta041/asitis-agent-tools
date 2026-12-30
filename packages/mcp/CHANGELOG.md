@@ -2,7 +2,7 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - 2026-12-28
+## [0.5.0] - 2026-12-30
 
 ### Added
 - `asitis why <file>` and `load_plan`'s optional `file` input. `load/why.ts` maps a plan's steps and skipped entries to yes, later, not now, depends, no or unknown; `load/why-items.ts` covers skills, commands and subagents. A file with no plan entry is unknown unless there's a doc, source file or run behind a "no". `LoadPlan` gained `items` and `shadowedBy`, which no other output shows.
