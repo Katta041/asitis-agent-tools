@@ -2,6 +2,22 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-31
+
+### Changed
+- `refs.ts`: `stale-path` collects the files a document says get written (`madeFiles`) and reports a missing one as a note. Other one-line signs do the same: example columns, "published to", a bare path above a code block, `cd <other repo>`. A later line that names the path as a real file brings the warning back.
+- `frontmatter-bom` and `import-outside-root` vary in severity by place and file type. `import-outside-root` has its own message for one `../` too many.
+- `path-rule-matches-nothing` has a note for a slashless Cursor or Copilot glob that finds nothing in the root folder (`reportRootOnly` in `checks/nested.ts`).
+- `missing-applyTo` has a new message. Same findings.
+
+### Fixed
+- `load/rule-imports.ts`: lint follows the imports of `.claude/rules` files, so an AGENTS.md that one brings in isn't called shadowed. `loads` and `budget` no longer warn that they ignore it.
+- `expandImports` goes by the name in the import, as Claude Code 2.1.357 does: `.mdc`, `.mdx`, `.markdown` and pictures don't load and aren't counted. `s.md`, a link to `x.mdc`, does load. Copilot and Gemini CLI are counted as before.
+- `load/unread.ts`: names the imported files asitis doesn't open and what that leaves unknown. `LoadPlan` gained `unread` and `refused`.
+- `duplicate-across-files` skips dividers, bare paths, short nested items and a lead-in followed by a different import.
+- `dead-command` skips "No `cmd`" lines and the text of files a skill writes.
+- The near-copy advice in `instruction-drift` says to copy what's missing first, then import, with the right relative path.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

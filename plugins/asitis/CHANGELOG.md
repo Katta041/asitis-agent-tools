@@ -2,7 +2,14 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - 2026-12-28
+## [0.5.1] - 2026-12-31
+
+### Fixed
+- Fewer false alarms from `stale-path`, `duplicate-across-files`, `import-outside-root` and `frontmatter-bom`. Many are notes now.
+- An AGENTS.md that a rule imports is no longer reported as skipped.
+- Imports ending in `.mdc`, `.mdx`, `.markdown` or `.png` aren't counted in the token budget, because Claude Code doesn't load them.
+
+## [0.5.0] - 2026-12-30
 
 ### Added
 - `load_plan` takes a `file`, and answers whether each agent loads it, when, and what's stopping it if not.
