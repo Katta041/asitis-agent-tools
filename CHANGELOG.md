@@ -7,16 +7,16 @@ All notable changes to this repository are documented here. The format follows [
 Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before.
 
 ### Changed
-- `stale-path`: a path the same file tells the agent to write ("append to `working.md`") is a note. So are example columns in tables, "published to `x`", and a file name above a code sample.
-- `stale-path` and `dead-command`: a note when the file sends the reader to another repository (`cd <registry repo>`).
+- `stale-path`: a path the same file tells the agent to write ("append to `data/bot/working.md`") is a note. So are example columns and `{{TOKEN}}` rows in tables, "Published to `config/x.php`", and in skills a file name above a code sample. One other line that names the path as a real file keeps the warning.
+- `stale-path` and `dead-command`: a note when a skill, command or agent file sends the reader to another repository (`cd <registry repo>`).
+- `dead-command`: a note for "No `npm run x` in readmes". In a skill, command or agent file, also for the text of a hook it writes, and when `package.json` has no scripts at all.
 - `frontmatter-bom` is a note for rules, skills, commands and subagents under `.claude/`. Claude Code 2.1.357 reads them with a byte order mark.
 - `import-outside-root` is a note for a markdown or text file in a sibling folder or your home folder. It says that `claude -p` leaves the file out until someone has approved it. One `../` too many is still a warning, and now says so.
 - `path-rule-matches-nothing`: a new note when a Cursor or Copilot pattern like `*.py` only fits files in subfolders. Their docs say it's for the root folder only.
 - `missing-applyTo` no longer describes what VS Code's older Local harness does as if all of VS Code did it.
 
 ### Fixed
-- `stale-path` is quiet when a line says "not `x`" in Japanese, Chinese or Korean, when a list says its files may be absent, and in `{{TOKEN}}` table rows.
-- `dead-command` is quiet for "No `npm run x` in readmes" and for the text of a hook a skill writes. It's a note in a skill when `package.json` has no scripts at all.
+- `stale-path` skips a path where the line says "not `x`" in Japanese, Chinese or Korean. Other lines that name it still count.
 - `duplicate-across-files` no longer compares divider lines, bare paths, short nested checklist items, or "Refer to this file:" when a different file follows.
 - `agents-md-shadowed` no longer warns about an AGENTS.md that a `.claude/rules` file imports. It loads through the rule, even when the rule has `paths`.
 - Claude Code doesn't load an import whose name ends in `.mdc`, `.mdx`, `.markdown` or `.png`. `loads` and `budget` counted them, so a Claude Code total can go down. `why` says No, and `broken-import` warns about the first three.

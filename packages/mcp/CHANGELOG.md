@@ -5,7 +5,8 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 ## [0.5.1] - 2026-12-31
 
 ### Changed
-- `refs.ts`: `stale-path` collects the files a document says get written (`madeFiles`) and reports a missing one as a note. Other one-line signs do the same: example columns, "published to", a bare path above a code block, `cd <other repo>`. A later line that names the path as a real file brings the warning back.
+- `refs.ts`: `stale-path` looks at every mention of a missing path (`excuse`). It's a note only when each one has a reason: the document says to write it (`madeFiles`), an example column, a token row, "Published to" for a config file, and in skills, commands and agents a bare path above a code block, a Laravel config file or `cd <other repo>`. The finding stays on the first mention, so fingerprints are the ones 0.5.0 gave.
+- `dead-command` reports "No `cmd` in ..." as a note. In skills, commands and agents, so are the text of a file to write and a `package.json` without scripts.
 - `frontmatter-bom` and `import-outside-root` vary in severity by place and file type. `import-outside-root` has its own message for one `../` too many.
 - `path-rule-matches-nothing` has a note for a slashless Cursor or Copilot glob that finds nothing in the root folder (`reportRootOnly` in `checks/nested.ts`).
 - `missing-applyTo` has a new message. Same findings.
@@ -15,7 +16,6 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 - `expandImports` goes by the name in the import, as Claude Code 2.1.357 does: `.mdc`, `.mdx`, `.markdown` and pictures don't load and aren't counted. `s.md`, a link to `x.mdc`, does load. Copilot and Gemini CLI are counted as before.
 - `load/unread.ts`: names the imported files asitis doesn't open and what that leaves unknown. `LoadPlan` gained `unread` and `refused`.
 - `duplicate-across-files` skips dividers, bare paths, short nested items and a lead-in followed by a different import.
-- `dead-command` skips "No `cmd`" lines and the text of files a skill writes.
 - The near-copy advice in `instruction-drift` says to copy what's missing first, then import, with the right relative path.
 
 ## [0.5.0] - 2026-12-30

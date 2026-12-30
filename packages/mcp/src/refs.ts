@@ -44,10 +44,12 @@
 //   dropped ("pnpm test:e2e..." means "and its arguments"). An inline command is skipped when an
 //   earlier code span on the line changes folder (`cd ..`), as a cd in a fence already did.
 // - For 0.5.1, from the 28 December 2026 set (stale-path 11 of 20 right, dead-command 0 of 3): files the
-//   steering file itself says get written, example columns, published package
-//   config and sample files above a code block are notes, because the path can be stale all the same.
-//   Quiet only where the text says so: "not `x`" in Japanese, Chinese or Korean, "may be absent" above a
-//   list, template token rows, "No `npm run x`", and the text of a file a skill writes.
+//   steering file itself says to write, example columns, published config and token rows are notes,
+//   because the path can be stale all the same. In skills, commands and agents so are a sample file's name
+//   above a code block, the text of a file to write, and everything after "cd <other repo>". Quiet only
+//   for "not `x`" in Japanese, Chinese or Korean, and only for that mention.
+// - A path is a note only when every mention of it has such a reason. One mention without brings the
+//   warning back, wherever it is in the file, and the finding stays on the first mention either way.
 // Skills, commands and agents are checked only inside the project's own tool folders (.claude/,
 // .github/, .agents/, ...): a skill published for other repos talks about their paths.
 // Only node:path and the sandbox are used: nothing is written, run or fetched.
@@ -122,49 +124,46 @@ const NEW_FILES_GO = /\bshould (?:live|go|sit|be (?:placed|put|stored|saved)) (?
 const RUN_FILES_LEAD = /\b(?:outputs?|generate[sd]?|creates?|created|writes?|written|produces?|produced|saves?)\b/i;
 /**
  * "標準の `app/Models/` ではない", "不是 `src/old/`", "`src/old/` 가 아니라": the line says it isn't that
- * path. Only the words right next to it: the rest of the line can still point at real files.
+ * path. Only the words right next to it, and only for this mention: the next line can still name the path
+ * as a real file. Not "if it isn't" (ではなければ, 가 아니면, 如果不是), a question (ではないか, 是不是) or
+ * "either a or b" (不是 a 就是 b).
  */
-const NOT_AFTER = /^`\s{0,3}(?:(?:では|じゃ)(?:な|ありません)|でなく|(?:이|가)\s?아[니닌])/;
-const NOT_BEFORE = /(?:不是|而非)\s{0,3}$/;
-/** "Neither file below is created in advance, so it may be absent:" above a list. */
-const ABSENT_LEAD = /\b(?:may|might) (?:be absent|not (?:exist|be there|be present))\b|\b(?:not|neither|none)\b[^.;:]{0,60}\bcreated in advance\b/i;
+const NOT_AFTER = /^`\s{0,3}(?:(?:では|じゃ)(?:ない(?=です|の[でだ]|[\s\u3001\u3002\uff09\uff0c),.]|$)|なく(?!て)|ありません(?!か))|(?:이|가)\s?아(?:니(?!면)|닌))/;
+const NOT_BEFORE = /(?:^|[^是要若果非])(?:不是|而非)\s{0,3}$/;
+const EITHER_AFTER = /就是|吗/;
 
 // Signs that a missing path is one a run, a tool or the reader makes. Each is weaker than the file
-// saying so, so the finding drops to a note instead of going away. From the 28 December 2026 set.
+// saying so, so the finding drops to a note instead of going away. They cover one mention each, and
+// any other mention of the same path without one keeps the warning.
 /**
- * A verb that makes a file, up to 50 characters before the path: "append to `x`", "Log all new lessons to
- * `x`". Group 1 is the verb, group 2 what stands between. "log" and "record" are singular only, because
- * "logs" is usually the noun.
+ * The path is what gets written: "Write `x`", "Create `x`", or "append to `x`", "Write to: `x`". Present
+ * tense only: "the rules are written in `x`" says where something is.
  */
-const MAKES = /\b(writes?|creates?|generates?|scaffolds?|saves?|appends?|appended|promotes?|log|record|update)\b(?![-_/.])([^`.;|]{0,50})$/i;
-/** Verbs that make any file. The others only count for notes and data: "save to `src/a.ts`" is an edit. */
-const MAKES_CODE = /^(?:write|create|generate|scaffold)s?$/i;
-/** Between the verb and the path: what the new file is made from, or a "never write to". */
-const MADE_FROM = /\b(?:from|by|using|following|follow|like|based|with|via|per|see|uses?|matching|against|before|after|reads?|than)\b/i;
-const NEVER_MAKE = /\b(?:never|not|don['\u2019]t|no|without)\b[^.;]{0,30}$/i;
-/** "Update `working.md`" alone is an edit of a file that is there. With one of these words it's a file that keeps state. */
-const RUN_STATE_WORDS = /\b(?:progress|state|memory|lessons?|sessions?|cycles?|counters?|blockers?|phase|save last)\b/i;
+const MAKES = /\b(?:writes?|creates?|generates?)\s+$/i;
+const MAKES_IN = /\b(?:appends?|appended|writes?|creates?|generates?)\b(?![-_/.])[^`.,;:|()]{0,50}(?:\s|^)(?:to|into|in):?\s*$/i;
+const NEVER_MAKE = /\b(?:never|not|cannot|\w+n['\u2019]t|no|nor|without|instead|avoid|stop|nothing|how to)\b/i;
+/** "append to `x`" only counts for notes and data: "Write handlers in `src/a.ts`" is an edit of a file that is there. */
 const DATA_EXT = /\.(?:md|json|jsonl|log|txt|csv|tsv|ya?ml|db|sqlite)$/i;
-/** Names too common to mean one file when written without a folder. */
-const COMMON_NAME = /^(?:readme|skill|agents|claude|gemini|index|config|package|settings|main|changelog|template|data|schema)\./i;
-/** "All data stored inside the skill directory:", above a list. */
-const DATA_LEAD = /\bdata (?:is |are |gets )?(?:stored|saved|kept|written)\b/i;
-/** "Published to `config/x.php`", "Adopters copy that helper beside the workflow as `x`". */
-const PUBLISHED_TO = /\bpublish(?:es|ed)? (?:it |them )?(?:to|as|into)\s*$|\bcop(?:y|ies) (?:it|them|that|this|the)\b[^`.;:]{0,80}\bas\s*$/i;
-/** A package's config file in a Laravel app: the package has defaults, and the file is only there once published. */
+/** "for existing ADRs": the line says there's something there already. */
+const EXISTING = /\bexisting\b/i;
+/** "Published to `config/x.php`". Config files only: a schema "published to `docs/api.md`" is meant to be there. */
+const PUBLISHED_TO = /\bpublish(?:es|ed)? (?:it |them )?(?:to|as|into)\s*$/i;
+const CONFIG_FILE = /^(?:\.\.\/)*config\/[\w./-]+$/;
+/** A config file in a Laravel app that a skill names: a package has defaults, and its file is only there once published. */
 const LARAVEL_CONFIG = /^config\/[\w-]+\.php$/;
-/** "In a standard Bedframe project, `x` is": about a kind of project. */
-const KIND_OF_PROJECT = /\bin an? (?:standard|typical|default|new|fresh|generated|scaffolded) (?:[\w.-]+ ){0,3}(?:project|app|repo|repository)\b[^.;`]{0,20}$/i;
 /** A line with nothing but the path and a colon, above a code block: the name for the sample below it. */
 const BARE_PATH_LINE = /^\s*(?:\*\*)?`[^`]+`(?:\*\*)?\s*[:\uff1a](?:\*\*)?\s*$/;
-/** A folder an agent tool looks in, when the line lists another tool's folder too. */
-const TOOL_FOLDER = /^\.github\/(?:skills|agents|prompts|instructions|chatmodes|hooks|extensions)\/$/;
-const OTHER_TOOL_FOLDER = /`\.(?:claude|cursor|agents|codex|gemini|opencode|windsurf|kiro)\/[\w-]{1,40}\/?`/;
-/** The next line of the same paragraph or list item: "Create it once and reuse it." */
-const CREATE_IT = /^\s*(?:[^`]{0,120}[.;]\s+)?(?:create|write|generate|scaffold|add) (?:it|this|them)\b/i;
 const EXAMPLE_COLUMN = /^[\s*_]*(?:examples?|samples?|例|示例|例子|サンプル)[\s*_]*$/i;
-/** "cd <registry repo>": the file sends the reader to another repository. Not "cd <your-repo>", which is this one. */
+/** "cd <registry repo>": the skill sends the reader to another repository. Not "cd <your-repo>", which is this one. */
 const CD_OTHER_REPO = /\bcd\s+["']?<(?:the )?(?!(?:your|this|the|my|our|path|project|target|git|cloned?|new)\b)[\w.-]{2,40}[ _-]repo(?:sitory)?>/i;
+/** A file that only skills, commands and agents have: written once for many projects, so it often means another one. */
+const sharedAdvice = (doc: Doc): boolean => OWN_INVOKED_KINDS.has(doc.kind.kind);
+/** Whether a skill, command or agent file changes into another repository. CLAUDE.md and rules talk about this one. */
+function worksElsewhere(doc: Doc, start: number): boolean {
+  if (!sharedAdvice(doc)) return false;
+  for (let k = start; k < doc.lines.count; k++) if (doc.lines.line(k).length <= 4000 && CD_OTHER_REPO.test(doc.lines.line(k))) return true;
+  return false;
+}
 
 /** The table cell offset a is in, counted from 0. A | inside a code span doesn't end a cell. */
 function cellAt(line: string, a: number): number {
@@ -179,44 +178,26 @@ function cellAt(line: string, a: number): number {
   return n;
 }
 
-/** The files a steering file says get made, with their folders. */
-interface Made {
-  /** Paths and bare names after a verb such as "append to", with the line that says so. */
-  files: Map<string, number>;
-  /** The folders of those paths, with a trailing slash. */
-  dirs: Map<string, number>;
-}
+/** The files a steering file says to write, by path and by the folder they go in, with the line that says so. */
+type Made = Map<string, number>;
 const MAX_MADE = 2000;
 function madeFiles(doc: Doc, start: number): Made {
-  const made: Made = { files: new Map(), dirs: new Map() };
-  for (let i = start; i < doc.lines.count && made.files.size < MAX_MADE; i++) {
+  const made: Made = new Map();
+  for (let i = start; i < doc.lines.count && made.size < MAX_MADE; i++) {
     const l = doc.lines.line(i);
     if (doc.fence[i] || l.length > 4000 || !l.includes("`")) continue;
     for (const [a, b] of codeSpans(l)) {
       if (b - a > 300) continue;
       const before = l.slice(Math.max(0, a - 90), Math.max(0, a - 1));
-      const m = MAKES.exec(before);
-      if (!m || MADE_FROM.test(m[2]!) || NEVER_MAKE.test(before.slice(0, m.index))) continue;
       const t = l.slice(a, b).trim().replace(/^(?:\.\/)+/, "");
-      if (!t || /\s/.test(t)) continue;
-      if (!t.endsWith("/") && !DATA_EXT.test(t) && !MAKES_CODE.test(m[1]!)) continue;
-      if (/^update$/i.test(m[1]!) && !RUN_STATE_WORDS.test(l)) continue;
-      if (!made.files.has(t)) made.files.set(t, i);
-      // Folders up to the first placeholder: `docs/plans/PLAN-{n}.md` makes docs/plans/.
-      const segs = t.split("/");
-      for (let k = 1; k < segs.length && k < 12 && /^[\w.-]+$/.test(segs[k - 1]!); k++) {
-        const d = segs.slice(0, k).join("/") + "/";
-        if (!made.dirs.has(d)) made.dirs.set(d, i);
-      }
+      // With its folder: a bare `notes.md` says too little about which one.
+      if (/\s/.test(t) || !t.includes("/") || NEVER_MAKE.test(before)) continue;
+      if (!MAKES.test(before) && !(DATA_EXT.test(t) && MAKES_IN.test(before))) continue;
+      const folder = t.slice(0, t.lastIndexOf("/") + 1);
+      for (const x of [t, folder]) if (!made.has(x)) made.set(x, i);
     }
   }
   return made;
-}
-/** The line that says t gets made, or -1. A bare name (`working.md`) counts only for a note or data file with a name of its own. */
-function madeAt(made: Made, t: string): number {
-  if (t.endsWith("/")) return made.dirs.get(t) ?? made.files.get(t.slice(0, -1)) ?? -1;
-  const name = t.slice(t.lastIndexOf("/") + 1);
-  return made.files.get(t) ?? (DATA_EXT.test(name) && !COMMON_NAME.test(name) ? made.files.get(name) : undefined) ?? -1;
 }
 
 /** Lines a list item looks back for the line that introduces its list. */
@@ -484,6 +465,23 @@ function rootRel(sandbox: Sandbox, base: string, t: string): string | null {
 /** A parent folder with at most this many entries is a tool's data folder, whose empty subfolders git drops. */
 const SPARSE_ENTRIES = 3;
 
+/** A path that isn't in the repository, and what its mentions so far say about it. */
+interface Missing {
+  /** The first mention, 1-based. */
+  line: number;
+  base: string;
+  rel: string;
+  /** Its folder is there. */
+  folderHere: boolean;
+  message: string;
+  /** Why it's only a note, from the first mention that has a reason to show. */
+  note: string;
+  /** The line of the first mention that names it as a real path, or 0. */
+  named: number;
+}
+/** Later mentions of a missing path looked at in one file. */
+const MAX_AGAIN = 2000;
+
 /** Distinct paths, and commands, checked in one file: each costs a few filesystem lookups. */
 const MAX_CHECKED = 300;
 /** "the compiler's `docs/x.md`": a path that belongs to something else. */
@@ -653,18 +651,6 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     }
     return "";
   };
-  /** Whether the item above list line i, wrapped lines included, says the files under it may be absent. */
-  const absentLead = (i: number): boolean => {
-    const indent = LIST_ITEM.exec(doc.lines.line(i))?.[1]!.length ?? -1;
-    for (let k = i - 1; indent >= 0 && k >= Math.max(start, i - LIST_LOOKBACK); k--) {
-      const l = doc.lines.line(k);
-      if (l.length > 4000 || doc.fence[k] || HEADING.test(l)) return false;
-      if (ABSENT_LEAD.test(l)) return true;
-      const at = LIST_ITEM.exec(l)?.[1]!.length ?? -1;
-      if (at >= 0 ? at < indent : l.trim() !== "" && !/^\s/.test(l)) return false;
-    }
-    return false;
-  };
   let made: Made | null = null;
   let otherRepo: boolean | null = null;
   /** Whether the column of a table that offset a of line i is in is headed Example. */
@@ -684,43 +670,25 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     if (k < doc.lines.count && doc.lines.line(k).trim() === "") k++;
     return k < doc.lines.count && !!doc.fence[k];
   };
-  /**
-   * Why a missing path is more likely one that gets made than one that went stale, or null. whole: the
-   * reason holds for every mention in the file, not only for this line.
-   */
-  const softer = async (i: number, a: number, t: string, base: string, rel: string, folderHere: boolean): Promise<{ why: string; whole: boolean } | null> => {
+  /** Why this mention of a missing path doesn't count as naming a real file: "" when the line says it isn't, or the note's text. Null when it does count. */
+  const excuse = async (i: number, a: number, b: number, t: string, m: Missing): Promise<string | null> => {
     const line = doc.lines.line(i);
+    if (EXISTING.test(line)) return null;
     const own = line.slice(Math.max(0, a - 400), Math.max(0, a - 1));
-    const whole = (why: string): { why: string; whole: boolean } => ({ why, whole: true });
-    const here = (why: string): { why: string; whole: boolean } => ({ why, whole: false });
-    if (t.endsWith("/") && NEW_FILES_GO.test(own)) return whole("The line says where files should go, so the folder may be made with the first one; if the folder moved, update the path");
-    if (PUBLISHED_TO.test(own)) return whole("The line says where a copy goes, so it may not have been made here; if it was and it moved, update the path");
+    if (NOT_AFTER.test(line.slice(b, b + 20)) || (NOT_BEFORE.test(own.slice(-20)) && !EITHER_AFTER.test(line.slice(b)))) return "";
+    if (t.endsWith("/") && NEW_FILES_GO.test(own)) return "The line says where files should go, so the folder may be made with the first one; if the folder moved, update the path";
+    if (CONFIG_FILE.test(t) && PUBLISHED_TO.test(own)) return "The line says where a copy goes, so it may not have been made here; if it was and it moved, update the path";
     made ??= madeFiles(doc, start);
-    let at = madeAt(made, t);
-    // "The contents of `docs/agents/a.md`, `docs/agents/b.md`": files named together in a folder that isn't
-    // here either, one of which gets made. Not every file in that folder: a config file may be missing for real.
-    const folder = t.slice(0, t.lastIndexOf("/") + 1);
-    if (at < 0 && !folderHere && !t.endsWith("/")) {
-      for (const [x, y] of codeSpans(line)) {
-        const c = pathCandidate(line.slice(x, y));
-        if (c && c !== t && !c.endsWith("/") && c.slice(0, c.lastIndexOf("/") + 1) === folder && (at = madeAt(made, c)) >= 0) break;
-      }
+    const at = made.get(t) ?? -1;
+    // log.md next to 0.log.md was renamed.
+    if (at >= 0 && !(m.folderHere && (await renamedHere(m.rel)))) return `Line ${at + 1} says to write ${t.endsWith("/") ? "a file there" : "it"}, so it may only exist after a run; if it moved, update the path`;
+    if (sharedAdvice(doc)) {
+      if (LARAVEL_CONFIG.test(t) && (await look("artisan", m.base)) === "exact") return "If it's a Laravel package's config file, it's only there once published; if it's this app's own, update the path";
+      if (BARE_PATH_LINE.test(line) && fenceBelow(i)) return "It names the code sample below it, so it may be a file to write; if it means one that was here, update the path";
+      if ((otherRepo ??= worksElsewhere(doc, start))) return "This file sends the reader to another repository, so the path may be there; if it means this one, update the path";
     }
-    // "Read `docs/adrs/` for existing ADRs" says the folder is there now, whatever gets written to it later.
-    // And log.md next to 0.log.md was renamed.
-    if (at >= 0 && !/\bexisting\b/i.test(line) && !(folderHere && (await renamedHere(rel)))) return whole(`Line ${at + 1} says to write there, so it may only exist after a run; if it moved, update the path`);
-    if (DATA_LEAD.test(listLead(i))) return whole("The list is about stored data, so it may only exist after a run; if it moved, update the path");
-    if (OWN_INVOKED_KINDS.has(doc.kind.kind) && LARAVEL_CONFIG.test(t) && (await look("artisan", base)) === "exact") return whole("A Laravel package's config file is only there once it's published; publish it if this app needs it");
-    if (i + 1 < doc.lines.count && blocks()[i + 1] === blocks()[i] && !LIST_ITEM.test(doc.lines.line(i + 1)) && CREATE_IT.test(doc.lines.line(i + 1).slice(0, 400))) return whole("The next line says to create it; if it moved, update the path");
-    if (otherRepo === null) {
-      otherRepo = false;
-      for (let k = start; k < doc.lines.count && !otherRepo; k++) otherRepo = doc.lines.line(k).length <= 4000 && CD_OTHER_REPO.test(doc.lines.line(k));
-    }
-    if (otherRepo) return whole("This file sends the reader to another repository, so the path may be there; if it means this one, update the path");
-    if (KIND_OF_PROJECT.test(own)) return here("The line is about a kind of project, which may not be this one; if it is, update the path");
-    if (BARE_PATH_LINE.test(line) && fenceBelow(i)) return here("It names the code sample below it, so it may be a file to write; if it means one that was here, update the path");
-    if (TOOL_FOLDER.test(t) && OTHER_TOOL_FOLDER.test(line)) return here("The line lists folders several tools look in, so it may not be needed here; if it is, update the path");
-    if (inExampleColumn(i, a)) return here("It's in a table column of examples; if it's meant to be a real file, update the path");
+    if (TOKEN_ROW.test(line)) return "The row explains a template token, so it may be a sample value; if it's a real file, update the path";
+    if (inExampleColumn(i, a)) return "It's in a table column of examples; if it's meant to be a real file, update the path";
     return null;
   };
   // Names the file introduces as its running example, collected on first use.
@@ -743,9 +711,11 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
   let exampleLevel = 0;
   const reported = new Set<string>();
   const checked = new Set<string>();
-  // Reported at the end, in file order. A note that rests on one line is dropped when a later line names
-  // the same path as a real file.
-  const found = new Map<string, { severity: "warning" | "info"; message: string; line: number; at: number }>();
+  /**
+   * Missing paths, reported at the end in file order. The finding always sits on the first mention, so its
+   * fingerprint is the same whether it ends up a note or a warning, and whichever mention decides that.
+   */
+  const missing = new Map<string, Missing>();
   let again = 0;
   for (let i = start; i < doc.lines.count; i++) {
     if (doc.fence[i] || generated?.[i]) continue;
@@ -757,7 +727,7 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       if (!exampleLevel && EXAMPLE_HEADING.test(h[1]!)) exampleLevel = level;
       continue;
     }
-    if (exampleLevel || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line) || PATH_CONTEXT_SKIP.test(line) || ABSENT_LINE.test(line) || TOKEN_ROW.test(line)) continue;
+    if (exampleLevel || line.length > 4000 || !line.includes("`") || CONTEXT_SKIP.test(line) || PATH_CONTEXT_SKIP.test(line) || ABSENT_LINE.test(line)) continue;
     sectionOf ??= await buildSections();
     if (elsewhereSections.has(sectionOf[i]!)) continue;
     const lead = leadIn(i);
@@ -769,14 +739,25 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
     };
     for (const [a, b] of codeSpans(line)) {
       const t = pathCandidate(line.slice(a, b));
-      if (!t || reported.has(t) || checked.has(t) || checked.size >= MAX_CHECKED) continue;
+      if (!t || reported.has(t)) continue;
+      const open = missing.get(t);
+      if (open ? open.named > 0 : checked.has(t) || checked.size >= MAX_CHECKED) continue;
       const prior = before(a);
       if (POSSESSIVE_BEFORE.test(prior) || EXAMPLE_TAIL.test(prior)) continue;
       // The file says there is no such path, so a later line that names it knows that too.
-      if (NO_BEFORE.test(line.slice(Math.max(0, a - 20), Math.max(0, a - 1))) || NOT_BEFORE.test(line.slice(Math.max(0, a - 20), Math.max(0, a - 1))) || NOT_AFTER.test(line.slice(b, b + 20))) { reported.add(t); continue; }
+      if (NO_BEFORE.test(line.slice(Math.max(0, a - 20), Math.max(0, a - 1)))) { reported.add(t); continue; }
       checked.add(t);
       // Link text ([`docs/x.md`](docs/x.md)): broken-link reports the target.
       if (/\[`*$/.test(line.slice(Math.max(0, a - 20), a)) && /^`*\]\(/.test(line.slice(b))) continue;
+      if (open) {
+        // Another mention of a path that only had excuses so far. Past the limit it counts as a plain one.
+        if (blocks()[i]! >= 0 && (await foreign(blocks()[i]!))) continue;
+        if (RUN_FILES_LEAD.test(listLead(i))) continue;
+        const why = again++ < MAX_AGAIN ? await excuse(i, a, b, t, open) : null;
+        if (why === null) open.named = i + 1;
+        else open.note ||= why;
+        continue;
+      }
       let exists = false;
       for (const base of bases) if ((await look(t, base)) !== "missing") { exists = true; break; }
       if (exists) continue;
@@ -811,19 +792,21 @@ async function checkStalePaths(doc: Doc, sandbox: Sandbox, out: Sink, submodules
       // it yet is missing from every clone. Under a busy parent ("src/shell/" in a src/ of 80
       // folders) a missing folder is usually one that moved, so it is still reported.
       if (t.endsWith("/") && have === segs.length - 1 && (await sparseFolder(segs.slice(0, have).join("/"), base))) continue;
-      if (RUN_FILES_LEAD.test(listLead(i)) || absentLead(i)) continue;
-      const soft = await softer(i, a, t, base, rel, have >= segs.length - 1);
-      if (soft) {
-        if (!found.has(t)) found.set(t, { severity: "info", message: `${q(t, 200)} is not in the repository. ${soft.why}`, line: i + 1, at: a });
-        if (soft.whole) reported.add(t);
-        else if (again++ < MAX_CHECKED) checked.delete(t);
-        continue;
-      }
-      reported.add(t);
-      found.set(t, { severity: "warning", message: `${q(t, 200)} is not in the repository: ${q(segs.slice(0, have).join("/") + "/", 200)} exists but has no ${q(segs.slice(have).join("/"), 200)}. Update the path or remove it`, line: i + 1, at: a });
+      if (RUN_FILES_LEAD.test(listLead(i)) ) continue;
+      const m: Missing = {
+        line: i + 1, base, rel, folderHere: have >= segs.length - 1, note: "", named: 0,
+        message: `${q(t, 200)} is not in the repository: ${q(segs.slice(0, have).join("/") + "/", 200)} exists but has no ${q(segs.slice(have).join("/"), 200)}. Update the path or remove it`,
+      };
+      const why = await excuse(i, a, b, t, m);
+      if (why === null) m.named = i + 1;
+      else m.note = why;
+      missing.set(t, m);
     }
   }
-  for (const f of [...found.values()].sort((x, y) => x.line - y.line || x.at - y.at)) out.add(f.severity, "stale-path", f.message, f.line);
+  for (const [t, m] of missing) {
+    if (m.named) out.add("warning", "stale-path", m.named === m.line ? m.message : `${m.message}. Line ${m.named} names it as a real path`, m.line);
+    else if (m.note) out.add("info", "stale-path", `${q(t, 200)} is not in the repository. ${m.note}`, m.line);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -856,11 +839,20 @@ const FORMAT_BEFORE = /\bformats?\b[^.`]{0,40}\baccept(?:ed|s)\b[^.`]{0,20}$/i;
 /** A row that explains a template token: "| `{{CI_VALIDATE_COMMAND}}` | CI validation command | `npm run build` |". */
 const TOKEN_ROW = /^\s*\|\s*`?\{\{\s*[\w.-]{1,60}\s*\}\}`?\s*\|/;
 
-/** "- Good: `npm test` passes" next to "- Bad: ...": shows how to write a check down. */
-const GOOD_BAD = /^\s*(?:[-*+]\s+)?(?:\*\*)?(?:good|bad)(?:\*\*)?\s*:/i;
-/** A command that names a file to write its text into: "### 4. Create `.husky/pre-commit`", "Write this file:". */
-const FILE_TO_WRITE = /\b(?:create|write|add|save)\b[^`]{0,40}`[^`\s]{0,200}[./][^`\s]{0,200}`[^`]{0,80}$/i;
+/** "No `pnpm run exercise` commands in readmes": the word after the command. "no `npm run x` errors" tells the reader to run it. */
+const NO_COMMANDS_AFTER = /^`\s+(?:commands?|calls?|in|anywhere)\b/i;
+/**
+ * A line that is nothing but an order to write a file: "### 4. Create `.husky/pre-commit`", "Create `x`:".
+ * Group 1 is the file, group 2 the rest. Anchored, with one place to stop, so it's linear.
+ */
+const FILE_TO_WRITE = /^\s{0,20}(?:#{1,6}\s{1,5})?(?:[-*+]\s{1,5})?(?:(?:step )?\d{1,3}[.):]\s{1,5})?(?:create|write|add)\s{1,5}(?:the |a |an )?`([^`\s]{1,200})`([^`]{0,120})$/i;
 const WRITE_THIS_FILE = /^\s*(?:create|write|save|add) (?:this|the|that) (?:file|hook|script)\b/i;
+const RUN_WORD = /\b(?:run|runs|then|check|verify|execute|try|use)\b/i;
+/** Whether a line only says to write a file. */
+function writesFile(l: string): boolean {
+  const m = FILE_TO_WRITE.exec(l);
+  return !!m && /[./]/.test(m[1]!) && !m[1]!.endsWith("/") && !RUN_WORD.test(m[2]!);
+}
 
 interface CommandRef {
   tool: "npm" | "pnpm" | "yarn" | "bun" | "make";
@@ -1081,37 +1073,31 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
   };
 
   const start = doc.frontmatter.present ? doc.frontmatter.endLine + 1 : 0;
-  /** Whether the code block that opens on line i holds the text of a file to write: the line above it, or the heading it sits right under, says so. */
+  /** Whether the code block that opens on line i holds the text of a file a skill writes: the line above it, or the heading it sits right under, says so. */
   const fileText = (i: number): boolean => {
+    if (!sharedAdvice(doc)) return false;
     let lead = "";
     for (let k = i - 1; k >= Math.max(start, i - 6); k--) {
       const l = doc.lines.line(k);
       if (l.length > 4000 || doc.fence[k]) return false;
       if (l.trim() === "") continue;
-      if (HEADING.test(l)) return lead === "" ? FILE_TO_WRITE.test(l) : WRITE_THIS_FILE.test(lead) && FILE_TO_WRITE.test(l);
-      if (lead === "") {
-        // "Create `.husky/pre-commit`:" right above the block is enough on its own.
-        if (/[:\uff1a]\s*$/.test(l) && FILE_TO_WRITE.test(l)) return true;
-        lead = l;
-      }
+      if (HEADING.test(l)) return (lead === "" || (WRITE_THIS_FILE.test(lead) && !RUN_WORD.test(lead))) && writesFile(l);
+      if (lead !== "") continue;
+      if (/[:\uff1a]\s*$/.test(l) && writesFile(l)) return true;
+      lead = l;
     }
     return false;
   };
   let otherRepo: boolean | null = null;
-  /** Why a missing script may be fine, or null. */
-  const softer = (line: number, m: Manifest | null): string | null => {
-    if (otherRepo === null) {
-      otherRepo = false;
-      for (let k = start; k < doc.lines.count && !otherRepo; k++) otherRepo = doc.lines.line(k).length <= 4000 && CD_OTHER_REPO.test(doc.lines.line(k));
-    }
-    if (otherRepo) return "This file sends the reader to another repository, so the command may be for that one; if it's for this one, fix it";
-    if (GOOD_BAD.test(doc.lines.line(line - 1))) return "The line shows how to word a check, so it may only be an example; if it's meant to be run here, fix it";
-    // A skill, command or agent often works on another project, and a package.json without one script is hardly the project it means.
-    if (m && m.scripts.size === 0 && OWN_INVOKED_KINDS.has(doc.kind.kind)) return "That package.json has no scripts at all, so the command may be for another project; if it's for this one, fix the command or add the script";
+  /** Why a missing script may be fine, or null. Only for skills, commands and agents, which are often written for other projects. */
+  const softer = (m: Manifest | null): string | null => {
+    if (!sharedAdvice(doc)) return null;
+    if ((otherRepo ??= worksElsewhere(doc, start))) return "This file sends the reader to another repository, so the command may be for that one; if it's for this one, fix it";
+    if (m && m.scripts.size === 0) return "That package.json has no scripts at all, so the command may be for another project; if it's for this one, fix the command or add the script";
     return null;
   };
   let checkedCommands = 0;
-  const check = async (s: string, line: number): Promise<void> => {
+  const check = async (s: string, line: number, why: string | null = null): Promise<void> => {
     for (const c of commandsIn(s)) {
       if (++checkedCommands > MAX_CHECKED) return;
       if (c.tool === "make") {
@@ -1119,7 +1105,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
         if (!mk || !mk.targets || mk.targets.has(c.name)) continue;
         if ((await sandbox.probe(mk.dir ? `${mk.dir}/${c.name}` : c.name, sandbox.primary.real)).state !== "missing") continue;
         if ((await allTargets(sandbox, idx!, grants)).has(c.name)) continue;
-        const soft = softer(line, null);
+        const soft = why ?? softer(null);
         out.add(soft ? "info" : "warning", "dead-command", `${q(c.text, 120)} names a target that ${mk.rel} does not define. ${soft ?? "Fix the command or add the target"}`, line);
         continue;
       }
@@ -1128,7 +1114,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
       if (c.binOk && (!SCRIPT_LIKE.test(c.name) || m.deps.has(c.name))) continue;
       if ((await allScripts(sandbox, idx!, grants)).has(c.name)) continue;
       const have = [...m.scripts].slice(0, 8);
-      const soft = softer(line, m);
+      const soft = why ?? softer(m);
       out.add(soft ? "info" : "warning", "dead-command", `${q(c.text, 120)} runs a script that ${m.rel} does not define${have.length ? ` (it has ${have.join(", ")}${m.scripts.size > have.length ? ", ..." : ""})` : " (it has no scripts)"}. ${soft ?? "Fix the command or add the script"}`, line);
     }
   };
@@ -1139,13 +1125,15 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
   let fenceCd = false;
   let samples = false;
   let conditional = false;
+  let written: string | null = null;
   for (let i = start; i < doc.lines.count; i++) {
     const line = doc.lines.line(i);
     if (doc.fence[i]) {
       if (!inFence) {
         inFence = true;
         const info = /^\s*(?:`{3,}|~{3,})\s*([^\s{]*)/.exec(line)?.[1] ?? "";
-        shellFence = SHELL_LANG.test(info) && !fileText(i);
+        shellFence = SHELL_LANG.test(info);
+        written = shellFence && fileText(i) ? "The block is the text of a file to write, so leave out what this project doesn't have; if the command is meant to work here, fix it" : null;
         fenceCd = false;
         samples = false;
         conditional = false;
@@ -1155,7 +1143,7 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
         // The condition covers the one line right under the comment, and only when npm test is all it runs.
         const maybe = conditional && /^\s*npm\s+(?:test|t)\b/.test(line) && !/\b(?:npm|npx|pnpm|yarn|bun|make)\b/.test(line.replace(/^\s*npm/, ""));
         conditional = /^\s*#/.test(line) && IF_EXISTS_COMMENT.test(line);
-        if (!fenceCd && !samples && !maybe && !/^\s*#/.test(line) && !SAMPLE_ARGUMENT.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1);
+        if (!fenceCd && !samples && !maybe && !/^\s*#/.test(line) && !SAMPLE_ARGUMENT.test(line)) await check(line.replace(/^\s*(?:\$|>|%)\s+/, ""), i + 1, written);
       }
       if (i + 1 >= doc.lines.count || !doc.fence[i + 1]) inFence = false;
       continue;
@@ -1172,11 +1160,10 @@ async function checkDeadCommands(doc: Doc, sandbox: Sandbox, out: Sink, grants: 
       const span = line.slice(a, b);
       const before = line.slice(Math.max(0, a - 160), a).replace(/`$/, "");
       if (OTHER_PROJECT_BEFORE.test(before) || FORMAT_BEFORE.test(before)) continue;
-      // "No `pnpm run exercise` commands in readmes": the command must not be there.
-      if (NO_BEFORE.test(before)) continue;
       // "`cd .. && pnpm install` and then `bun run x`": what follows runs in that other folder.
       if (CD.test(span)) break;
-      await check(span, i + 1);
+      const banned = NO_BEFORE.test(before) && NO_COMMANDS_AFTER.test(line.slice(b, b + 40));
+      await check(span, i + 1, banned ? "The line may say not to use it; if it's meant to be run here, fix it" : null);
     }
   }
 }
