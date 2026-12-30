@@ -10,14 +10,14 @@ Fewer false alarms, mostly from five rules that were wrong too often in 0.5.0. S
 - `stale-path`: a path the same file tells the agent to write ("append to `working.md`") is a note. So are example columns in tables, "published to `x`", and a file name above a code sample.
 - `stale-path` and `dead-command`: a note when the file sends the reader to another repository (`cd <registry repo>`).
 - `frontmatter-bom` is a note for rules, skills, commands and subagents under `.claude/`. Claude Code 2.1.357 reads them with a byte order mark.
-- `import-outside-root` is a note for a markdown or text file in a sibling folder or your home folder. It says that `claude -p` leaves the file out until someone has approved it. One `../` too many is still a warning, and now says so.
+- `import-outside-root` is a note for a markdown file in a folder next to the project or under `~/.claude/`. It says that `claude -p` leaves the file out until someone has approved it. One `../` too many is still a warning, and now says so.
 - `path-rule-matches-nothing`: a new note when a Cursor or Copilot pattern like `*.py` only fits files in subfolders. Their docs say it's for the root folder only.
 - `missing-applyTo` no longer describes what VS Code's older Local harness does as if all of VS Code did it.
 
 ### Fixed
 - `stale-path` is quiet when a line says "not `x`" in Japanese, Chinese or Korean, when a list says its files may be absent, and in `{{TOKEN}}` table rows.
 - `dead-command` is quiet for "No `npm run x` in readmes" and for the text of a hook a skill writes. It's a note in a skill when `package.json` has no scripts at all.
-- `duplicate-across-files` no longer compares divider lines, bare paths, short nested checklist items, or "Refer to this file:" when a different file follows.
+- `duplicate-across-files` no longer compares divider lines, bare paths, nested checklist items of up to three words, or "Refer to this file:" when a different file follows.
 - `agents-md-shadowed` no longer warns about an AGENTS.md that a `.claude/rules` file imports. It loads through the rule, even when the rule has `paths`.
 - Claude Code doesn't load an import whose name ends in `.mdc`, `.mdx`, `.markdown` or `.png`. `loads` and `budget` counted them, so a Claude Code total can go down. `why` says No, and `broken-import` warns about the first three.
 - `why`, `loads`, `budget` and `lint` say so when a CLAUDE.md, AGENTS.md or rule imports a file asitis doesn't open, such as `r.txt` or `.rules`. Claude Code follows the imports in that file too, so a flat "No" could be wrong.

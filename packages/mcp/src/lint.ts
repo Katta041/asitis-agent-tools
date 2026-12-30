@@ -1700,7 +1700,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   for (const im of imports) {
     if (agents && !(importIsSurelyFile(im) && /\.[A-Za-z0-9]{1,10}$/.test(im.path))) continue;
     if (im.path.startsWith("~")) {
-      c.add(SHARED_NOTES.test(im.path) ? "info" : "warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
+      c.add(sharedNote(im.path, doc) ? "info" : "warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
     if (TS_ALIAS.test(im.path) && /[A-Za-z]{2}/.test(doc.lines.line(im.line - 1).replace(/@\/[\w/-]*/g, ""))) continue;
@@ -1732,7 +1732,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     } else if (probe.state === "outside") {
       const slip = await oneUpTooMany(im.path, doc, sandbox);
       if (slip) c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} climbs out of the project, but ${q(slip, 200)} is at the top of it. There is one ../ too many`, im.line);
-      else if (SHARED_NOTES.test(im.path)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
+      else if (sharedNote(im.path, doc)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
       else c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
     } else {
       const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
@@ -1779,8 +1779,18 @@ async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise
   const rest = parts.slice(ups).join("/");
   return (await sandbox.probe(rest, doc.file.root.real)).state === "ok" ? rest : null;
 }
-/** Markdown or text shared from a sibling folder or your home folder (@../shared/ORG.md, @~/.claude/prefs.md): written on purpose. */
-const SHARED_NOTES = /^(?:~|(?:\.\/)?\.\.)\/.*\.(?:md|mdc|mdx|markdown|txt)$/i;
+/**
+ * Whether an import from outside the project is a markdown file shared on purpose: @~/.claude/prefs.md, or
+ * @../shared/ORG.md in a folder next to the project or one level above that. The file isn't opened, so a dot
+ * folder, a system folder and a longer climb stay a warning.
+ */
+function sharedNote(target: string, doc: Doc): boolean {
+  if (!/\.md$/i.test(target)) return false;
+  if (target.startsWith("~")) return /^~\/\.claude\/(?!.*\.\.\/)/.test(target);
+  const m = /^(?:\.\/)?((?:\.\.\/)+)(?!.*\.\.\/)(?!(?:etc|proc|sys|dev|root|run|var|private)\/)(.*)$/.exec(target);
+  if (!m || /(?:^|\/)\.(?!claude\/)/.test(m[2]!)) return false;
+  return m[1]!.length / 3 <= doc.file.rel.split("/").length + 1;
+}
 /**
  * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
  * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and

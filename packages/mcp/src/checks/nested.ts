@@ -169,6 +169,8 @@ function escaped(source: Parameters<typeof countClaude>[0], written: readonly st
  */
 function reportRootOnly(ctx: CheckContext, d: Doc, key: string, patterns: string[], base: readonly string[], source: Parameters<typeof countMatches>[0], deeper: number): boolean {
   if (!patterns.some((p) => rootOnly(p) || p.includes("{"))) return false;
+  // A rule whose only pattern is its own file name uses it as a label.
+  if (patterns.every((p) => p === d.file.rel.split("/").pop())) return false;
   const m = countMatches(source, patterns, base, "root");
   if (m.count !== 0 || !m.complete || m.unreadable.length) return false;
   const first = patterns.find((p) => rootOnly(p) && /^[\w.*?{},-]{1,80}$/.test(p));

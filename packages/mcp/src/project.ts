@@ -768,10 +768,10 @@ const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
 /** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
 const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
 
-/** A line that is only a path in backticks, a pointer like LINK_ONLY. A command has a space in it, so it is still compared. */
-const PATH_ONLY = /^`[^`\s]{1,300}\/[^`\s]{1,300}`[.:]?$/;
-/** A short nested list item of plain words ("  - Cross-reference related rules"): a heading in a checklist, not a rule. */
-const SHORT_SUBITEM = /^\s{2,}[-*+]\s+[\p{L}-]{1,40}(?: [\p{L}-]{1,40}){0,4}$/u;
+/** A line that is only a path in backticks, a pointer like LINK_ONLY. A script (`./scripts/publish.sh`) is a command, so it is still compared. */
+const PATH_ONLY = /^`(?!\.{0,2}\/)(?![^`]{0,600}\.(?:sh|bash|zsh|ps1|bat|cmd)`)[^`\s]{1,300}\/[^`\s]{1,300}`[.:]?$/;
+/** A nested list item of up to three plain words ("  - Cross-reference related rules"): a heading in a checklist. Latin letters only, since a whole Chinese sentence has no spaces. */
+const SHORT_SUBITEM = /^\s{2,}[-*+]\s+[\p{Script=Latin}-]{1,40}(?: [\p{Script=Latin}-]{1,40}){0,2}$/u;
 /** Has a letter or digit. A row of ==== or ---- used as a divider has none. */
 const HAS_WORD = /[\p{L}\p{N}]/u;
 

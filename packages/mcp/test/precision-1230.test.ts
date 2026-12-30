@@ -50,6 +50,10 @@ describe("duplicate-across-files", () => {
     ["a short item at the top level", "- Cross-reference related rules"],
     ["a nested item that forbids something", "- Tests\n  - Never skip failing tests"],
     ["a nested item with a number", "- Limits\n  - Max line length 120 chars"],
+    ["a nested rule of four words", "- Style\n  - Tabs for indentation everywhere"],
+    ["a nested rule in Chinese", "- \u89c4\u5219\n  - \u6240\u6709\u5bc6\u94a5\u90fd\u5fc5\u987b\u4fdd\u5b58\u5728\u4ee3\u7801\u4ed3\u5e93\u4e4b\u5916\u7684\u5730\u65b9\u5e76\u4e14\u52a0\u5bc6"],
+    ["a script to run", "`./scripts/release/publish-all.sh`"],
+    ["a script without ./", "`scripts/release/publish-all.sh`"],
   ])("%s is still reported", async (_n, line) => expect((await two(line)).length).toBe(1));
 
   test("a lead-in to a different @import is quiet, to the same one it's a copy", async () => {
@@ -84,13 +88,23 @@ describe("frontmatter-bom", () => {
 describe("import-outside-root", () => {
   const at = async (line: string): Promise<string[]> => places(await lint({ "CLAUDE.md": `# A\n\n${line}\n` }), "import-outside-root").map((p) => p.split(" ")[1]!);
   test.each(["@../shared/ORG.md", "@../../Master.Prompt/CLAUDE.md", "@./../shared/ORG.md", "@~/.claude/prefs.md", "Org rules are in @../shared/ORG.md"])("%s is a note", async (l) => expect(await at(l)).toEqual(["note"]));
-  test.each(["@~/.aws/credentials", "@~/.ssh/id_rsa", "@../../.env", "@../secrets.json", "@/etc/shared/rules.md", "@/Users/someone/notes.md"])("%s is still a warning", async (l) => expect(await at(l)).toEqual(["warning"]));
+  test.each(["@~/.aws/credentials", "@~/.ssh/id_rsa", "@../../.env", "@../secrets.json", "@/etc/shared/rules.md", "@/Users/someone/notes.md", "@~/.ssh/id_rsa.txt", "@~/.ssh/notes.md", "@~/Documents/passwords.txt", "@~/Documents/team.md", "@~/.claude/../.ssh/a.md", "@../../../../../../proc/self/environ.md", "@../../../etc/shadow.md", "@../../../shared/ORG.md", "@../.secrets/a.md", "@../shared/../../a.md"])("%s is still a warning", async (l) => expect(await at(l)).toEqual(["warning"]));
   test("one ../ too many for a file at the top of the project is a mistake, not a shared file", async () => {
     const of = async (rel: string, line: string): Promise<string[]> => places(await lint({ "AGENTS.md": "# Top\n", [rel]: `# A\n\n${line}\n` }), "import-outside-root");
     expect(await of("a/b/CLAUDE.md", "@../../../AGENTS.md")).toEqual(["a/b/CLAUDE.md:3 warning"]);
+    expect(await of("a/b/CLAUDE.md", "@../../../../../AGENTS.md")).toEqual(["a/b/CLAUDE.md:3 warning"]);
     expect(await of("a/b/CLAUDE.md", "@../../../../AGENTS.md")).toEqual(["a/b/CLAUDE.md:3 note"]);
     expect(await of("a/b/CLAUDE.md", "@../../../shared/ORG.md")).toEqual(["a/b/CLAUDE.md:3 note"]);
     expect(await of("CLAUDE.md", "@../AGENTS.md")).toEqual(["CLAUDE.md:3 note"]);
     expect(await of("a/b/CLAUDE.md", "@../../AGENTS.md")).toEqual([]);
+  });
+});
+
+describe("path-rule-matches-nothing", () => {
+  const rule = async (glob: string): Promise<string[]> =>
+    places(await lint({ ".cursor/rules/deep/style.mdc": `---\ndescription: Style.\nglobs: "${glob}"\n---\nText.\n`, "src/a/x.py": "x\n" }), "path-rule-matches-nothing").map((p) => p.split(" ")[1]!);
+  test("a slashless glob that only fits further down is a note, a rule that names itself is not", async () => {
+    expect(await rule("*.py")).toEqual(["note"]);
+    expect(await rule("style.mdc")).toEqual([]);
   });
 });
