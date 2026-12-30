@@ -298,6 +298,9 @@ function hasKeyLine(doc: Doc, key: RegExp): boolean {
   return false;
 }
 
+/** Folders whose files Claude Code loads by name. */
+const CLAUDE_OWN = /(?:^|\/)\.claude\/(?:rules|skills|commands|agents)\//;
+
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
   // No tool reads frontmatter in .cursorrules: Cursor puts the whole file in the prompt as text.
@@ -307,6 +310,11 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     // Other tools read skills, some with a strict parser. Commands, subagents and rules under .claude/
     // are Claude Code's own, and it reads this one, so there it is a note.
     const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill";
+    // Claude Code reads past a BOM in a rule, skill, command and subagent (run on 2.1.357), so in its own folders there's nothing broken.
+    if (p.rule === "frontmatter-bom" && CLAUDE_OWN.test(doc.file.rel)) {
+      c.add("info", p.rule, "A byte order mark (BOM) comes before the opening ---. Claude Code reads this file anyway; another tool may not, so save it as UTF-8 without BOM if one ignores it", p.line);
+      continue;
+    }
     c.add(own ? "info" : soft ? "warning" : "error", p.rule, p.message, p.line);
   }
   const kind = doc.kind.kind;
@@ -1692,7 +1700,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   for (const im of imports) {
     if (agents && !(importIsSurelyFile(im) && /\.[A-Za-z0-9]{1,10}$/.test(im.path))) continue;
     if (im.path.startsWith("~")) {
-      c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
+      c.add(SHARED_NOTES.test(im.path) ? "info" : "warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
     if (TS_ALIAS.test(im.path) && /[A-Za-z]{2}/.test(doc.lines.line(im.line - 1).replace(/@\/[\w/-]*/g, ""))) continue;
@@ -1722,7 +1730,10 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
         im.line,
       );
     } else if (probe.state === "outside") {
-      c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
+      const slip = await oneUpTooMany(im.path, doc, sandbox);
+      if (slip) c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} climbs out of the project, but ${q(slip, 200)} is at the top of it. There is one ../ too many`, im.line);
+      else if (SHARED_NOTES.test(im.path)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
+      else c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
     } else {
       const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
@@ -1759,6 +1770,17 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
 }
 const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
 
+/** The file at the top of the project that an import missed by climbing exactly one folder past it, or null. A file at the top can only climb out on purpose. */
+async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise<string | null> {
+  const parts = target.replace(/^\.\//, "").split("/");
+  const ups = parts.findIndex((p) => p !== "..");
+  const depth = doc.file.rel.split("/").length - 1;
+  if (depth < 1 || ups !== depth + 1) return null;
+  const rest = parts.slice(ups).join("/");
+  return (await sandbox.probe(rest, doc.file.root.real)).state === "ok" ? rest : null;
+}
+/** Markdown or text shared from a sibling folder or your home folder (@../shared/ORG.md, @~/.claude/prefs.md): written on purpose. */
+const SHARED_NOTES = /^(?:~|(?:\.\/)?\.\.)\/.*\.(?:md|mdc|mdx|markdown|txt)$/i;
 /**
  * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
  * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and

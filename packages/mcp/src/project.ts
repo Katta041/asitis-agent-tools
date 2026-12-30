@@ -768,8 +768,15 @@ const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
 /** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
 const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
 
-/** A list item, a fence or a table row: what a lead-in line introduces. */
-const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\|)/;
+/** A line that is only a path in backticks, a pointer like LINK_ONLY. A command has a space in it, so it is still compared. */
+const PATH_ONLY = /^`[^`\s]{1,300}\/[^`\s]{1,300}`[.:]?$/;
+/** A short nested list item of plain words ("  - Cross-reference related rules"): a heading in a checklist, not a rule. */
+const SHORT_SUBITEM = /^\s{2,}[-*+]\s+[\p{L}-]{1,40}(?: [\p{L}-]{1,40}){0,4}$/u;
+/** Has a letter or digit. A row of ==== or ---- used as a divider has none. */
+const HAS_WORD = /[\p{L}\p{N}]/u;
+
+/** A list item, a fence, a table row or an @import: what a lead-in line introduces. */
+const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\||@[\w.~/])/;
 /**
  * What a lead-in line at i introduces, or null when it introduces nothing: the next non-blank line
  * within three, and for a fence the first line inside it.
@@ -824,12 +831,13 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       const len = d.lines.end(i) - d.lines.start(i);
       if (len < 20 || len > 400) continue;
       const norm = d.lines.line(i).toLowerCase().replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim();
-      if (norm.length < 20 || norm.startsWith("#") || norm.startsWith("|")) continue;
+      if (norm.length < 20 || norm.startsWith("#") || norm.startsWith("|") || !HAS_WORD.test(norm)) continue;
       // Boilerplate that rule files repeat by design is not a rule: a bold label ("**Impact:
       // CRITICAL**") unless it reads as an instruction, and a line that is only a link or a
       // "Reference: [blog](...)" pointer (0.3.0 real-repo review: 23 of 29 hits in one repo).
       if (BOLD_ONLY.test(norm) && !readsAsRule(norm)) continue;
-      if (LINK_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
+      if (LINK_ONLY.test(norm) || PATH_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
+      if (!readsAsRule(norm) && SHORT_SUBITEM.test(d.lines.line(i))) continue;
       const prev = seen.get(norm);
       if (prev && prev.path !== d.path) {
         if (sharedLeadIn(norm, d, i, prev.next)) continue;
