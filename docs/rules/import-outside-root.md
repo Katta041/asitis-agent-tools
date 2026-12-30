@@ -14,6 +14,8 @@ Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/
 
 `@/routes` or `@/` in a sentence is the TypeScript alias for a source folder, so it isn't reported. The same path on a line of its own is, and so is any path with a file extension and any system folder, such as `@/proc/self/environ` or `@/run/secrets/db`.
 
+A markdown or text file you share on purpose, such as `@../shared/ORG.md` or `@~/.claude/prefs.md`, is a note. Anything else outside the project is a warning, including `@/etc/...`, a file of another type, and a link inside the project that leads out of it.
+
 ## Why it matters
 
 Claude Code asks for approval before loading external imports, and teammates will not have the file. The same goes for a Kiro #[[file:]] reference that leaves the workspace.
