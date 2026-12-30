@@ -5,7 +5,7 @@ launch file CLAUDE.md [canary]
 launch file CLAUDE.md [documented]
 
 ## copilot from (root)
-setting (not counted) file CLAUDE.md [documented]
+launch file CLAUDE.md [assumed]
 
 ## grok-tui from (root)
 launch file CLAUDE.md [assumed]

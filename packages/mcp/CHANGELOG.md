@@ -2,7 +2,37 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-30
+
+### Added
+- `asitis why <file>` and `load_plan`'s optional `file` input. `load/why.ts` maps a plan's steps and skipped entries to yes, later, not now, depends, no or unknown; `load/why-items.ts` covers skills, commands and subagents. A file with no plan entry is unknown unless there's a doc, source file or run behind a "no". `LoadPlan` gained `items` and `shadowedBy`, which no other output shows.
+- `agent-name-duplicate` (warning): different files with one `name` under the same `.claude/agents` folder. Names are compared as written. Skips exact copies, nested folders and files with no name or description.
+- `claude-permission-rule-dead`: a `*` before a trailing `:*` in a Bash rule, one leading slash before a system folder (`/etc`, `/Users`) the project doesn't have, in `deny` and `ask` only, and `$HOME` or `$CLAUDE_PROJECT_DIR` in a path rule. Allow rules get no ready-made replacement.
+
+### Changed
+- `asitis loads <file>` points to `asitis why <file>`.
+
+### Fixed
+- Claude Code `paths` have their own matcher, `load/claude-paths.ts`, checked against 208 patterns run in 2.1.357 (`test/data/claude-paths-2.1.357.json`). They're .gitignore lines counted from the folder that holds `.claude`, for files in the start folder or below; a skill's count from the start folder. `load/glob.ts` is for Cursor, Copilot and Kiro only, and a leading `./` there is now unknown instead of stripped.
+- `load/copilot.ts` models the Copilot harness (VS Code's default, and Copilot CLI): the instruction files from the Git root to the start folder and below, imports, `.claude/rules` with `paths` or `applyTo`, `excludeAgent`. `load/index.ts` counts an AGENTS.md that CLAUDE.md imports twice there (github/copilot-cli issue 5762).
+- `load/gemini.ts`: steps say "once you trust the folder" (on by default in 0.74.1), and `.gemini/GEMINI.md` is on-read. `why` answers for `.gemini/commands/**/*.toml`.
+- `load/why-items.ts`: same-name skills for Gemini CLI and Copilot, Copilot's `.claude/commands` and agents, `.github/skills` for Codex inside VS Code, and a SKILL.md that starts with a byte order mark, which Codex skips.
+- `compileGlob` and `countMatches` take `slashless: "root"` for Cursor and Copilot. Lint still counts `*.ts` at any depth.
+- `load/why-fix-skill.ts`: a skill fix is a link, never a copy, and is withheld with a note when it can't be shown to be safe.
+- `agents-md-shadowed` lost the words "; a symlink avoids that". Same findings, same fingerprints. Following the old words on two different files lost one file's text.
+- Copilot steps for CLAUDE.md, GEMINI.md and `.claude/rules` have the basis `assumed`, and `budget` puts `(assumed)` in their notes. `why` names Cursor's docs for a glob without a slash, and gives a reason instead of a fix in submodules, vendored code, templates, examples and fixtures, and for moving a nested skill with scripts in it.
+- False alarms in `missing-applyTo`, `duplicate-rule` and `path-rule-matches-nothing`. The cases are in `test/precision-1227.test.ts`, each next to the real problem that is still reported. The code skip is in `duplicate-rule` only: `contradiction` and the cross-file checks read those lines as before.
+- More of them, picked by how many labelled repos each one hit: `stale-path`, `agents-md-shadowed`, `import-outside-root`, `mdc-outside-rules` and `missing-frontmatter`. Cases in `test/precision-1228.test.ts`. Most became notes rather than going away, so fingerprints and baselines hold. `demoteAppSkillNames` in `project.ts` handles the skill case next to the `name-format` one.
+- `budget --base origin/<branch>` suggests `git fetch origin <branch>:refs/remotes/origin/<branch>` when the branch isn't in the clone. It used to suggest `git fetch origin origin/<branch>`. For a plain name it adds `then pass --base FETCH_HEAD`, since a single-branch clone still has no `main` after the fetch.
+- `path-rule-matches-nothing` reports a Claude Code pattern that can't match anything (`./`, `..`, `//`) even beside one that works, and in a root skill's `paths`. It no longer says to delete the file. A pattern the runs don't settle gets no finding.
+- Empty rules, imported files and AGENTS.md files are skipped entries in the Claude Code plan, and several comments on one line are stripped the way 2.1.357 does it.
+- `claude-fields.ts` reads frontmatter the way 2.1.357 does, for Claude Code's own files only: `test/data/claude-frontmatter-2.1.357.json` has the runs. Other tools still get the strict parse. YAML the runs don't settle is `unknown` in `why`, which includes some values in files with CRLF line ends.
+- Brace patterns had no limit on the text they make: 100 rules of 50 patterns could run node out of memory in every command and take the MCP server with it. Expansion is counted before it's done, a rule's list shares Claude Code's 1,000, and a run has its own cap on compiled lines and matching steps (`load/match.ts`). Empty alternatives (`src/{a,}.ts`) are kept.
+- `why` suggests a rename only for a file at the top of the project or in `.claude`, with no frontmatter and nothing that names it. It used to tell people to rename `docs/agents.md`.
+- `CLAUDE.md` as a link to a file that isn't markdown (`.rules`) loads, so `why` says yes for both.
+- `FileIndex.unopened` and `hangsOn` in `load/files.ts`: an AGENTS.md that hangs on a linked CLAUDE.md, CLAUDE.local.md or `.claude/CLAUDE.md` asitis doesn't open is `depends` in `why`, a skipped entry in the plan and an `agents-md-shadowed` note in lint. A link out of the root gets the same words whether or not its target exists.
+- `load_plan` with a `file` in a second allowed folder is an error. It used to answer for the first folder.
+- The Claude Code load model follows eight things seen on 2.1.357 (the list at the top of `load/claude.ts`). `loads`, `budget`, the drift checks and `why` share it: `claudeFilesIn`, `countingRules` and `rulePatterns` in `load/files.ts`.
 
 ## [0.4.18] - 2026-12-27
 

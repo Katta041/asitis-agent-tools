@@ -1,5 +1,5 @@
 ## Catches
-A Copilot `*.instructions.md` file with neither `applyTo` nor `description` in its frontmatter, or with no frontmatter at all.
+A Copilot `*.instructions.md` file with neither `applyTo` nor `description` in its frontmatter, or with no frontmatter at all. Checked in `.github/instructions/`, and in any other `instructions/` folder that isn't inside a skill, template or example folder. When the frontmatter can't be read but has one of the two keys, only the frontmatter error is reported.
 
 ## Bad
 ```markdown

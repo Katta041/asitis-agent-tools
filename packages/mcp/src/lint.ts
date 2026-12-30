@@ -18,7 +18,7 @@ import { lineOfByte } from "./text.js";
 import { approxTokens } from "./tokens.js";
 import { DANGEROUS_HIDDEN_SEVERITY } from "./rules/core.meta.js";
 import { hygieneIssues } from "./fixes/hygiene.js";
-import { inFixtureTree, inProjectTemplate, inTemplateFolder, inTestTree, notProjectInstructions, topLevelSkill } from "./places.js";
+import { inFixtureTree, inProjectTemplate, inTemplateFolder, inTestTree, inToolFolder, notProjectInstructions, topLevelSkill } from "./places.js";
 import { GITMODULES_FILE, submodulePaths } from "./policy/gitmodules.js";
 import { checkRefs, gitignored } from "./refs.js";
 import { fenceKinds, message as skillFileMessage, reportedLinks, skillLinkTarget } from "./checks/skill-files.js";
@@ -291,6 +291,13 @@ export function maybeAppSkill(doc: Doc): boolean {
 /** What an app skill's note says. project.ts folds repeats of it into one, so it must not vary by file. */
 export const APP_SKILL_NAME = "name is a display title, not lowercase letters, digits and hyphens. This skill has its own id field and sits outside the folders Agent Skills readers load, so it looks written for this app's own loader and the title is fine there; Codex, the Claude API and claude.ai would reject it if you install it for them";
 
+/** Whether a line of a frontmatter block that could not be read starts with one of the keys. */
+function hasKeyLine(doc: Doc, key: RegExp): boolean {
+  const { startLine, endLine } = doc.frontmatter;
+  for (let i = startLine + 1; startLine >= 0 && i < endLine; i++) if (doc.lines.end(i) - doc.lines.start(i) < 4000 && key.test(doc.lines.line(i))) return true;
+  return false;
+}
+
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
   // No tool reads frontmatter in .cursorrules: Cursor puts the whole file in the prompt as text.
@@ -443,8 +450,14 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     // instructions/ folder to copy there. Elsewhere a name ending in .instructions.md is often an
     // app's prompt fragment, a workflow include or a docs page: 5 of the 6 missing-applyTo findings
     // sampled on the top 1,000 repos (22 Dec 2026) were that, none in an instructions folder.
-    const inDefaultFolder = /(?:^|\/)instructions\//.test(doc.file.rel);
-    if (inDefaultFolder && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+    const own = /(?:^|\/)\.github\/instructions\//.test(doc.file.rel);
+    // Elsewhere, a file inside a skill, template or example folder is that skill's own material:
+    // Hexalith.FrontShell has one design skill with templates/instructions/*.instructions.md copied into
+    // seven tools' folders, 56 warnings (100-repo test, 27 Dec 2026).
+    const inDefaultFolder = own || (/(?:^|\/)instructions\//.test(doc.file.rel) && !notProjectInstructions(doc.file.rel));
+    // Frontmatter that can't be read has its own error. When a key is there, this would name the wrong problem.
+    const unread = !data && fm.problems.length > 0 && hasKeyLine(doc, /^(?:applyTo|description)\s*:/);
+    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {
@@ -1156,6 +1169,17 @@ function codeOnly(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text.replace(/`[^`\n]*`/g, "").replace(LIST_MARKER, ""));
 }
 
+/**
+ * Sample code pasted without a fence: a whole def or function header ("def total(price): ..."), or text
+ * that ends with a statement and its closing brace (`console.log("Done"); }`). A brace alone isn't
+ * enough: "secrets come from the vault client {getSecret(name)}" is prose. Neither is text with a code span.
+ */
+function unfencedCode(text: string): boolean {
+  if (text.includes("`")) return false;
+  const t = text.trim();
+  return /^(?:async\s{1,4})?(?:def|function)\s{1,4}[\w$]{1,80}\s{0,4}\([^()]{0,300}\)\s{0,4}(?:->[^:{]{0,80})?[:{]/.test(t) || /;\s{0,4}\}\)?;?$/.test(t.slice(-12));
+}
+
 /** One line of JSON whose value is a literal: "enabled": true, */
 const JSON_SETTING = /^\s*"[\w$.-]{1,80}"\s*:\s*(?:true|false|null|-?\d[\d.]{0,20})\s*,?\s*$/;
 
@@ -1229,7 +1253,9 @@ function checkRules(doc: Doc, c: Collector): void {
   // not checked for duplicates (it is reference text, not instructions loaded into a session).
   const units: RuleUnit[] = [];
   forEachRule(doc, (u) => void units.push(u));
-  const checkDups = !(doc.kind.kind === "agents-md" && notProjectInstructions(doc.file.rel));
+  // Neither is a .cursorrules inside a tool's own folder: it is read at the top of a project only, so one
+  // under .cursor/rules-sources/ is part of a copied library (32 warnings in one repo, 27 Dec 2026).
+  const checkDups = !(doc.kind.kind === "agents-md" && notProjectInstructions(doc.file.rel)) && !(doc.kind.kind === "cursor-legacy" && inToolFolder(doc.file.rel));
   const firstOf = new Int32Array(units.length).fill(-1);
   if (checkDups) {
     const seen = new Map<string, number>();
@@ -1325,6 +1351,8 @@ function checkRules(doc: Doc, c: Collector): void {
     // execution to complete" in two test runs, "Repeat the tests" twice); a copied run of steps still counts.
     const step = (x: RuleUnit): boolean => x.listItem && (x.ordered || CHECKBOX.test(x.preview));
     if (inOtherSpec(j, f)) continue;
+    // Only here: the contradiction and cross-file checks still read these lines.
+    if (!rule && !u.pol && unfencedCode(u.preview)) continue;
     if (structural || isPlaceholder(u.preview) || (rel === "same" && u.block !== first.block && codeOnly(u.preview)) || rel === "parallel" || (step(u) && step(first) && !copied(j))) continue;
     if (rel === "other" && alternatives(j)) continue;
     const kind: DupKind = sharedSentence(j) ? "shared" : rel === "same" ? "same-section" : rel === "same-topic" && copied(j) ? "copied" : "elsewhere";
@@ -1469,7 +1497,7 @@ const EXTENSIONLESS_FILE = /^(?:Makefile|GNUmakefile|Dockerfile|Containerfile|Ju
 
 /** Submodule folders from the root .gitmodules, read once per sandbox. Empty when there is none or it cannot be read. */
 const submoduleCache = new WeakMap<Sandbox, Promise<string[]>>();
-function submodulesOf(sandbox: Sandbox): Promise<string[]> {
+export function submodulesOf(sandbox: Sandbox): Promise<string[]> {
   let p = submoduleCache.get(sandbox);
   if (!p) {
     p = (async () => {
@@ -1667,6 +1695,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
       c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
+    if (TS_ALIAS.test(im.path) && /[A-Za-z]{2}/.test(doc.lines.line(im.line - 1).replace(/@\/[\w/-]*/g, ""))) continue;
     // Template placeholders (@<CONTEXT_DIR>/team.md, @{dir}/x.md) and possessives in prose
     // ("@babel/parser's output") name no file.
     if (/[<>{}]/.test(im.path) || /['\u2019]s$/.test(im.path)) continue;
@@ -1729,6 +1758,13 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
   return hit;
 }
 const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
+
+/**
+ * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
+ * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and
+ * a folder an operating system has there (@/srv/shared/rules, @/proc/self/environ) still count as imports.
+ */
+const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?|proc|sys|dev|run|boot|bin|sbin|lib64|secrets|Library|System|Applications|Network|cores|nix|snap)(?:\/|$))[\w/-]*$/;
 
 /**
  * An @import Claude Code leaves as plain text because it sits in an HTML block: the line above it

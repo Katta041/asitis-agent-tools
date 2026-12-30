@@ -4,19 +4,28 @@
 |---|---|---|---|---|
 | drift | warning, varies (see below) | several files or the folder layout | no | yes |
 
-Severity: warning; a note for a Kiro fileMatchPattern, because the Kiro docs do not say what the pattern is relative to, for folders git ignores, and for a Cursor rule read by path.
+Severity: warning; a note for a Kiro fileMatchPattern, because the Kiro docs do not say what the pattern is relative to, for folders git ignores or a submodule that is not checked out, and for a Cursor rule read by path.
 
 ## What it catches
 
 A rule's paths, globs, applyTo or fileMatchPattern match no file in the project.
 
-A Claude Code rule with `paths`, a Cursor rule with `globs` or a Copilot instructions file with `applyTo` whose patterns match no file in the project. These files load only for matching files, so this one never loads. It usually happens after a folder is renamed. Only runs when the whole folder is linted, and only for patterns that name a folder. It stays quiet when the folder walk was cut short, when a pattern points into a folder AsItIs does not walk (such as `node_modules` or `dist`), and for extension-only patterns like `**/*.py`: a language pack with nothing to match is harmless. On a sparse checkout, files that are not checked out count as missing. It is a note when git ignores every folder the patterns name, since those files may exist on your machine, and when a Cursor rule's `globs` only name the rule file itself and another loaded rule tells the agent to read it.
+A Claude Code rule with `paths`, a Cursor rule with `globs` or a Copilot instructions file with `applyTo` whose patterns match no file in the project. These files load only for matching files, so this one doesn't load now. It usually happens after a folder is renamed. Only runs when the whole folder is linted, and only for patterns that name a folder. It stays quiet when the folder walk was cut short, when a pattern points into a folder AsItIs does not walk (such as `node_modules` or `dist`), and for extension-only patterns like `**/*.py`: a language pack with nothing to match is harmless. On a sparse checkout, files that are not checked out count as missing. It is a note when git ignores every folder the patterns name, since those files may exist on your machine, when the patterns point into a git submodule that isn't checked out, and when a Cursor rule's `globs` only name the rule file itself and another loaded rule tells the agent to read it.
 
 Kiro steering files with `inclusion: fileMatch` are checked the same way through `fileMatchPattern`. The [Kiro steering docs](https://kiro.dev/docs/steering/) do not say what the pattern is relative to, so it is tried from the folder that holds `.kiro` and from the project root, and reported only when neither matches. For Kiro it is a note, not a warning, until the anchoring is confirmed against the tool. A pattern wrapped in braces, such as `{src/**/*.{ts,tsx}}`, is read without the outer braces.
 
+Claude Code reads `paths` like the lines of a `.gitignore`, counted from the folder that holds `.claude`. 208 patterns were run through 2.1.357 on 28 December 2026, and the matcher follows what it did:
+
+- `src/**`, `src/` and `src` match a `src` folder at any depth, so `packages/web/src/a.ts` counts. `/src/**` is the one at the top only, and so is anything with a slash in the middle, like `src/api/**`.
+- `./src/**`, `../src/**` and `src//a.ts` match nothing. A pattern like that is reported even when the rule's other patterns work, and in a skill's `paths` too. For `./src/**` write `/src/**`.
+- `[id]` is a set of characters. For a folder really called `[id]`, write `\[id\]`.
+- Upper and lower case count as the same.
+
+A pattern those runs don't settle, such as one with an unclosed bracket, gets no finding. Cursor, Copilot and Kiro patterns are matched by their own rules.
+
 ## Why it matters
 
-Claude Code rules with paths, Cursor rules with globs, Copilot instructions with applyTo and Kiro steering files with inclusion: fileMatch load only for matching files. When no file matches, usually after a folder was renamed, the rule never loads. Silent when the folder walk was cut short or a pattern points into a folder AsItIs does not walk.
+Claude Code rules with paths, Cursor rules with globs, Copilot instructions with applyTo and Kiro steering files with inclusion: fileMatch load only for matching files. When no file matches, usually after a folder was renamed, the rule doesn't load. Claude Code reads paths like .gitignore lines, so src/** matches at any depth and ./src/** matches nothing. Silent when the folder walk was cut short or a pattern points into a folder AsItIs does not walk.
 
 ## Bad example
 
@@ -41,7 +50,7 @@ paths:
 
 ## How to fix
 
-Point the pattern at the files it is meant for, or delete the rule if the code is gone. A pattern with no slash, like `*.sql`, matches that file name in any folder; one with a slash is relative to the folder that holds `.claude` (Claude Code), `.cursor` (Cursor) or the workspace root (Copilot).
+Point the pattern at the files it is meant for. A pattern with no slash, like `*.sql`, matches that file name in any folder; one with a slash in the middle is relative to the folder that holds `.claude` (Claude Code), `.cursor` (Cursor) or the workspace root (Copilot).
 
 ## Suppress or configure
 

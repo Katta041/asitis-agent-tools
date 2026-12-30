@@ -1,5 +1,5 @@
-// The path glob matcher behind on-match steps and path-rule-matches-nothing: the dialect (permissive
-// union of Claude Code paths, Cursor globs and Copilot applyTo), and bounded work on hostile input.
+// The path glob matcher behind on-match steps and path-rule-matches-nothing for Cursor globs, Copilot
+// applyTo and Kiro (Claude Code has its own: claude-paths.test.ts): the dialect (a permissive union), and bounded work on hostile input.
 import { describe, expect, test } from "vitest";
 import { Budget, compileGlob, expandBraces, globMatches, patternList } from "../src/load/glob.js";
 import { overridePhrase } from "../src/checks/nested.js";
@@ -11,7 +11,7 @@ const m = (pattern: string, rel: string, base = ""): boolean | null => {
 };
 
 describe("glob dialect", () => {
-  test("a pattern with no slash matches the name at any depth (Claude Code memory docs)", () => {
+  test("a pattern with no slash matches the name at any depth", () => {
     expect(m("*.md", "README.md")).toBe(true);
     expect(m("*.md", "docs/a/b.md")).toBe(true);
     expect(m("*.cfg", "deep/x/settings.cfg")).toBe(true);
@@ -29,7 +29,8 @@ describe("glob dialect", () => {
     expect(m("src/?.ts", "src/ab.ts")).toBe(false);
     expect(m("**", "anything/at/all.txt")).toBe(true);
     expect(m("src/", "src/a/b.ts")).toBe(true);
-    expect(m("./src/**", "src/a.ts")).toBe(true);
+    // It matched here until 28 December 2026. In Claude Code it matches nothing (claude-paths.test.ts); for the others it isn't known.
+    expect(compileGlob("./src/**").ok).toBe(false);
   });
   test("braces expand, classes match, escapes are literal", () => {
     expect(m("src/**/*.{ts,tsx}", "src/a/b.tsx")).toBe(true);

@@ -7,6 +7,9 @@
 // desktop app is the Agents Window (cursor.ts) and its terminal product is the Terminal UI (grok.ts).
 // cursorCliChangelog is the Grok Build changelog, which no longer has the Cursor CLI entry about
 // nested AGENTS.md and nested always-apply rules, so that behaviour is marked assumed in cursor.ts.
+//
+// Copilot, Gemini CLI, Cursor and Codex read again 28 December 2026 (Gemini CLI at v0.74.1, Codex at
+// 0.180.0 and main, Copilot CLI at 1.0.129). copilot.ts, gemini.ts, cursor.ts and why-items.ts say what changed.
 
 import type { Basis } from "./types.js";
 
@@ -28,6 +31,11 @@ export const DOC = {
   codexReleases: "https://github.com/openai/codex/releases",
   geminiMd: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md",
   geminiDiscovery: "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/utils/memoryDiscovery.ts",
+  geminiTrust: "https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/cli/src/config/settingsSchema.ts",
+  geminiConfig: "https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md",
+  geminiContext: "https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/context/memoryContextManager.ts",
+  geminiSkills: "https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/core/src/skills/skillManager.ts",
+  geminiCommands: "https://github.com/google-gemini/gemini-cli/blob/v0.74.1/packages/cli/src/services/FileCommandLoader.ts",
   geminiMemport: "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/memport.md",
   cursorRules: "https://docs.grok.com/build/agents-window/rules",
   cursorRulesHelp: "https://docs.grok.com/build/agents-window/help/customization/rules",
@@ -35,6 +43,13 @@ export const DOC = {
   grokProjectRules: "https://docs.grok.com/build/features/project-rules",
   vscodeInstructions: "https://code.visualstudio.com/docs/agent-customization/custom-instructions",
   vscodeInstructionsRef: "https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference",
+  vscodeHarness: "https://code.visualstudio.com/docs/agents/run/agent-harnesses",
+  vscodePromptFiles: "https://code.visualstudio.com/docs/agent-customization/prompt-files",
+  copilotCliRef: "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference",
+  copilotCliChangelog: "https://github.com/github/copilot-cli/blob/main/changelog.md",
+  vscodeAgentsRef: "https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference",
+  vscodeSkillsRef: "https://code.visualstudio.com/docs/agents/reference/agent-skills-reference",
+  copilotCliInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions",
   githubRepoInstructions: "https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions",
   vscodeSkills: "https://code.visualstudio.com/docs/agent-customization/agent-skills",
   antigravityRules: "https://antigravity.google/docs/rules/",
@@ -92,6 +107,14 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     version: "2.1.312 and 2.1.325",
     date: "2026-11-15",
     confirmed: ["external-imports-approval"],
+  },
+  {
+    // claude -p, Haiku, project settings only, the InstructionsLoaded hook plus canary words. What each one
+    // covers is in the list at the top of claude.ts.
+    tool: "claude-code",
+    version: "2.1.357",
+    date: "2026-12-28",
+    confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead", "linked-rule-outside"],
   },
 ];
 

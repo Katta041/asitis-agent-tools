@@ -1,6 +1,8 @@
 // YAML frontmatter detection with the line-1 rule, then a bounded YAML parse.
 
 import { parseDocument } from "yaml";
+import { claudeFields } from "./claude-fields.js";
+import type { Kind } from "./kinds.js";
 import { CAPS } from "./limits.js";
 import type { LineIndex } from "./text.js";
 
@@ -31,65 +33,53 @@ const isFence = (s: string): boolean => {
   return true;
 };
 
-import type { Kind } from "./kinds.js";
-
-/** A top-level "key: value" line, split into the key and what follows it. */
-const TOP_LEVEL_VALUE = /^([A-Za-z_][\w-]{0,60}):[ \t]+(\S[^\n]*)$/;
-/** What makes Claude Code quote a value on its second try: YAML syntax characters, or ": ". */
-const NEEDS_QUOTES = /[{}[\]*&#!|>%@`]|: /;
-const FULLY_QUOTED = /^(?:"[^\n]*"|'[^\n]*')$/;
 
 /** The files whose frontmatter Claude Code parses itself, with the retry below. */
 const CLAUDE_FRONTMATTER: ReadonlySet<Kind> = new Set<Kind>(["skill", "claude-command", "claude-agent", "claude-rule"]);
 
-/**
- * Whether the YAML parses the way Claude Code tries it a second time: on a parse error it quotes every
- * top-level value that is not already in quotes and holds ": " or a YAML syntax character, then parses
- * again. Checked with Claude Code 2.1.357 on 25 December 2026, reading back the descriptions it lists
- * and its debug log: "Use when: asked", "[Docs app] Audits x", "`x` helper", "*x* helper",
- * "@x helper" and "argument-hint: [a] [b]" all load, in skills, subagents and commands alike, and
- * "paths: **\/*.ts" loads in a rule. These still fail: a value that wraps onto the next line, a block
- * scalar (">" or "|") next to a value that needs quotes, a nested or listed value, a value that ends
- * in ":" or starts with "- ", and text after a closing quote.
- */
-function parsesOnRetry(lines: string[]): boolean {
-  let changed = false;
-  const fixed = lines.map((l) => {
-    const m = TOP_LEVEL_VALUE.exec(l);
-    const value = m?.[2]!.trimEnd();
-    if (!m || !value || FULLY_QUOTED.test(value) || !NEEDS_QUOTES.test(value)) return l;
-    changed = true;
-    return `${m[1]}: ${JSON.stringify(value)}`;
-  });
-  return changed && parseDocument(fixed.join("\n"), { uniqueKeys: true, strict: true }).errors.length === 0;
-}
-
-/** The finding for YAML that fails to parse but that Claude Code reads on its second try, or null. */
-function readOnRetry(kind: Kind | undefined, yamlText: string[], msg: string, line: number): FrontmatterProblem | null {
-  if (!kind || !CLAUDE_FRONTMATTER.has(kind) || yamlText.length > 200 || !parsesOnRetry(yamlText)) return null;
+/** The finding for YAML that fails to parse here but that Claude Code reads (claude-fields.ts), or null. */
+function readAnyway(kind: Kind | undefined, text: string, lines: LineIndex, msg: string, line: number): FrontmatterProblem | null {
+  if (!kind || !CLAUDE_FRONTMATTER.has(kind)) return null;
+  const c = claudeFields(text, lines);
+  if (c.how !== "read" && c.how !== "retried") return null;
   const strictReader =
     kind === "skill"
       ? "a reader with a strict YAML parser (another Agent Skills reader, a skill upload) may drop the name and description"
       : "another tool that reads this file with a strict YAML parser may drop these fields";
-  return {
-    rule: "frontmatter-yaml",
-    line,
-    recovered: true,
-    message: `Frontmatter YAML does not parse (${msg}): a value has ": " or a YAML character such as [ or * in it without quotes. Claude Code still reads it (it retries with the value quoted), but ${strictReader}, so put the value in double quotes`,
-  };
+  const how = c.how === "retried"
+    ? `a value has ": " or a YAML character such as [ or * in it without quotes. Claude Code still reads it (it retries with the value quoted), but ${strictReader}, so put the value in double quotes`
+    : /Map keys must be unique/.test(msg)
+      ? `the same key is there twice. Claude Code takes the last one, but ${strictReader}, so keep one of them`
+      : `Claude Code still reads it, but ${strictReader}, so fix the YAML`;
+  return { rule: "frontmatter-yaml", line, recovered: true, message: `Frontmatter YAML does not parse (${msg}): ${how}` };
+}
+
+/** Where Claude Code sees the end of the block somewhere else than on its own --- line, and gets other fields for it. */
+function endsElsewhere(kind: Kind | undefined, text: string, lines: LineIndex, out: Frontmatter): FrontmatterProblem | null {
+  if (!kind || !CLAUDE_FRONTMATTER.has(kind) || !out.data) return null;
+  const c = claudeFields(text, lines);
+  const lost = kind === "claude-rule" ? "so this rule loads as if it had no paths" : kind === "claude-agent" ? "so it doesn't load this subagent" : "so it doesn't see the description";
+  if (c.how === "none") {
+    const keys = kind === "claude-rule" ? ["paths"] : ["description", "name"];
+    if (!keys.some((k) => out.data![k] !== undefined)) return null;
+    return { rule: "frontmatter-unclosed", line: out.endLine + 1, message: `Frontmatter ends with "...", and Claude Code only takes --- as the end, ${lost}. End it with ---` };
+  }
+  const at = lines.lineOf(Math.max(0, c.bodyAt - 1));
+  if (at >= out.endLine || JSON.stringify(c.data) === JSON.stringify(out.data)) return null;
+  return { rule: "frontmatter-yaml", line: at + 1, message: `Claude Code takes the first --- it finds as the end of the frontmatter, and there's one inside line ${at + 1}. What comes after it on that line and the fields below it are lost. Write it another way, such as with one dash` };
 }
 
 /** What goes wrong when a file's frontmatter does not parse, in the words of the tool that reads it. */
 function unreadable(kind: Kind | undefined): string {
   switch (kind) {
     case "skill":
-      return "Claude Code and other skill readers may not read this skill's name and description, so fix the YAML";
+      return "Claude Code lists the skill by the first line of its text and not its description, and other skill readers may skip it, so fix the YAML";
     case "claude-command":
-      return "Claude Code may not read this command's fields, so fix the YAML";
+      return "Claude Code reads none of this command's fields, so fix the YAML";
     case "claude-agent":
-      return "Claude Code may not read this subagent's name and description, so fix the YAML";
+      return "Claude Code doesn't load a subagent without a name and a description it can read, so fix the YAML";
     case "claude-rule":
-      return "Claude Code may not read this rule's paths, so fix the YAML";
+      return "Claude Code ignores all of it and loads the rule as if it had no paths, so fix the YAML";
     case "cursor-rule":
       return "Cursor may not read this rule's description, globs or alwaysApply, so fix the YAML";
     case "copilot-scoped":
@@ -170,6 +160,11 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
       // frontmatter at the top of their file is over 64 KB; /status names the file".
       const claudeItem = kind === "skill" || kind === "claude-command" || kind === "claude-agent";
       out.problems.push({ rule: "frontmatter-too-large", line: 1, message: `Frontmatter is larger than ${CAPS.maxFrontmatterBytes} bytes or never closes; it was not parsed${claudeItem ? ". If it really is over 64 KB, Claude Code 2.1.340 and later doesn't load this file at all (/status names it), so move the long values into the body" : ""}` });
+    } else if (kind && CLAUDE_FRONTMATTER.has(kind) && claudeFields(lines.text, lines).how !== "none") {
+      const c = claudeFields(lines.text, lines);
+      const at = lines.lineOf(Math.max(0, c.bodyAt - 1)) + 1;
+      if (c.how === "failed" || c.how === "unsure") out.problems.push({ rule: "frontmatter-yaml", line: at, message: `Claude Code takes the --- in line ${at} as the end of the frontmatter, and what's above it doesn't parse as YAML. ${unreadable(kind)}, and put --- on a line of its own` });
+      else out.problems.push({ rule: "frontmatter-yaml", line: at, recovered: true, message: `The frontmatter has no --- on a line of its own at the end. Claude Code takes the one in line ${at}, but another reader may not see any of it, so give it its own line` });
     } else {
       out.problems.push({ rule: "frontmatter-unclosed", line: 1, message: "Frontmatter opens with --- on line 1 but never closes with ---. Tools will treat the whole file as frontmatter or ignore it" });
     }
@@ -187,7 +182,7 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     const e = doc.errors[0]!;
     const lineInFm = Math.min(Math.max(e.linePos?.[0]?.line ?? 1, 1), Math.max(close - open - 1, 1));
     const msg = (e.message.split("\n")[0] ?? "parse error").replace(/\s+at line \d+, column \d+:?$/, "");
-    const retried = readOnRetry(kind, yamlText, msg, open + 1 + lineInFm);
+    const retried = readAnyway(kind, lines.text, lines, msg, open + 1 + lineInFm);
     if (retried) {
       out.problems.push(retried);
       return out;
@@ -195,7 +190,7 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     out.problems.push({
       rule: "frontmatter-yaml",
       line: open + 1 + lineInFm,
-      message: `Frontmatter YAML does not parse (${msg}). ${unreadable(kind)}`,
+      message: `Frontmatter YAML does not parse (${msg}). ${kind && CLAUDE_FRONTMATTER.has(kind) && claudeFields(lines.text, lines).how === "unsure" ? "asitis can't say whether Claude Code reads it, so fix the YAML" : unreadable(kind)}`,
     });
     return out;
   }
@@ -204,8 +199,8 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     data = doc.toJS({ maxAliasCount: 50 });
   } catch (err) {
     // "paths: **/*.ts" parses as an alias that points nowhere, which fails only here.
-    const retried = readOnRetry(kind, yamlText, (err as Error).message.split("\n")[0]!, open + 1);
-    out.problems.push(retried ?? { rule: "frontmatter-yaml", line: open + 1, message: `Frontmatter YAML could not be evaluated (${(err as Error).message.split("\n")[0]})` });
+    const retried = readAnyway(kind, lines.text, lines, (err as Error).message.split("\n")[0]!, open + 1);
+    out.problems.push(retried ?? { rule: "frontmatter-yaml", line: open + 1, message: `Frontmatter YAML could not be evaluated (${(err as Error).message.split("\n")[0]}). ${unreadable(kind)}` });
     return out;
   }
   if (data === null || data === undefined) {
@@ -217,6 +212,8 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     return out;
   }
   out.data = data as Record<string, unknown>;
+  const early = endsElsewhere(kind, lines.text, lines, out);
+  if (early) out.problems.push(early);
   for (let j = open + 1; j < close; j++) {
     const raw = lines.line(j);
     const m = /^([A-Za-z_][\w.-]*)\s*:/.exec(raw);

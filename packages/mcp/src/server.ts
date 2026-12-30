@@ -23,8 +23,13 @@ import { scanComments, scanInvisible, scanRefComments } from "./scan.js";
 import { alignUtf8End, alignUtf8Start, type Profile } from "./text.js";
 import { approxTokens, fmtTokens } from "./tokens.js";
 import { VERSION } from "./version.js";
+import { UNOPENED } from "./load/claude.js";
 import { defaultPlanTools, loadContext, plan, type ToolId } from "./load/index.js";
 import { resolveCwd, viewPlans } from "./load/view.js";
+import type { LoadContext } from "./load/index.js";
+import { whyTarget } from "./load/why-target.js";
+import { viewWhy } from "./load/why-view.js";
+import { toolsFor, why } from "./load/why.js";
 import { renderText as sendsText, toJson as sendsJson } from "./sends/report.js";
 import { scanFolder } from "./sends/scan.js";
 
@@ -283,7 +288,7 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     const lines = [
       loading.length
         ? `Context loaded at the start of every session, per tool (local estimates, largest first): ${loading.map((t) => `${TOOL_NAME[t.tool] ?? t.tool} ${fmtTokens(t.tokens).replace(/^about /, "")}`).join(", ")}.`
-        : "Nothing in this folder loads at the start of every session.",
+        : b.tools.some((t) => t.warnings.some((w) => w.includes(UNOPENED))) ? "asitis counted nothing here that loads at the start of every session, and it left out a file it doesn't open." : "Nothing in this folder loads at the start of every session.",
       UNTRUSTED_NOTE,
     ];
     for (const t of [...loading, ...silent]) {
@@ -450,29 +455,47 @@ export function createServer(sandbox: Sandbox, opts: ServerOptions): McpServer {
     {
       title: "Context budget",
       description:
-        "Approximate tokens (local estimate, no network) per steering file and per tool for what loads every session: Claude Code (CLAUDE.md plus @imports up to 4 hops, rules without paths, MEMORY.md first 200 lines, skill and subagent listing), Codex (AGENTS.md, 32 KiB cap), Gemini CLI (GEMINI.md plus imports), Cursor always-applied rules, Copilot repository instructions. With path, reports one file and its imports.",
+        "Approximate tokens (local estimate, no network) per steering file and per tool for what loads every session: Claude Code (CLAUDE.md plus @imports up to 4 hops, rules without paths, MEMORY.md first 200 lines, skill and subagent listing), Codex (AGENTS.md, 32 KiB cap), Gemini CLI (GEMINI.md plus imports), Cursor always-applied rules, Copilot instruction files plus imports. With path, reports one file and its imports.",
       inputSchema: { path: z.string().min(1).max(CAPS.maxPathChars).optional().describe("One file; omit for the whole folder") },
       annotations: { title: "Context budget", ...READ_ONLY },
     },
     guard((args, deadline) => budgetReport(args, deadline)),
   );
 
+  /** load_plan with a file: the same answer as asitis why. */
+  const whyResult = async (ctx: LoadContext, file: string, start: string, tool: ToolId | undefined) => {
+    const at = sandbox.lexical(file)!;
+    if (at.root !== sandbox.primary) throw new UserError(`File in another allowed folder: ${dp(file)}. load_plan answers for ${dp(sandbox.primary.real)} only; start the server in that other folder to ask about it.`);
+    const rel = at.rel;
+    const target = await whyTarget(ctx, rel === "." ? "" : rel).catch((e: unknown) => {
+      throw e instanceof UserError ? new UserError(`${dp(file)}: ${e.message}`) : e;
+    });
+    const report = await why(ctx, target, start, tool ? [tool] : toolsFor(defaultPlanTools(ctx), target.rel));
+    if (ctx.walk.cut.size || ctx.walk.cut.time) report.notes.push(walkCutNote(ctx.walk));
+    if (ctx.walk.aliasCut) report.notes.push(ALIAS_CUT_NOTE);
+    const v = viewWhy(report);
+    return { content: [{ type: "text" as const, text: `${UNTRUSTED_NOTE}\n${v.text}` }], structuredContent: { ...v.json, truncated: incomplete(ctx.walk) } };
+  };
+
   server.registerTool(
     "load_plan",
     {
       title: "What the agent loads",
       description:
-        "What each agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot) loads when a session starts in a folder, in order: files at launch with @imports, files that load later (subfolder instruction files on first read, rules on matching files, nested skills), what gets cut (Codex 32 KiB chain, Claude Code 40,000-character on-demand cut, MEMORY.md 200 lines), what is never read and why, and token totals. Each step says whether it rests on vendor docs, a test in the real tool or an assumption. Local estimates, read-only.",
+        "What each agent (Claude Code, Codex, Gemini CLI, Cursor, Copilot) loads when a session starts in a folder, in order: files at launch with @imports, files that load later (subfolder instruction files on first read, rules on matching files, nested skills), what gets cut (Codex 32 KiB chain, Claude Code 40,000-character on-demand cut, MEMORY.md 200 lines), what is never read and why, and token totals. Each step says whether it rests on vendor docs, a test in the real tool or an assumption. With file: whether each agent loads that one file, when, and what stops it. Local estimates, read-only.",
       inputSchema: {
+        file: z.string().min(1).max(CAPS.maxPathChars).optional().describe("Ask about one file instead of the whole plan (an AGENTS.md, a rule, a SKILL.md): one line per agent, yes, later, not now, depends, no or can't tell, with the reason"),
         cwd: z.string().max(CAPS.maxPathChars).optional().describe("Folder the session starts in, relative to the allowed folder (default: the allowed folder itself)"),
         tool: z.enum(["claude-code", "codex", "gemini-cli", "cursor", "grok-tui", "copilot", "kiro"] satisfies ToolId[]).optional().describe("One tool (cursor is the Grok Build Agents Window, grok-tui its Terminal UI); omit for all five, plus grok-tui when the project has Cursor or .grok files and kiro when it has .kiro/steering"),
         offset: z.number().int().min(0).optional().describe("Skip this many steps per tool (paging; 60 are listed per call)"),
       },
       annotations: { title: "What the agent loads", ...READ_ONLY },
     },
-    guard(async ({ cwd, tool, offset }, deadline) => {
+    guard(async ({ file, cwd, tool, offset }, deadline) => {
       const start = await resolveCwd(sandbox, cwd);
+      if (file !== undefined && !sandbox.lexical(file)) throw new UserError(`File outside the allowed folder: ${file}. Pass a path inside it, relative to it.`);
       const ctx = await loadContext(sandbox, deadline);
+      if (file !== undefined) return whyResult(ctx, file, start, tool);
       const plans = [];
       for (const t of tool ? [tool] : defaultPlanTools(ctx)) plans.push(await plan(ctx, start, t));
       const v = viewPlans(plans, { forModel: true, ...(offset ? { offset } : {}), walkNote: [ctx.walk.truncated ? walkCutNote(ctx.walk) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") });

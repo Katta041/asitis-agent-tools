@@ -2,7 +2,23 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-28
+
+### Added
+- `load_plan` takes a `file`, and answers whether each agent loads it, when, and what's stopping it if not.
+- `/asitis:md-lint` reports two subagents with the same name.
+
+### Fixed
+- A rule with `paths: src/**` works in a monorepo. Earlier versions called it dead and could tell you to delete it, so check whether you did.
+- A rule folder full of brace patterns could crash the server. It now stops counting and says what it didn't check.
+- Frontmatter that isn't valid YAML is judged by what Claude Code 2.1.357 does with it.
+- An AGENTS.md beside a CLAUDE.md that links to a file AsItIs doesn't open is "depends", with a note from lint, instead of a yes or a no.
+- `load_plan` and `context_budget` follow Copilot's current default, which reads CLAUDE.md, GEMINI.md and `.claude/rules` too, and say that Gemini CLI waits until you trust the folder.
+- A fix from `load_plan` no longer suggests copying a skill, or a link when the other agent would ignore what keeps the skill in check.
+
+### Changed
+- `context_budget` totals for Copilot rise in many repos, because it now counts CLAUDE.md, GEMINI.md and `.claude/rules`, and for Claude Code they can go up or down with no file changed, and a few findings are notes now. The main changelog has the list.
+- 0.4.18 suggested a symlink for a CLAUDE.md and an AGENTS.md with different text, which loses the text of the one you replace. If you did that, look in your Git history.
 
 ## [0.4.18] - 2026-12-27
 

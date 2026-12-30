@@ -237,16 +237,16 @@ describe("VS Code: Copilot harness vs the deprecated Local harness (custom instr
   test("AGENTS.md from the root to the start folder is counted with no setting; nested ones load when the agent works there", async () => {
     const root = project({ "AGENTS.md": "# Root\n", "pkg/AGENTS.md": "# Pkg\n", "pkg/sub/AGENTS.md": "# Sub\n", ".github/copilot-instructions.md": "# Repo\n" }, [".git"]);
     const p = await planFor(root, "pkg", "copilot");
-    expect(counted(p).sort()).toEqual(["AGENTS.md", "pkg/AGENTS.md"]);
+    expect(counted(p).sort()).toEqual([".github/copilot-instructions.md", "AGENTS.md", "pkg/AGENTS.md"]);
     expect(stepOf(p, "pkg/sub/AGENTS.md")).toMatchObject({ trigger: "on-read", counted: false });
     expect(stepOf(p, "pkg/sub/AGENTS.md")!.when).not.toContain("chat.useNestedAgentsMdFiles");
     expect(p.notes.join(" ")).toContain("The Local harness is deprecated");
   });
-  test("CLAUDE.md stays uncounted: only the Local harness reads it, with chat.useClaudeMdFile", async () => {
-    const root = project({ "CLAUDE.md": "# C\n", ".github/copilot-instructions.md": "# Repo\n" }, [".git"]);
+  test("CLAUDE.md is counted since the 28 December recheck; CLAUDE.local.md is still the Local harness only", async () => {
+    const root = project({ "CLAUDE.md": "# C\n", "CLAUDE.local.md": "# L\n", ".github/copilot-instructions.md": "# Repo\n" }, [".git"]);
     const p = await planFor(root, "", "copilot");
-    expect(counted(p)).toEqual([".github/copilot-instructions.md"]);
-    expect(stepOf(p, "CLAUDE.md")).toMatchObject({ trigger: "setting", counted: false });
-    expect(stepOf(p, "CLAUDE.md")!.when).toContain("the Copilot harness does not read it");
+    expect(counted(p)).toEqual([".github/copilot-instructions.md", "CLAUDE.md"]);
+    expect(stepOf(p, "CLAUDE.local.md")).toMatchObject({ trigger: "setting", counted: false });
+    expect(stepOf(p, "CLAUDE.local.md")!.when).toContain("the Copilot harness doesn't list it");
   });
 });

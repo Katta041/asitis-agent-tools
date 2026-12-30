@@ -32,8 +32,24 @@
 // launch (names and descriptions in the listing); nested ones the first time Claude reads or edits a
 // file in that folder.
 
+//
+// Seen on 2.1.357 (macOS, claude -p, project settings only, 28 December 2026), beyond the docs:
+// - a CLAUDE.md with nothing in it, or only frontmatter or HTML comments, does not switch off the
+//   AGENTS.md fallback;
+// - a subfolder's AGENTS.md is switched off by a CLAUDE.md in the start folder, above it, or in that
+//   subfolder, and not by one in a folder in between;
+// - the @imports of a rule with paths load with the folder's other rules, not when the rule matches; a rule
+//   whose only pattern is **, or whose paths is a number or a map, loads at launch;
+// - a CLAUDE.md or AGENTS.md inside .claude/rules is a rule, and a CLAUDE.md there that loads at launch also
+//   switches AGENTS.md off; a rule file ending in .MD does not load;
+// - CLAUDE.md and AGENTS.md in .github or .cursor load when Claude reads a file in there;
+// - skills, commands and subagents above the Git root are not listed, though a CLAUDE.md there loads;
+// - a rule that's a link to a file outside the start folder does not load, by its own link or its folder's. A
+//   CLAUDE.md, AGENTS.md, skill, command or subagent reached the same way does.
+
 import path from "node:path";
 import type { Doc } from "../doc.js";
+import { dp } from "../escape.js";
 import { inMemoryFolder } from "../kinds.js";
 import { memoryIndexLoad } from "../memory-index.js";
 import { VENDOR } from "../limits.js";
@@ -44,21 +60,30 @@ import {
   bodyTokens,
   bringsIn,
   chainTo,
+  claudeOf,
   claudeFilesIn,
-  countingFiles,
   dirOf,
   expandImports,
+  hangsOn,
   join,
   missingImportWarnings,
   scopeOf,
   skillListingTokens,
+  claudeFilesAt,
+  countingRules,
+  gitRootOf,
+  namedInRules,
+  nothingToLoad,
+  nothingWords,
+  pluginOf,
+  rulePatterns,
   stripBlockComments,
   within,
   type ImportHit, docTokens } from "./files.js";
-import { patternList } from "./glob.js";
-import { countMatches } from "./match.js";
+import { claudePaths, deadWords } from "./claude-paths.js";
+import { countClaude } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
-import type { Cut, LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
+import type { Cut, ItemPlace, LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
 
 const TOOL = "claude-code";
 const fmt = (x: number): string => x.toLocaleString("en-US");
@@ -91,12 +116,20 @@ function onDemandLimit(text: string, shown: string): string | null {
   return `${shown} is ${fmt(text.length)} characters and loads on demand; Claude Code's docs say such files are cut at ${fmt(VENDOR.claudeOnDemandChars)} characters on a 200K context window (2.1.309 and later), though a canary on 2.1.312 still saw the end. Keep it under ${fmt(VENDOR.claudeOnDemandChars)} characters, or split it into rules`;
 }
 
+/** A plugin keeps its skills in a folder of its own, and Claude Code loads them for people who install it. */
+export const pluginWords = (manifest: string): string => `it belongs to the plugin in ${dp(manifest)}, so Claude Code loads it for people who install the plugin and not from here`;
+export const UNOPENED = "asitis doesn't open it, so it isn't counted";
+export const LINKED_OUTSIDE = "outside the start folder, and Claude Code skips a rule that's a link to a file there";
+const linkedOutside = (real: string): string => `it's really ${dp(real)}, ${LINKED_OUTSIDE}`;
+export const RULE_ENDING = "Claude Code only takes files ending in .md, in lower case, from .claude/rules";
+
 export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPlan> {
   const { sandbox, files, deadline } = ctx;
   const steps: LoadStep[] = [];
   const skipped: SkippedFile[] = [];
   const warnings: string[] = [];
   const seen = new Set<string>();
+  const shadowedBy = new Map<string, string>();
   const chain = chainTo(cwd);
   const atRoot = cwd === "";
   const launchWhen = "at launch";
@@ -142,19 +175,35 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
 
   // 1. Instruction files from the root down to the start folder.
   const counting: string[] = [];
-  for (const d of chain) counting.push(...(await claudeFilesIn(files, d)));
-  const usingClaude = counting.length > 0;
+  for (const d of chain) {
+    const loads = await claudeFilesIn(files, d);
+    counting.push(...loads);
+    for (const rel of await claudeFilesAt(files, d)) {
+      const blank = loads.includes(rel) ? null : await files.doc(rel);
+      if (blank) skipped.push({ path: blank.path, reason: nothingWords(blank), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+    }
+  }
+  const switches = [...counting, ...countingRules(ctx.docs, cwd)];
+  const usingClaude = switches.length > 0;
   const instr: Array<{ rel: string; dir: string }> = [];
   if (usingClaude) {
     for (const rel of counting) instr.push({ rel, dir: scopeOf(rel) });
   } else {
     for (const d of chain) {
-      for (const name of ["AGENTS.md", ".claude/AGENTS.md"]) if (await files.hasFile(name.includes("/") ? join(d, ".claude") : d, "AGENTS.md")) instr.push({ rel: join(d, name), dir: d });
+      for (const name of ["AGENTS.md", ".claude/AGENTS.md"]) if (await files.hasFile(name.includes("/") ? join(d, ".claude") : d, "AGENTS.md") || (await files.unopened(join(d, name))) !== null) instr.push({ rel: join(d, name), dir: d });
     }
   }
   for (const it of instr) {
     const d = await files.doc(it.rel);
     if (!d) {
+      // A link to .rules, or out of the root: Claude Code loads it whatever it's called (2.1.357), and asitis doesn't open it.
+      const to = await files.unopened(it.rel);
+      if (to !== null) {
+        const why = `a link to ${to}. Claude Code loads it, but ${UNOPENED}`;
+        steps.push({ path: it.rel, kind: "missing", trigger: "launch", when: launchWhen, tokens: 0, scope: it.dir, counted: false, basis: "documented", source: DOC.claudeMemoryLoad, note: why });
+        warnings.push(`${dp(it.rel)} is ${why}`);
+        continue;
+      }
       skipped.push({ path: it.rel, reason: "could not be read", basis: "documented", source: DOC.claudeMemoryLoad });
       continue;
     }
@@ -165,6 +214,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     }
     if (seen.has(d.file.real)) continue;
     seen.add(d.file.real);
+    if (nothingToLoad(d)) {
+      skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+      continue;
+    }
     const t = bodyTokens(d, true);
     const raw = docTokens(d);
     const stripped = raw > t ? `; the file is about ${fmt(raw)} tokens, but Claude Code strips block HTML comments before loading` : "";
@@ -180,31 +233,61 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   }
   if (usingClaude) {
     // A CLAUDE.local.md on its own switches the fallback off too; say so instead of "there is a CLAUDE.md".
-    const onlyLocal = counting.every((c) => c.endsWith("CLAUDE.local.md"));
+    const onlyLocal = counting.length > 0 && counting.every((c) => c.endsWith("CLAUDE.local.md"));
+    // A link among them that asitis doesn't open: whether AGENTS.md loads hangs on what's in that file.
+    const hangs = await hangsOn(files, switches);
+    // A rule that imports it brings it in further down, with the rules.
+    const viaRule = async (a: Doc): Promise<boolean> => {
+      for (const c of switches.slice(counting.length)) if (await bringsIn(files, c, a)) return true;
+      return false;
+    };
     for (const d of chain) {
       const dot = (await files.hasFile(join(d, ".claude"), "AGENTS.md")) ? await files.doc(join(d, ".claude/AGENTS.md")) : null;
-      if (dot && !seen.has(dot.file.real)) skipped.push({ path: dot.path, reason: "a CLAUDE.md in the start folder or above switches off the AGENTS.md fallback, and no CLAUDE.md imports it", ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+      if (dot && !seen.has(dot.file.real) && !(await viaRule(dot))) shadowedBy.set(dot.file.real, switches.find((c) => scopeOf(c) === d) ?? switches[switches.length - 1]!);
+      if (dot && shadowedBy.has(dot.file.real)) skipped.push({ path: dot.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : "a CLAUDE.md in the start folder or above switches off the AGENTS.md fallback, and no CLAUDE.md imports it", ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
       const rel = join(d, "AGENTS.md");
       const agents = (await files.hasFile(d, "AGENTS.md")) ? await files.doc(rel) : null;
-      if (!agents || seen.has(agents.file.real)) continue;
-      const by = counting.find((c) => scopeOf(c) === d) ?? counting[counting.length - 1];
+      if (!agents || seen.has(agents.file.real) || (await viaRule(agents))) continue;
+      const by = (counting.length ? counting : switches).find((c) => scopeOf(c) === d) ?? (counting.length ? counting : switches).at(-1)!;
+      shadowedBy.set(agents.file.real, by);
+      if (hangs) {
+        warnings.push(`Claude Code skips ${dp(agents.path)} here ${hangs.unless}, so ${dp(agents.path)} isn't counted`);
+        skipped.push({ path: agents.path, reason: `Claude Code skips it ${hangs.unless}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+        continue;
+      }
       const msg = onlyLocal
         ? `Claude Code ignores ${agents.path} here: ${by} switches off the AGENTS.md fallback just as a CLAUDE.md would, and it does not import AGENTS.md. Add the line @AGENTS.md to ${by}, or set Project instructions to claude-md-and-agents-md`
+        : namedInRules(by)
+          ? `Claude Code ignores ${agents.path} here: ${by} counts as a CLAUDE.md, and it does not import AGENTS.md. Rename that rule, or import AGENTS.md from it`
         : d === ""
           ? "Claude Code ignores AGENTS.md here: there is a CLAUDE.md and it does not import AGENTS.md. Add the line @AGENTS.md to CLAUDE.md if both should share instructions"
           : `Claude Code ignores ${agents.path} here: there is a CLAUDE.md in this folder or above and none imports it. Add the line @AGENTS.md to a CLAUDE.md next to it if both should share instructions`;
       warnings.push(msg);
-      skipped.push({ path: agents.path, reason: `${by} switches off the AGENTS.md fallback, and ${onlyLocal ? "it does not import AGENTS.md" : "no CLAUDE.md imports it"}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+      skipped.push({ path: agents.path, reason: `${by} switches off the AGENTS.md fallback, and ${onlyLocal || namedInRules(by) ? "it does not import AGENTS.md" : "no CLAUDE.md imports it"}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
     }
   }
 
+  let gaveUp = "";
+  /** Where a rule that's reached through a link really is, or null for one that's where it says. */
+  const realRel = (d: Doc): string | null => {
+    const r = path.relative(sandbox.primary.real, d.file.real).split(path.sep).join("/");
+    return r === d.file.rel ? null : r;
+  };
   // 2. Rules and the auto memory index, in walk order (as context_budget has always listed them).
   for (const d of ctx.docs) {
-    if (d.kind.kind === "claude-rule" && d.file.root === sandbox.primary && !seen.has(d.file.real)) {
+    if ((d.kind.kind === "claude-rule" || namedInRules(d.file.rel)) && d.file.root === sandbox.primary && !seen.has(d.file.real)) {
       const scope = scopeOf(d.file.rel);
-      const data = d.frontmatter.present ? d.frontmatter.data : null;
-      const patterns = data ? patternList(data["paths"]) : [];
-      const scoped = patterns.length > 0 || d.kind.load === "on-match";
+      if (!d.file.rel.endsWith(".md")) {
+        const other = ctx.docs.some((x) => x.file.real === d.file.real && x.kind.kind === "claude-rule" && x.file.rel.endsWith(".md"));
+        if (!other) skipped.push({ path: d.path, reason: RULE_ENDING, ...behaviour(TOOL, "rule-ending", "documented", DOC.claudeRules) });
+        continue;
+      }
+      if (nothingToLoad(d)) {
+        skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+        continue;
+      }
+      const patterns = rulePatterns(d);
+      const scoped = patterns.length > 0;
       const onChain = within(cwd, scope);
       const below = !onChain && within(scope, cwd);
       if (!onChain && !below) {
@@ -215,11 +298,16 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         skipped.push({ path: d.path, reason: "over 4 MiB; Claude Code skips files this large", basis: "documented", source: DOC.claudeTooLarge });
         continue;
       }
+      const real = realRel(d);
+      if (real !== null && !within(real, cwd)) {
+        skipped.push({ path: d.path, reason: linkedOutside(real), ...behaviour(TOOL, "linked-rule-outside", "documented", DOC.claudeRules) });
+        continue;
+      }
       if (!scoped && onChain) {
         seen.add(d.file.real);
         const id = scope === "" ? "rules-no-paths-launch" : "ancestor-rules-launch";
         const b = behaviour(TOOL, id, scope === "" ? "documented" : "assumed", DOC.claudeRules);
-        steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens: bodyTokens(d, true), scope, counted: true, ...b, note: "rule without paths, so it loads every session" });
+        steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens: bodyTokens(d, true), scope, counted: true, ...b, note: claudeOf(d).how === "unsure" ? "counted as a rule without paths; its frontmatter isn't valid YAML, and asitis can't say whether Claude Code reads paths from it" : claudeOf(d).data["paths"] ? "rule whose paths hold nothing back, so it loads every session" : "rule without paths, so it loads every session" });
         const hits = await expandImports(sandbox, d, seen, 1, deadline);
         pushImports(hits, "launch", launchWhen, scope, true, false);
         warnings.push(...missingImportWarnings(hits));
@@ -236,10 +324,14 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         warnings.push(...missingImportWarnings(hits));
         continue;
       }
-      const m = countMatches(ctx, patterns, scope);
+      const m = countClaude(ctx, patterns, scope, cwd);
+      const c = m.gaveUp ? null : claudePaths(patterns);
+      const never = c !== null && !c.lines.some((l) => !l.negated) && !c.unsure.length;
+      if (m.gaveUp && !gaveUp) warnings.push(gaveUp = `asitis stopped counting the files some rules' paths match, such as ${dp(d.path)}: there's more to match than it does in one run`);
       const b = behaviour(TOOL, "path-rules-on-match", "documented", DOC.claudePathRules);
       const shown = patterns.slice(0, 5).join(", ");
-      steps.push({
+      if (never) skipped.push({ path: d.path, reason: c!.dead.length ? `paths ${c!.dead.slice(0, 2).map(deadWords).join("; ")}` : "its paths name no files to match, only comments or files to leave out", ...behaviour(TOOL, "path-rules-dead", "documented", DOC.claudePathRules) });
+      else steps.push({
         path: d.path,
         kind: "file",
         trigger: "on-match",
@@ -252,6 +344,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
         ...b,
         note: "rule with paths",
       });
+      if (never) seen.add(d.file.real);
+      const hits = await expandImports(sandbox, d, seen, 1, deadline);
+      pushImports(hits, onChain ? "launch" : "on-read", onChain ? launchWhen : readWhen(scope), scope, onChain, !onChain);
+      warnings.push(...missingImportWarnings(hits));
       continue;
     }
     // A MEMORY.md inside the project is linted, but Claude Code loads auto memory only from ~/.claude/projects/<project>/memory/.
@@ -270,18 +366,19 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   let nestedOther = 0;
   let notLoaded = 0;
   const nestedListing = new Map<string, { holders: string[]; tokens: number; n: number }>();
-  type Place = "yes" | "nested" | "sibling" | "no";
+  type Place = ItemPlace["at"];
+  const git = atRoot ? null : await gitRootOf(files, cwd);
   const placeOf = (d: Doc): Place => {
     const it = claudeItem(d.file.rel);
     if (!it) return "no";
-    if (within(cwd, it.holder)) return "yes";
+    if (within(cwd, it.holder)) return git === null || within(it.holder, git) ? "yes" : "above";
     if (within(it.holder, cwd)) return "nested";
     return "sibling";
   };
   // One file can have several paths: .agents/skills and .claude/skills both links to ../skills, or a
   // skill linked twice. It loads if any path is one Claude Code reads, and it counts once: 2.1.357
   // lists a skill reached through two links in .claude/skills under one name (checked 26 December 2026).
-  const RANK: Record<Place, number> = { yes: 0, nested: 1, sibling: 2, no: 3 };
+  const RANK: Record<Place, number> = { yes: 0, nested: 1, sibling: 2, above: 3, no: 4 };
   const items = new Map<string, { d: Doc; at: Place; holders: string[] }>();
   for (const d of ctx.docs) {
     if (d.kind.kind !== "skill" && d.kind.kind !== "claude-command" && d.kind.kind !== "claude-agent") continue;
@@ -309,6 +406,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       }
       continue;
     }
+    if (at === "above") {
+      skipped.push({ path: d.path, reason: `above ${git}, the Git root; Claude Code looks for ${it!.what === "agent" ? "subagent" : it!.what}s up to there and no further`, ...behaviour(TOOL, "items-above-git-root", "documented", DOC.claudeSkills) });
+      continue;
+    }
     if (at === "sibling") {
       skipped.push({ path: d.path, reason: `in ${it!.holder}/.claude, which is not the start folder, above it or below it`, ...behaviour(TOOL, "sibling-skills", "documented", DOC.claudeSkills) });
       continue;
@@ -316,7 +417,10 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     if (at === "no") {
       notLoaded++;
       const rel = d.file.rel;
-      const reason = /(^|\/)\.agents\/skills\//.test(rel)
+      const plugin = /(^|\/)\.(?:claude|agents)\//.test(rel) ? null : await pluginOf(files, rel);
+      const reason = plugin
+        ? pluginWords(plugin)
+        : /(^|\/)\.agents\/skills\//.test(rel)
         ? ".agents/skills is a shared skills folder that Copilot and Antigravity read; Claude Code reads skills only from .claude/skills"
         : "SKILL.md outside .claude/skills/ (a plugin, or an Agent Skills repository); Claude Code does not load it from here";
       skipped.push({ path: d.path, reason, ...behaviour(TOOL, /(^|\/)\.agents\/skills\//.test(rel) ? "agents-skills-not-read" : "skill-outside", "documented", /(^|\/)\.agents\/skills\//.test(rel) ? DOC.vscodeSkills : DOC.claudeSkills) });
@@ -344,7 +448,8 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   for (const d of primary) {
     const base = d.file.rel.slice(d.file.rel.lastIndexOf("/") + 1);
     if (base !== "CLAUDE.md" && base !== "CLAUDE.local.md" && base !== "AGENTS.md") continue;
-    const scope = scopeOf(d.file.rel);
+    if (namedInRules(d.file.rel)) continue; // a rule, handled above
+    const scope = dirOf(d.file.rel).replace(/(?:^|\/)\.claude$/, "");
     const inDotClaude = dirOf(d.file.rel) !== scope;
     if (base === "CLAUDE.local.md" && inDotClaude) {
       skipped.push({ path: d.path, reason: "Claude Code does not read CLAUDE.local.md inside .claude/; move it next to CLAUDE.md", basis: "documented", source: DOC.claudeMemory });
@@ -366,17 +471,22 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   for (const scope of [...belowDirs.keys()].sort()) {
     if (deadline?.expired || ctx.launchOnly) break;
     const ds = belowDirs.get(scope)!.sort((a, b) => order(a) - order(b));
-    const own = ds.some((d) => !d.file.rel.endsWith("AGENTS.md"));
+    const own = ds.some((d) => !d.file.rel.endsWith("AGENTS.md") && !nothingToLoad(d));
     for (const d of ds) {
       if (seen.has(d.file.real)) continue;
       const isAgents = d.file.rel.endsWith("AGENTS.md");
-      if (isAgents && d.file.rel.endsWith(".claude/AGENTS.md") && own) continue;
+      if (nothingToLoad(d)) {
+        skipped.push({ path: d.path, reason: nothingWords(d), ...behaviour(TOOL, "nothing-to-load", "documented", DOC.claudeMemoryLoad) });
+        continue;
+      }
       if (isAgents) {
-        const above = await countingFiles(files, scope);
+        const above = [...(await claudeFilesIn(files, scope)), ...[...switches].reverse()];
         if (above.length) {
           let imported = false;
           for (const c of above) if (await bringsIn(files, c, d)) { imported = true; break; }
-          if (!imported) skipped.push({ path: d.path, reason: own ? `Claude Code reads the CLAUDE.md in ${scope} instead` : `${above[0]} switches off the AGENTS.md fallback for this folder`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+          if (!imported) shadowedBy.set(d.file.real, above[0]!);
+          const hangs = imported ? null : await hangsOn(files, above);
+          if (!imported) skipped.push({ path: d.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : own ? `Claude Code reads the CLAUDE.md in ${scope} instead` : `${above[0]} switches off the AGENTS.md fallback for this folder`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
           continue;
         }
       }
@@ -426,7 +536,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     "Files above the project folder and in your home folder (~/.claude/CLAUDE.md, personal skills, plugins) are not shown.",
     "claudeMdExcludes and the Project instructions setting live in settings files AsItIs does not read; this assumes the defaults.",
   ];
-  return { tool: TOOL, cwd, steps, skipped, warnings, notes };
+  return { tool: TOOL, cwd, steps, skipped, warnings, notes, items: new Map([...items].map(([real, x]) => [real, { at: x.at, holders: x.holders }])), shadowedBy };
 }
 
 /** For tests and the text view: the folder part of a display path. */

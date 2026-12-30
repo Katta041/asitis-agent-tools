@@ -206,7 +206,7 @@ describe("frontmatter (evalset 156; e2e F6; spec W1, W3 to W8; unquoted # and ne
   test("a YAML error names the tool that reads the file and does not claim a specific behaviour", async () => {
     const dir = project({ ".cursor/rules/bad.mdc": "---\ndescription: [oops\n---\nx\n", ".claude/skills/bad/SKILL.md": "---\nname: bad\ndescription: \"oops\n---\nx\n" });
     expect(of(await lint(dir, ".cursor/rules/bad.mdc"), "frontmatter-yaml")[0]!.message).toMatch(/Cursor may not read this rule's description, globs or alwaysApply, so fix the YAML$/);
-    expect(of(await lint(dir, ".claude/skills/bad/SKILL.md"), "frontmatter-yaml")[0]!.message).toMatch(/may not read this skill's name and description, so fix the YAML$/);
+    expect(of(await lint(dir, ".claude/skills/bad/SKILL.md"), "frontmatter-yaml")[0]!.message).toMatch(/lists the skill by the first line of its text and not its description, and other skill readers may skip it, so fix the YAML$/);
   });
   test("an unquoted ' #' cuts a value; quoted values and plain values do not warn", async () => {
     const dir = project({ ".claude/skills/hash/SKILL.md": '---\nname: hash\ndescription: Use for A #1 and B\nwhen_to_use: "Use for A #1 and B"\n---\nx\n' });

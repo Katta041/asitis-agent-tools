@@ -6,10 +6,13 @@
 import path from "node:path";
 import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
+import { dp } from "../escape.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
-import { commentClose, extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
+import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
+import { claudeFields, type ClaudeFields } from "../claude-fields.js";
+import { claudePatterns, holdsNothing } from "./claude-paths.js";
 
 export const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
@@ -43,6 +46,7 @@ export class FileIndex {
   private readonly opened = new Map<string, Doc | null>();
   private readonly reals = new Map<string, string | null>();
   private readonly skillDirs = new Map<string, boolean>();
+  private readonly blind = new Map<string, string | null>();
   private extra = 0;
   readonly byRel = new Map<string, Doc>();
   readonly byReal = new Map<string, Doc>();
@@ -98,6 +102,26 @@ export class FileIndex {
       out = p?.state === "ok" && p.real && p.size !== undefined && !(await this.isDir(rel)) ? p.real : null;
     }
     this.reals.set(rel, out);
+    return out;
+  }
+
+  /**
+   * For a symlink asitis doesn't follow or open, what it points to in words: "a file outside the project
+   * folder" (never where, or whether it's there) or ".rules, which isn't markdown". Null for everything else,
+   * so for a link to nothing inside the root, and for one to a folder there.
+   */
+  async unopened(rel: string): Promise<string | null> {
+    if (this.blind.has(rel)) return this.blind.get(rel)!;
+    let out: string | null = null;
+    if (!this.byRel.has(rel) && (await this.list(dirOf(rel)))?.get(rel.slice(rel.lastIndexOf("/") + 1)) === "symlink") {
+      const p = await this.sandbox.probe(this.abs(rel), this.sandbox.primary.real).catch(() => null);
+      if (p?.state === "outside") out = "a file outside the project folder";
+      else if (p?.state === "ok" && p.rel !== undefined && !(await this.isDir(rel))) {
+        const refused = policyRefusal(p.rel);
+        if (refused) out = refused.includes("is not a markdown file") ? `${dp(p.rel)}, which isn't markdown` : `${dp(p.rel)}, a kind of file asitis never reads`;
+      }
+    }
+    this.blind.set(rel, out);
     return out;
   }
 
@@ -158,7 +182,11 @@ export class FileIndex {
   }
 }
 
-/** Where the block-level HTML comments are, as offsets into the text, in order. Linear. */
+/**
+ * Where the block-level HTML comments are, as offsets into the text, in order. Linear. A comment that starts
+ * a line opens a block that ends with the line its --> is on, and Claude Code strips every whole comment in
+ * that block: <!-- a --><!-- b --> is nothing, and <!-- a --> <!-- b with its end further down is text (2.1.357).
+ */
 export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }> {
   const s = doc.text;
   const out: Array<{ from: number; to: number }> = [];
@@ -167,13 +195,20 @@ export function blockCommentSpans(doc: Doc): Array<{ from: number; to: number }>
     const open = s.indexOf("<!--", pos);
     if (open < 0) break;
     const li = doc.lines.lineOf(open);
-    const close = commentClose(s, open);
+    // The end may overlap the start: <!---> is a whole block, though nothing in it is stripped.
+    const close = s.indexOf("-->", open + 2);
     // An unclosed comment is not stripped: Claude Code loads the text after it (checked with a canary).
     if (close < 0) break;
-    const end = close + 3;
-    pos = end;
     const lineStart = doc.lines.start(li);
-    if (!doc.fence[li] && open - lineStart <= 3 && s.slice(lineStart, open).trim() === "") out.push({ from: open, to: end });
+    if (doc.fence[li] || open - lineStart > 3 || s.slice(lineStart, open).trim() !== "") { pos = close + 3; continue; }
+    const stop = doc.lines.end(doc.lines.lineOf(close));
+    for (let c = open; c >= 0 && c < stop; ) {
+      const end = s.indexOf("-->", c + 4);
+      if (end < 0 || end + 3 > stop) break;
+      out.push({ from: c, to: end + 3 });
+      c = s.indexOf("<!--", end + 3);
+    }
+    pos = Math.max(stop, close + 3);
   }
   return out;
 }
@@ -196,10 +231,30 @@ export function stripBlockComments(doc: Doc): string {
   return s.text;
 }
 
-function withoutComments(doc: Doc): string {
+/** Why nothing in it loads, for a file nothingToLoad is true of. */
+export const nothingWords = (doc: Doc): string => (doc.text.trim() === "" ? "the file is empty" : "there's nothing in it but frontmatter or HTML comments, which Claude Code strips");
+
+/** Whether Claude Code finds nothing to load in it: it strips frontmatter and HTML comments first. */
+export function nothingToLoad(doc: Doc): boolean {
+  let empty = nothing.get(doc.fence);
+  if (empty === undefined) {
+    const { bodyAt } = claudeOf(doc);
+    empty = withoutComments(doc, bodyAt).trim() === "";
+    // 2.1.357 keeps a comment that follows a byte order mark on line 1, and so counts the file.
+    if (/^\uFEFF<!--/.test(doc.text)) empty = false;
+    nothing.set(doc.fence, empty);
+  }
+  return empty;
+}
+
+/** One answer per parsed file: lint asks about a CLAUDE.md once for every AGENTS.md below it. */
+const nothing = new WeakMap<object, boolean>();
+
+function withoutComments(doc: Doc, from = 0): string {
   let out = "";
-  let copied = 0;
+  let copied = from;
   for (const c of blockCommentSpans(doc)) {
+    if (c.from < from) continue;
     out += doc.text.slice(copied, c.from);
     copied = c.to;
   }
@@ -375,25 +430,93 @@ export async function bringsIn(files: FileIndex, claudeRel: string, agents: Doc)
 /** Instruction files Claude Code reads in one folder, in the order it reads them. */
 export const CLAUDE_FILES = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"] as const;
 
-/** Files in one folder that switch off Claude Code's AGENTS.md fallback (CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md). */
+/** CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md of one folder, whatever is in them, links asitis doesn't open included. */
+export async function claudeFilesAt(files: FileIndex, d: string): Promise<string[]> {
+  const out: string[] = [];
+  const there = async (dir: string, name: string): Promise<boolean> => (await files.hasFile(dir, name)) || (await files.unopened(join(dir, name))) !== null;
+  if (await there(d, "CLAUDE.md")) out.push(join(d, "CLAUDE.md"));
+  const dotClaude = (await files.list(d))?.get(".claude");
+  if ((dotClaude === "dir" || dotClaude === "symlink") && (await there(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
+  if (await there(d, "CLAUDE.local.md")) out.push(join(d, "CLAUDE.local.md"));
+  return out;
+}
+
+/** False only for a file that was read and holds nothing Claude Code loads (nothingToLoad). */
+const holdsText = async (files: FileIndex, rel: string): Promise<boolean> => {
+  const d = await files.doc(rel);
+  return !d || !nothingToLoad(d);
+};
+
+/** Files in one folder that switch off Claude Code's AGENTS.md fallback. One with nothing to load doesn't (run with 2.1.357, 28 December 2026). */
 export async function claudeFilesIn(files: FileIndex, d: string): Promise<string[]> {
   const out: string[] = [];
-  if (await files.hasFile(d, "CLAUDE.md")) out.push(join(d, "CLAUDE.md"));
-  const dotClaude = (await files.list(d))?.get(".claude");
-  if ((dotClaude === "dir" || dotClaude === "symlink") && (await files.hasFile(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
-  if (await files.hasFile(d, "CLAUDE.local.md")) out.push(join(d, "CLAUDE.local.md"));
+  for (const rel of await claudeFilesAt(files, d)) if (await holdsText(files, rel)) out.push(rel);
   return out;
+}
+
+/**
+ * What an AGENTS.md hangs on when one of the files that would switch it off is a link asitis doesn't open, or null
+ * when none is. For an AGENTS.md that none of the others brings in. Claude Code 2.1.357 (28 December 2026) skips
+ * it when the linked file holds text, and loads it when that file is blank, missing or imports it.
+ */
+export async function hangsOn(files: FileIndex, counting: readonly string[]): Promise<{ by: string; unless: string } | null> {
+  const links: Array<{ rel: string; to: string }> = [];
+  for (const rel of new Set(counting)) {
+    const to = await files.unopened(rel);
+    if (to !== null) links.push({ rel, to });
+  }
+  const first = links[0];
+  if (!first) return null;
+  // A CLAUDE.md that was read and holds text has switched it off already. Then only an import helps.
+  const others = new Set(counting).size > links.length;
+  const gone = links.some((l) => l.to.startsWith("a file outside")) ? "missing, blank" : "blank";
+  if (links.length === 1) return { by: first.rel, unless: `unless ${dp(first.rel)} ${others ? "imports it" : `is ${gone} or imports it`}. ${dp(first.rel)} is a link to ${first.to}, and asitis doesn't open it` };
+  const names = links.map((l) => dp(l.rel));
+  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]!}`;
+  return { by: first.rel, unless: `unless one of ${list} imports it${others ? "" : `, or all of them are ${gone.replace(", ", " or ")}`}. They're links to files asitis doesn't open` };
 }
 
 /** Files that switch off Claude Code's AGENTS.md fallback, from this folder up to the root, nearest first. */
 export async function countingFiles(files: FileIndex, dir: string): Promise<string[]> {
   const out: string[] = [];
-  for (let d: string | null = dir; d !== null; d = parentOf(d)) {
-    for (const name of ["CLAUDE.md", "CLAUDE.local.md"]) if (await files.hasFile(d, name)) out.push(join(d, name));
-    const dotClaude = (await files.list(d))?.get(".claude");
-    if ((dotClaude === "dir" || dotClaude === "symlink") && (await files.hasFile(join(d, ".claude"), "CLAUDE.md"))) out.push(join(d, ".claude/CLAUDE.md"));
+  const last = (rel: string): number => (rel.endsWith("/.claude/CLAUDE.md") || rel === ".claude/CLAUDE.md" ? 1 : 0);
+  for (let d: string | null = dir; d !== null; d = parentOf(d)) out.push(...(await claudeFilesIn(files, d)).sort((a, b) => last(a) - last(b)));
+  return out;
+}
+
+/** A CLAUDE.md, CLAUDE.local.md or AGENTS.md inside .claude/rules. Claude Code loads it as a rule like any other. */
+export const namedInRules = (rel: string): boolean => /(?:^|\/)\.claude\/rules\/(?:[^\n]*\/)?(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$/.test(rel);
+
+/** The fields and the text of a file as Claude Code reads them. */
+export const claudeOf = (doc: Doc): ClaudeFields => claudeFields(doc.text, doc.lines);
+
+const held = new WeakMap<object, string[]>();
+
+/** The patterns that make a rule wait for a matching file. None when its paths hold nothing back: no paths, ** alone, a number or a map. */
+export function rulePatterns(doc: Doc): string[] {
+  let out = held.get(doc.lines);
+  if (!out) {
+    const patterns = claudePatterns(claudeOf(doc).data["paths"]);
+    held.set(doc.lines, (out = holdsNothing(patterns) ? [] : patterns));
   }
   return out;
+}
+
+/**
+ * Rules named CLAUDE.md or CLAUDE.local.md that load when a session starts in this folder. They switch the
+ * AGENTS.md fallback off as a CLAUDE.md at the start would, for every folder; one with paths, or with
+ * nothing in it, doesn't (run with 2.1.357, 28 December 2026).
+ */
+export const countingRules = (docs: readonly Doc[], dir: string): string[] =>
+  docs.filter((d) => !d.file.root.extra && namedInRules(d.file.rel) && !d.file.rel.endsWith("/AGENTS.md") && within(dir, scopeOf(d.file.rel)) && !rulePatterns(d).length && !nothingToLoad(d)).map((d) => d.file.rel);
+
+/** The nearest folder above a file with .claude-plugin/plugin.json or marketplace.json: that manifest's path, or null. */
+export async function pluginOf(files: FileIndex, rel: string): Promise<string | null> {
+  for (let d: string | null = dirOf(rel); d !== null; d = parentOf(d)) {
+    if (!(await files.list(d))?.has(".claude-plugin")) continue;
+    for (const f of ["plugin.json", "marketplace.json"]) if (await files.hasFile(join(d, ".claude-plugin"), f)) return join(d, `.claude-plugin/${f}`);
+  }
+  return null;
 }
 
 export interface CodexFile {
@@ -449,7 +572,8 @@ export async function gitRootOf(files: FileIndex, dir: string): Promise<string |
 
 /** Tokens a skill, command or subagent adds to the listing Claude Code shows the model every session. */
 export function skillListingTokens(doc: Doc): number {
-  const d = doc.frontmatter.present ? doc.frontmatter.data : null;
+  const c = claudeOf(doc);
+  const d = c.how === "none" || c.how === "failed" ? null : c.data;
   if (!d || d["disable-model-invocation"] === true) return 0;
   const name = String(d["name"] ?? path.posix.basename(path.posix.dirname(doc.file.rel)));
   const listing = `${String(d["description"] ?? "")} ${String(d["when_to_use"] ?? "")}`.slice(0, VENDOR.skillListingChars);
@@ -457,5 +581,5 @@ export function skillListingTokens(doc: Doc): number {
 }
 
 export function agentListingTokens(doc: Doc): number {
-  return approxTokens(String(doc.frontmatter.data?.["description"] ?? "")) + 4;
+  return approxTokens(String(claudeOf(doc).data["description"] ?? "")) + 4;
 }

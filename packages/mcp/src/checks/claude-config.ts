@@ -28,6 +28,23 @@
 // - A hook command naming a missing script, or a 0644 script run directly, did nothing and printed
 //   nothing. "sh script.sh" on a 0644 file ran.
 // - A lower-case name in allowed-tools (bash) pre-approved nothing; Bash did.
+// Added for 0.4.19, tested the same way on Claude Code 2.1.357 (27 December 2026):
+// - deny Bash(git push * main:*) did not stop "git push origin main"; Bash(git push * main*) did. With
+//   ":*" at the end everything before it is compared as plain text, so Bash(wc -c p*:*) stopped
+//   "wc -c p*" and not "wc -c p1". allow Bash(mkdir * aa:*) did not allow "mkdir -p aa". A single ":*"
+//   with no other * is fine, also after "cd sub &&".
+// - The star is not dead: allow Bash(python3 -c "print(2*3)":*) approved exactly that command.
+// - deny Bash(git push * :*) did not stop "git push origin :old"; Bash(git push * :**) did, and let
+//   "git push origin main" through. Claude Code itself suggests Bash(git push *), the other reading.
+// - Read(/etc/hosts) in deny, with Read allowed, did not stop a read of /etc/hosts; a // path was
+//   refused. In ask the one-slash form did not prompt and the // form did. In allow, Edit(/tmp/**),
+//   Edit(/etc/**) and Edit(/usr/**) approved writes to those folders in the project, which did not exist
+//   yet, so a one-slash allow rule works and is not reported.
+// - $CLAUDE_PROJECT_DIR and $HOME are not expanded: Read($CLAUDE_PROJECT_DIR/p1.txt) blocked nothing,
+//   while Read(/p3.txt) and Read(~/...) worked.
+// - Two files under one .claude/agents with the same name: one is loaded and claude -p prints
+//   nothing; the debug log says which, and the docs say /doctor reports it. Names that differ in case or
+//   in spaces (" a " and "a") are two agents.
 // Docs: https://code.claude.com/docs/en/hooks (matcher patterns, handler fields, exec and shell
 // form, a missing script "is a non-blocking error" unless onFailure is "block"),
 // https://code.claude.com/docs/en/settings (Settings Warning), /permissions, /settings-reference,
@@ -43,6 +60,7 @@ import { UserError } from "../paths.js";
 import { AGENT_CONFIG_LOCAL_FILE } from "../policy/agent-config.js";
 import type { CheckContext, ProjectCheck } from "../project.js";
 import { HOOK_EVENTS, nearestEvent, SETTINGS_KEYS, toolNameProblem, type KeyScope, type ToolNameProblem } from "../claude/names.js";
+import { maskSecrets, permissionSecrets } from "./permission-secrets.js";
 import { allowedToolEntries } from "./skills.js";
 
 type Obj = Record<string, unknown>;
@@ -64,6 +82,7 @@ export const CLAUDE_CONFIG_CHECK: ProjectCheck = {
       const role = claudeRole(doc.path, doc.kind.kind, plugins);
       if (role) checkFrontmatter(ctx, doc, role, skills);
     }
+    checkAgentNames(ctx);
     // Plugin agents and commands are not steering files, so the walk did not lint them.
     if (ctx.discovered) {
       let n = 0;
@@ -303,6 +322,52 @@ function checkFrontmatter(ctx: CheckContext, doc: Doc, role: Role, skills: Reado
   }
 }
 
+/** A project subagent, any number of subfolders down: the .claude/agents folder, then the rest of the path. */
+const AGENT_IN_PROJECT = /^((?:.*?\/)?\.claude\/agents\/)(.+)$/;
+
+/**
+ * Subagents under one .claude/agents folder that share a name: Claude Code loads one of them. Nested
+ * .claude/agents folders are left alone, since the closest one winning is documented and useful. So
+ * are exact copies, where it does not matter which is loaded, and files with no name or description,
+ * which are not loaded. Names are compared as written: Claude Code does not trim them.
+ */
+function checkAgentNames(ctx: CheckContext): void {
+  const byName = new Map<string, Array<{ doc: Doc; rel: string }>>();
+  for (const doc of ctx.docs) {
+    if (doc.kind.kind !== "claude-agent" || !doc.frontmatter.present) continue;
+    const m = AGENT_IN_PROJECT.exec(doc.path.replace(/\\/g, "/"));
+    const data = doc.frontmatter.data;
+    const name = str(data?.["name"]);
+    if (!m || !name?.trim() || !str(data?.["description"])?.trim()) continue;
+    // hooks: [], true or text: 2.1.357 does not load the file. Other broken hooks mostly still load.
+    const hooks = data?.["hooks"];
+    if (Array.isArray(hooks) || hooks === true || str(hooks)?.trim()) continue;
+    const key = `${m[1]}\0${name}`;
+    const list = byName.get(key) ?? [];
+    list.push({ doc, rel: m[2]! });
+    byName.set(key, list);
+  }
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (a.rel < b.rel ? -1 : 1));
+    const first = list[0]!;
+    const other = list.find((x) => x.doc.text !== first.doc.text);
+    if (!other) continue;
+    const rest = list.filter((x) => x !== other).map((x) => q(x.rel, 80));
+    const name = str(other.doc.frontmatter.data!["name"])!;
+    ctx.report(
+      other.doc.path,
+      {
+        line: other.doc.frontmatter.keyLines["name"] ?? 1,
+        severity: "warning",
+        rule: "agent-name-duplicate",
+        message: `name ${q(name, 60)} is also used by ${rest.slice(0, 3).join(", ")}${rest.length > 3 ? ` and ${rest.length - 3} more` : ""} in the same .claude/agents folder, and the files differ. Claude Code loads only one of them (its /doctor check reports this); give each its own name, or delete the ones you don't want`,
+      },
+      { kind: other.doc.kind.kind },
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hooks, shared by settings files and frontmatter
 
@@ -423,7 +488,7 @@ async function checkSettingsFiles(ctx: CheckContext, names: readonly string[], p
     const doc = parsed.value;
     if (!f.plugin) {
       checkKeys(fc, doc);
-      checkPermissions(fc, doc);
+      await checkPermissions(fc, doc);
     }
     await checkHooks(fc, doc);
   }
@@ -486,18 +551,77 @@ function checkKeys(fc: FileCtx, doc: Obj): void {
 /** Tools whose path rules Claude Code accepts but never matches (permissions docs); Edit and Read rules cover them. */
 const PATH_RULE_INSTEAD: Record<string, string> = { Write: "Edit", NotebookEdit: "Edit", MultiEdit: "Edit", Glob: "Read", Grep: "Read" };
 
-function checkPermissions(fc: FileCtx, doc: Obj): void {
+/** Folders at the top of a Unix or macOS disk that a project seldom has. tmp is left out: projects do have one. */
+const DISK_ROOTS = new Set(["etc", "usr", "home", "root", "proc", "Users", "Volumes"]);
+
+/** $CLAUDE_PROJECT_DIR/x and $HOME/x in the form a path rule understands, or null. */
+function withoutVariable(content: string): { variable: string; path: string } | null {
+  const m = /^\$(?:(CLAUDE_PROJECT_DIR|HOME)|\{(CLAUDE_PROJECT_DIR|HOME)\})(\/.*)$/s.exec(content);
+  if (!m) return null;
+  const variable = (m[1] ?? m[2])!;
+  return { variable: `$${variable}`, path: (variable === "HOME" ? "~" : "") + m[3]! };
+}
+
+async function checkPermissions(fc: FileCtx, doc: Obj): Promise<void> {
   const perms = doc["permissions"];
   if (!isObj(perms)) return;
   for (const list of ["allow", "ask", "deny"] as const) {
     const arr = perms[list];
     if (!Array.isArray(arr)) continue;
-    arr.forEach((r, i) => {
-      if (typeof r !== "string" || !r.trim()) return;
-      const issue = ruleIssue(r.trim(), list);
+    for (let i = 0; i < arr.length; i++) {
+      const r: unknown = arr[i];
+      if (typeof r !== "string" || !r.trim()) continue;
+      const issue = ruleIssue(r.trim(), list) ?? (list === "allow" ? null : await slashIssue(fc, r.trim(), list));
       if (issue) emit(fc, ["permissions", list, i], issue, false);
-    });
+    }
   }
+}
+
+const noEffect = (list: "allow" | "ask" | "deny"): string => (list === "deny" ? "this blocks nothing" : list === "ask" ? "this never prompts" : "this allows nothing");
+
+/**
+ * Read(/etc/**) in deny or ask: one leading slash is the project folder, not the disk, so the system
+ * folder is not protected. Not for allow, where the rule does what it says once the folder exists.
+ * Quiet when the project has that folder. The // rule is offered as an addition: swapping it in would
+ * open the project's own folder.
+ */
+async function slashIssue(fc: FileCtx, rule: string, list: "ask" | "deny"): Promise<Omit<Issue, "line"> | null> {
+  const m = /^(Read|Edit)\((\/([A-Za-z]+)(?:\/.*)?)\)$/s.exec(rule);
+  if (!m || !DISK_ROOTS.has(m[3]!)) return null;
+  const top = m[3]!;
+  const sb = fc.ctx.sandbox;
+  if ((await sb.probe(path.posix.join(fc.base, top), sb.primary.real)).state !== "missing") return null;
+  return {
+    severity: "warning",
+    rule: "claude-permission-rule-dead",
+    message: `${q(rule, 60)} covers ${top} inside this project, not the system folder /${top}: in project settings a single leading / is the project folder. To ${list === "deny" ? "block" : "be asked about"} the system folder, add ${q(`${m[1]}(/${m[2]})`, 70)}, with two slashes`,
+  };
+}
+
+/** True when every unescaped * in a command is inside quotes, as in python3 -c "print(2*3)". */
+function starsQuoted(command: string): boolean {
+  let quote = "";
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (c === "\\" && quote !== "'") i++;
+    else if (quote) quote = c === quote ? "" : quote;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === "*") return false;
+  }
+  return true;
+}
+
+/** What to do about a * before a trailing ":*". One rewrite only where both readings of the rule lead to it. */
+function starFix(before: string, list: "allow" | "ask" | "deny", secret: boolean): string {
+  if (list === "allow" || secret || before.endsWith("*")) return 'For a wildcard, use * on its own, without ":*"';
+  // "git push * :*": a colon and then anything (delete a remote branch), or just anything.
+  if (/\s$/.test(before)) {
+    // " *" at the end matches the command without arguments only when it is the rule's one wildcard.
+    const command = before.trimEnd().replace(/\s\*$/, "");
+    const any = `${command}${/(?:^|[^\\])\*/.test(command) ? "" : " "}*`;
+    return `If the colon is meant, write ${q(`Bash(${before}:**)`, 70)}; if you meant any arguments, ${q(`Bash(${any})`, 70)}`;
+  }
+  return `Write ${q(`Bash(${before}*)`, 70)}`;
 }
 
 function ruleIssue(rule: string, list: "allow" | "ask" | "deny"): Omit<Issue, "line"> | null {
@@ -525,6 +649,29 @@ function ruleIssue(rule: string, list: "allow" | "ask" | "deny"): Omit<Issue, "l
       severity: p.kind === "removed" ? "info" : "warning",
       rule: "claude-tool-name-unknown",
       message: `permissions.${list}: ${q(rule, 60)} matches nothing because ${describe(tool, p)}`,
+    };
+  }
+  if (tool === "Bash" && content !== undefined) {
+    const before = /^(.*):\*$/s.exec(content.trim())?.[1];
+    // \* is an asterisk on purpose, so plain text is what the author wants.
+    // In allow, a star in quotes is part of a command someone approved, and the rule works for it.
+    if (before !== undefined && /(?:^|[^\\])\*/.test(before) && !(list === "allow" && starsQuoted(before))) {
+      // A command can hold a password, so it is quoted with secrets masked, and then not rewritten.
+      const secrets = permissionSecrets(rule);
+      return {
+        severity: "warning",
+        rule: "claude-permission-rule-dead",
+        message: `${q(maskSecrets(rule, secrets), 60)} matches only a command with a real * in that place: with ":*" at the end Claude Code compares everything before it as plain text. ${starFix(before, list, secrets.length > 0)}`,
+      };
+    }
+  }
+  // An allow rule gets no ready-made replacement: it would approve more than the file does today.
+  const viaVariable = (tool === "Read" || tool === "Edit" || PATH_RULE_INSTEAD[tool]) && content ? withoutVariable(content.trim()) : null;
+  if (viaVariable) {
+    return {
+      severity: "warning",
+      rule: "claude-permission-rule-dead",
+      message: `${q(rule, 60)} never matches: Claude Code does not expand ${viaVariable.variable} in a permission rule, so ${noEffect(list)}. ${list === "allow" ? "In a rule, / at the start is the project folder and ~/ is your home folder" : `Write ${q(`${PATH_RULE_INSTEAD[tool] ?? tool}(${viaVariable.path})`, 70)}`}`,
     };
   }
   const instead = PATH_RULE_INSTEAD[tool];

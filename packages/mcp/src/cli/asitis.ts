@@ -3,6 +3,7 @@
 //   asitis lint [paths...] [options]    lint steering files, exit 0, 1, 2 or 3
 //   asitis budget [file] [options]      what each agent loads every session
 //   asitis loads [dir] [options]        what each agent loads when it starts in a folder, in order
+//   asitis why <file> [options]         does each agent load this file, when, and if not why
 //   asitis sends [dir] [options]        every place an agent setup can send data, by host
 //
 // Exit codes: 0 clean, 1 findings at or above --fail-on, 2 something the user can fix (one line on
@@ -24,9 +25,12 @@ import { formatText, nothingLinted } from "../format/text.js";
 import { logicalCwd, Sandbox, UserError } from "../paths.js";
 import { lintProject } from "../project.js";
 import { VERSION } from "../version.js";
-import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, type SendsArgs } from "./args.js";
+import { parse, type BudgetArgs, type FailOn, type LintArgs, type LoadsArgs, type SendsArgs, type WhyArgs } from "./args.js";
 import { defaultPlanTools, loadContext, plan, type ToolId } from "../load/index.js";
 import { resolveCwd, viewPlans, viewSummary } from "../load/view.js";
+import { MissingTarget, whyTarget } from "../load/why-target.js";
+import { toolsFor, why } from "../load/why.js";
+import { viewWhy } from "../load/why-view.js";
 import { walkCutNote } from "../project.js";
 import { checkedLine, configHint, loadsLine } from "./closing.js";
 import { fileBudgetReport, projectBudgetReport } from "./budget.js";
@@ -56,6 +60,7 @@ Usage:
   asitis lint [paths...] [options]   lint the given files, or every steering file under the root
   asitis budget [file] [options]     tokens each agent loads at the start of every session
   asitis loads [dir] [options]       what each agent loads when a session starts in dir
+  asitis why <file> [options]        whether each agent loads that file, when, and what stops it
   asitis sends [dir] [options]       every outside host the agent setup in dir can send data to
   asitis --version | --help
 
@@ -82,6 +87,7 @@ Options for lint:
 
 Options for budget: --root, --format text|json, --base <ref>, --head <ref>, --max-file-mb, --allow-broad-root.
 Options for loads: --root, --tool <list>, --all, --format text|json, --max-file-mb, --allow-broad-root.
+Options for why: --from <dir>, --root, --tool <list>, --format text|json, --max-file-mb, --allow-broad-root.
 Options for sends: --home, --json, --md, --all, --fail-on high|medium|info|never, --allow-partial.
 
 Exit codes: 0 no findings at or above --fail-on, 1 findings, 2 usage or input error, 3 internal error,
@@ -155,6 +161,30 @@ neither the vendor's docs nor a test in the real tool. Exits 0 when it ran, 2 on
                            Terminal UI; default: claude-code, codex, gemini-cli, cursor and copilot,
                            plus grok-tui with Cursor or .grok files and kiro with .kiro/steering)
   --all                    text: every file for every agent, not the summary
+  --format <f>             text (default) or json
+  --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
+  --allow-broad-root       allow your home folder or the filesystem root as --root
+`;
+
+export const HELP_WHY = `asitis why <file> [options]
+
+Says whether each agent loads a file (an instruction file, a rule, a skill, a command), when, and if it
+doesn't, what is stopping it. One line per agent:
+
+  Yes          when a session starts
+  Later        during the session; the line says when
+  Not now      it waits for a file matching its pattern, and none does
+  Depends      on a setting, an approval or a choice; the line names it
+  No           the line says why
+  Can't tell   neither the vendor's docs nor a test answers it
+
+For a file in a subfolder it also says what changes when a session starts there. It never edits a
+file. Exits 0 when it answered, whatever the answer; 2 on a usage error or a file that isn't there.
+
+  --from <dir>             the folder a session starts in (default: the root)
+  --root <dir>             the one folder asitis may read (default: the current folder)
+  --tool <list>            claude-code, codex, gemini-cli, cursor, grok-tui, copilot, kiro
+                           (comma-separated; default: as in asitis loads)
   --format <f>             text (default) or json
   --max-file-mb <n>        largest file analysed, 1 to 64 (default 16)
   --allow-broad-root       allow your home folder or the filesystem root as --root
@@ -485,24 +515,67 @@ async function budget(a: BudgetArgs, io: CliIO): Promise<number> {
   return EXIT.ok;
 }
 
+/** The folder a session starts in, relative to the root. `file` words the error when it is a file. */
+async function startFolder(sandbox: Sandbox, given: string, io: CliIO, flag: string, file: () => string): Promise<string> {
+  const display = `${flag}${shown(relativeShown(given, io))}`;
+  if (!given.trim()) throw usage(`${flag ? `${flag}got` : "got"} an empty folder; pass the folder a session starts in, or leave it out for the root`);
+  const dir = sandbox.throughLinks(path.resolve(io.cwd, given));
+  if (!dir) throw usage(`${display}: outside the root folder; pass a folder inside it, or change --root`);
+  try {
+    return await resolveCwd(sandbox, dir);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    if (/^Folder not found/.test(e.message)) throw usage(`${display}: folder not found`);
+    if (/^Not a folder/.test(e.message)) throw usage(`${display}: ${file()}`);
+    throw usage(`${display}: ${userLine(e)}`);
+  }
+}
+
+async function whyCommand(a: WhyArgs, io: CliIO): Promise<number> {
+  const { sandbox } = await openSandbox(a.root, io, a);
+  const deadline = new Deadline(RUN_BUDGET_MS);
+  if (!a.file.trim()) throw usage("got an empty path; pass a file inside the root");
+  const from = a.from === undefined ? "" : await startFolder(sandbox, a.from, io, "--from ", () => "not a folder; pass the folder a session starts in");
+  const label = shown(relativeShown(a.file, io));
+  const typed = path.resolve(io.cwd, a.file);
+  const abs = sandbox.throughLinks(typed) ?? typed;
+  const lex = sandbox.lexical(abs);
+  if (!lex || lex.root !== sandbox.primary) throw usage(`${label}: outside the root folder; pass a path inside it, or change --root`);
+  const ctx = await loadContext(sandbox, deadline);
+  let target;
+  try {
+    target = await whyTarget(ctx, lex.rel === "." ? "" : lex.rel);
+  } catch (e) {
+    if (e instanceof MissingTarget) {
+      if (e.folder !== null) {
+        const skill = e.folder.skill;
+        const at = relativeShown(a.file, io).replace(/\/+$/, "");
+        const args = pasteArgs(a, skill ? `${at}/SKILL.md` : at);
+        throw usage(`${label}: a folder; ${skill ? "for the skill in it" : "for everything that loads there"}, run ${args === null ? `asitis ${skill ? "why on its SKILL.md" : "loads on it"}` : `npx -y asitis ${skill ? "why" : "loads"}${args}`}`);
+      }
+      throw usage(`${label}: ${e.message}`);
+    }
+    if (e instanceof UserError) throw usage(`${label}: ${userLine(e)}`);
+    throw e;
+  }
+  if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
+  const tools = a.tools.length ? (a.tools as ToolId[]) : toolsFor(defaultPlanTools(ctx), target.rel);
+  const report = await why(ctx, target, from, tools);
+  // The depth limit alone changes nothing here: a pattern that may match deeper is never called dead.
+  if (ctx.walk.cut.size || ctx.walk.cut.time) report.notes.push(walkCutNote(ctx.walk));
+  if (ctx.walk.aliasCut) report.notes.push(ALIAS_CUT_NOTE);
+  const v = viewWhy(report);
+  io.out(a.format === "json" ? `${JSON.stringify({ schemaVersion: 1, tool: { name: "asitis", version: VERSION }, ...v.json, truncated: incomplete(ctx.walk) }, null, 2)}\n` : `${v.text}\n`);
+  return EXIT.ok;
+}
+
 async function loads(a: LoadsArgs, io: CliIO): Promise<number> {
   const { sandbox } = await openSandbox(a.root, io, a);
   const deadline = new Deadline(RUN_BUDGET_MS);
-  let start = "";
-  if (a.dir !== undefined) {
-    const display = shown(relativeShown(a.dir, io));
-    if (!a.dir.trim()) throw usage("got an empty folder; pass the folder a session starts in, or leave it out for the root");
-    const dir = sandbox.throughLinks(path.resolve(io.cwd, a.dir));
-    if (!dir) throw usage(`${display}: outside the root folder; pass a folder inside it, or change --root`);
-    try {
-      start = await resolveCwd(sandbox, dir);
-    } catch (e) {
-      if (!(e instanceof UserError)) throw e;
-      if (/^Folder not found/.test(e.message)) throw usage(`${display}: folder not found`);
-      if (/^Not a folder/.test(e.message)) throw usage(`${display}: not a folder; pass the folder a session starts in`);
-      throw usage(`${display}: ${userLine(e)}`);
-    }
-  }
+  const start = a.dir === undefined ? "" : await startFolder(sandbox, a.dir, io, "", () => {
+    const args = pasteArgs(a, relativeShown(a.dir!, io));
+    return `not a folder; to see which agents load this file, run ${args === null ? "asitis why on it" : `npx -y asitis why${args}`}`;
+  });
   const ctx = await loadContext(sandbox, deadline);
   if (deadline.expired) throw usage(`stopped at the ${RUN_BUDGET_MS / 60_000}-minute time limit; pass a smaller --root`);
   const plans = [];
@@ -580,7 +653,7 @@ export async function run(argv: string[], given?: CliIO): Promise<number> {
     const parsed = parse(argv);
     switch (parsed.command) {
       case "help":
-        io.out(parsed.topic === "lint" ? HELP_LINT : parsed.topic === "budget" ? HELP_BUDGET : parsed.topic === "loads" ? HELP_LOADS : parsed.topic === "sends" ? HELP_SENDS : HELP);
+        io.out(parsed.topic === "lint" ? HELP_LINT : parsed.topic === "budget" ? HELP_BUDGET : parsed.topic === "loads" ? HELP_LOADS : parsed.topic === "why" ? HELP_WHY : parsed.topic === "sends" ? HELP_SENDS : HELP);
         return EXIT.ok;
       case "version":
         io.out(`${VERSION}\n`);
@@ -591,6 +664,8 @@ export async function run(argv: string[], given?: CliIO): Promise<number> {
         return await lint(parsed, io);
       case "loads":
         return await loads(parsed, io);
+      case "why":
+        return await whyCommand(parsed, io);
       case "sends":
         return await sends(parsed, io);
     }

@@ -225,11 +225,14 @@ describe("context_budget is a view of plan(\"\")", () => {
   // Window (tool cursor) counts a root CLAUDE.md, which "is always applied to every conversation"; the
   // Grok Build Terminal UI (grok-tui) is a new tool; VS Code's Copilot harness reads AGENTS.md with no
   // setting, so copilot counts it. These are left out here so every other number still has to match
-  // 0.3.0; vendor-drift-1222.test.ts checks them.
-  const NEW_ENTRY: Record<string, RegExp> = { cursor: /(?:^|\/)CLAUDE\.md$/, copilot: /(?:^|\/)AGENTS\.md$/ };
+  // 0.3.0; vendor-drift-1222.test.ts checks them. From docs read 28 December 2026: Copilot takes every
+  // instruction file it finds, with imports, not only its own; and Gemini CLI's notes say it waits for trust
+  // (why-vendors.test.ts).
+  const NEW_ENTRY: Record<string, RegExp> = { cursor: /(?:^|\/)CLAUDE\.md$/, copilot: /^(?!.*copilot-instructions\.md$)/ };
   const beforeDec22 = (b: ReturnType<typeof strip>): ReturnType<typeof strip> =>
     b
       .filter((t) => t.tool !== "grok-tui")
+      .map((t) => (t.tool === "gemini-cli" ? { ...t, entries: t.entries.map((e) => (e.note ? { ...e, note: e.note.replace(/, once you trust the folder$/, "") } : e)) } : t))
       .map((t) => {
         const re = NEW_ENTRY[t.tool];
         if (!re) return t;

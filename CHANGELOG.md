@@ -2,7 +2,63 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-30
+
+`asitis why <file>` says whether each agent loads a file and what's stopping it if not. A Claude Code rule with `paths: src/**` is no longer called dead when the `src` folder is further down. And there's more config that doesn't do what it looks like. Every lint case below was run in Claude Code 2.1.357 first.
+
+### Added
+- `asitis why <file>`: does each agent load this file, when, and if not, what's stopping it. Works for instruction files, rules, skills, commands and subagents, and for a README that a CLAUDE.md imports. It says "Can't tell" where I have neither docs nor a test, and prints the fix when the cause is clear. `--from <dir>` asks for a session started somewhere else. In MCP clients it's the `file` input of `load_plan`.
+- `agent-name-duplicate`: two different subagents in one `.claude/agents` folder with the same `name`. Claude Code loads one of them. Exact copies aren't flagged.
+- `claude-permission-rule-dead` finds three more kinds of rule (with `--include config`):
+  - `Bash(git push * main:*)`. With `:*` at the end, the earlier `*` only matches a real asterisk, so as a deny rule it let `git push origin main` through.
+  - `Read(/etc/**)` in `deny` or `ask`. In project settings that's an `etc` folder in the project, not the system one; `Read(//etc/**)` covers that. It stays quiet when the project has the folder.
+  - `Read($HOME/.ssh/**)` and `Read($CLAUDE_PROJECT_DIR/**)`. Variables aren't expanded in rules.
+
+### Changed
+- `asitis loads AGENTS.md` still stops with an error, since it wants a folder, but the message now gives the `asitis why` command for that file.
+
+### Fixed
+- `paths: src/**` in a Claude Code rule matches a `src` folder at any depth, so `packages/web/src/a.ts` counts. AsItIs called rules like that dead and told you to fix the pattern or delete the file. If you deleted one because of it, 0.4.18 or earlier gave you bad advice and you may want it back.
+- `paths: ./src/**` matches nothing in Claude Code. AsItIs said it was fine; now it says to write `/src/**`.
+- Frontmatter that isn't valid YAML, checked against 333 rule forms and 73 skill forms in Claude Code 2.1.357. A rule whose frontmatter can't be read loads in every session, `paths` or not. A skill or command is listed by the first line of its text, and a subagent isn't loaded. Duplicate keys and tabs are fine there. `...` doesn't end the block, and the first `---` does, even in the middle of a value. The `frontmatter-yaml` and `frontmatter-unclosed` messages say which of these you have.
+- Claude Code expands braces in a rule's `paths` to 1,000 patterns at most, and one that goes past that matches nothing. AsItIs follows that now, and stops counting when a repo holds more patterns than it can work through. Then `why` says "Can't tell", and `lint` and `loads` say what wasn't checked.
+- `missing-applyTo` skips `*.instructions.md` files inside a skill, template or example folder, unless they're in `.github/instructions/`. It also stays quiet when the frontmatter has an `applyTo` or `description` line but doesn't parse, since that has its own error.
+- `duplicate-rule` skips a `.cursorrules` inside a tool's folder such as `.cursor/`, because that file is only read at the top of a project. It also skips two kinds of code pasted without a fence: a `def` or `function` header, and a line that ends in `; }`.
+- `path-rule-matches-nothing` is a note when every pattern points into a git submodule that isn't checked out, or a folder git ignores.
+- `stale-path` skips a path when the line says it isn't there ("there is no `hooks/lib/`", and the Chinese, Japanese and Korean words for missing, create and generate), placeholders such as `docs/ChapXX/`, and every item of a list under a line about output files. It used to skip only the first item.
+- `import-outside-root` no longer takes `@/routes` in a sentence, the TypeScript alias, for a file. On a line of its own it's still reported, and so is any system path such as `@/proc/self/environ` or `@/run/secrets/db`.
+- `mdc-outside-rules` said nothing about a folder of more than three `.mdc` files when the first was a copy of one in `.cursor/rules`. It now reports the first that isn't.
+- These are notes now, not warnings or errors, with the reason in the message:
+  - `mdc-outside-rules` in a rule library copied under `.cursor/` with its own README and licence. One repo had 358.
+  - `agents-md-shadowed` for an AGENTS.md in another tool's folder such as `.codex/`.
+  - `stale-path` for a folder where new files should go ("Browser tests should live in `tests/Browser/`").
+  - `missing-frontmatter` on a SKILL.md in a source folder, when a code file next to it or just above shows your app loads it. This one was an error.
+- `budget --base origin/main` in a clone without that branch told you to run `git fetch origin origin/main`, which fails. It now gives a command that works, in a single-branch or shallow clone too.
+- Docs: what to do when npm stops with `EBADDEVENGINES` or `ETARGET`, run `lint --fix-preview=safe | git apply` from the repo root, and two wrong statements in the Cursor plugin README and the GitLab section of `docs/ci.md`.
+- What Claude Code loads, in `loads`, `budget`, `lint` and `why`, checked against real 2.1.357 sessions:
+  - A CLAUDE.md that's empty, or holds only frontmatter or HTML comments, doesn't stop AGENTS.md from loading. `agents-md-shadowed` no longer reports that case, and `budget` counts the AGENTS.md.
+  - An AGENTS.md below a CLAUDE.md in a folder in between loads in a session started at the root. The finding stays a warning, but it now says which start folders skip the file. It used to say "never".
+  - What a rule with `paths` imports loads at the start, without waiting for a match, so `budget` counts it.
+  - A rule loads at the start when its only pattern is `**`, or its `paths` is a number or a map. CLAUDE.md and AGENTS.md inside `.claude/rules` load as rules, and a CLAUDE.md there switches AGENTS.md off. Rule files ending in `.MD` don't load.
+  - A CLAUDE.md or AGENTS.md that links to a file such as `.rules` loads. AsItIs still doesn't open that file, so `loads` and `budget` say it isn't counted instead of "could not be read".
+  - An AGENTS.md beside or below a CLAUDE.md like that, or one that links out of the project, gets "Depends" from `why`. Claude Code skips it unless the linked file is blank or imports it, and AsItIs can't see which. `lint` has a note about it, and `loads` and `budget` leave it out of the total and say why. A link out of the project used to be ignored, so AGENTS.md was counted there.
+  - A rule that's a link to a file outside the start folder doesn't load, so a shared rules folder linked into `.claude/rules` works from the root and not from `packages/web`. CLAUDE.md, skills, commands and subagents linked the same way do load.
+  - Skills, commands and subagents above the Git root aren't listed, and instruction files in `.github` and `.cursor` load when Claude reads a file there.
+- `loads` names the plugin a skill belongs to when it sits in a plugin's folder.
+- Copilot, Gemini CLI, Cursor and Codex in `why`, `loads` and `budget`, from their docs and source on 28 December. I haven't run these four here:
+  - Copilot in VS Code now starts with the same runtime as Copilot CLI, so CLAUDE.md, GEMINI.md, `.claude/rules`, `.claude/commands`, `.claude/agents` and their nested copies count, with imports. VS Code's own table doesn't name CLAUDE.md or GEMINI.md; it points to Copilot CLI's docs for the rest. An instructions file with no `applyTo` is "Can't tell", because the docs don't say.
+  - Gemini CLI loads no project file until you trust the folder, GEMINI.md included, and the answers say so. `.gemini/GEMINI.md` loads when a tool works on a file in `.gemini`. `.gemini/commands/*.toml` gets an answer.
+  - Two skills with one name: Gemini CLI keeps the one in `.agents/skills`, Copilot the one in `.github/skills`, then `.agents`, then `.claude`. `why` said yes for all of them.
+  - `*.py` in a Cursor or Copilot rule matches in the root folder only. `**/*.py` matches everywhere.
+  - Codex and Gemini CLI get a "No" for `.github/prompts`, `.github/agents` and `.claude/commands`, and Copilot for `.cursorrules` and other tools' rules, with the list of what they do read.
+- `agents-md-shadowed` no longer says "a symlink avoids that". It's only reported when CLAUDE.md and AGENTS.md differ, so a symlink would have dropped one file's text (see Upgrading).
+- `why` only prints a fix that's safe to follow. Importing AGENTS.md is worded as a choice, and isn't suggested when CLAUDE.md already has every line of it. For a skill it suggests a link, never a copy, and gives the reason instead when Codex would ignore `disable-model-invocation`, `context: fork` or a hook.
+
+Upgrading: 0.4.18 said "a symlink avoids that" about a CLAUDE.md and an AGENTS.md with different text. Following it loses the text of the file you replaced, so if you did, look for the old one in your Git history.
+
+Copilot `budget` totals rise in many repos, 50 of the 177 public ones I compared, with no file changed. It now counts CLAUDE.md, GEMINI.md and `.claude/rules`, and counts AGENTS.md twice when CLAUDE.md imports it, because Copilot CLI sends it twice (github/copilot-cli issue 5762). Check any limit you set in CI.
+
+Totals for Claude Code can go up or down in repos with one of these layouts, or with skills whose YAML needs quotes, with no file changed. `budget --base` counts both sides with the same version, so its difference isn't affected. Findings in your baseline stay hidden: their fingerprints are the same. `--fail-on warning` can change either way. A repo that failed only because of a blank CLAUDE.md, or a rule like `src/**` it called dead, now passes. One with `./src/**` in a rule, a `CLAUDE.md` inside `.claude/rules` beside an AGENTS.md, or frontmatter that ends with `...` can start to fail, the last with `--fail-on error` too. An AGENTS.md beside a CLAUDE.md that AsItIs doesn't open gets a new note. The findings that became notes no longer count for `--fail-on error` or `--fail-on warning`, and in JSON and SARIF they have the level `note` with the same fingerprint. An old baseline doesn't cover what 0.4.18 didn't check, so these can show up as new: `agent-name-duplicate`, the three new kinds of `claude-permission-rule-dead`, `./` and other patterns in `paths` that can't match, frontmatter that ends with `...` or at a `---` inside a value, and a stray `.mdc` file in a folder where the first one was a copy.
 
 ## [0.4.18] - 2026-12-27
 

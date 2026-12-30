@@ -1,6 +1,6 @@
 # asitis rules
 
-One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 130 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
+One page per rule: what it catches, why it matters, a bad and a good example, how to fix it, how to suppress or configure it, and the vendor page or incident it rests on. 131 rules are active in this build. Each finding in `asitis lint --format sarif` links to its page as `https://github.com/Katta041/asitis-agent-tools/blob/main/docs/rules/<rule-id>.md`.
 
 Severity is the default; `.asitisrc.json` can change it. Where it says "depends on location" or "varies", the rule reports some findings at a lower severity (a note in a README, a note for a CLAUDE.md just over 200 lines); the rule page says when. Security rules can be turned off in `.asitisrc.json` or in a baseline, never with a comment in the file.
 
@@ -154,7 +154,8 @@ Problems in asitis's own configuration and suppression comments.
 | [hook-script-missing](hook-script-missing.md) | warning, varies | A hook command runs a script that is not in the repo or plugin |
 | [hook-script-not-executable](hook-script-not-executable.md) | warning, varies | A hook command runs a script directly that does not have the execute bit |
 | [claude-settings-key-ignored](claude-settings-key-ignored.md) | note, varies | A settings.json key Claude Code does not read here: unknown, misplaced, deprecated or wrong scope |
-| [claude-permission-rule-dead](claude-permission-rule-dead.md) | warning | A permission rule that is skipped or can never match |
+| [claude-permission-rule-dead](claude-permission-rule-dead.md) | warning | A permission rule that is skipped, never matches or covers less than it seems to |
+| [agent-name-duplicate](agent-name-duplicate.md) | warning | Two different subagents in one .claude/agents folder share a name, so one is never loaded |
 | [agent-skill-missing](agent-skill-missing.md) | note | A subagent's skills list names a skill this repo does not have |
 | [mcp-root-key](mcp-root-key.md) | warning, varies | MCP servers are under a top-level key this tool does not read |
 | [mcp-server-invalid](mcp-server-invalid.md) | warning | An MCP server entry the tool skips or can't start |

@@ -12,7 +12,7 @@ import { Sandbox } from "../src/paths.js";
 import { lintProject, type Include } from "../src/project.js";
 import { tempDir } from "./helpers.js";
 
-const OURS = new Set(["claude-tool-name-unknown", "claude-hook-shape", "hook-script-missing", "hook-script-not-executable", "claude-settings-key-ignored", "claude-permission-rule-dead", "agent-skill-missing", "hook-event-unknown"]);
+const OURS = new Set(["claude-tool-name-unknown", "claude-hook-shape", "hook-script-missing", "hook-script-not-executable", "claude-settings-key-ignored", "claude-permission-rule-dead", "agent-skill-missing", "agent-name-duplicate", "hook-event-unknown"]);
 
 let cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -284,6 +284,129 @@ describe("claude-permission-rule-dead", () => {
   test("valid MCP, Bash, WebFetch, Agent and deny-side globs pass", async () => {
     const v = { permissions: { allow: ["mcp__github", "mcp__github__*", "mcp__github__get_issue", "Bash(npm run test:*)", "Bash(echo (hi))", "WebFetch(domain:example.com)", "Task(Explore)", "Agent(Explore)", "Skill(deploy *)"], deny: ["mcp__*"], ask: [] } };
     expect(await lint(folder(settings(v)))).toEqual([]);
+  });
+});
+
+// What each rule let through, and what its replacement stopped: claude -p on 2.1.357, 27 December 2026.
+describe("claude-permission-rule-dead: patterns that miss (0.4.19)", () => {
+  const rules = async (permissions: Record<string, string[]>, more: Record<string, string> = {}): Promise<Finding[]> => lint(folder(settings({ permissions }, more)));
+
+  test("an earlier * with :* at the end is plain text", async () => {
+    const f = await rules({ deny: ["Bash(git push * main:*)"], ask: ["Bash(npm publish * beta:*)"], allow: ["Bash(.nox/*/bin/pytest:*)"] });
+    expect(ids(f)).toEqual(Array(3).fill("claude-permission-rule-dead:warning"));
+    const by = (s: string): string => f.find((x) => x.message.startsWith(`"${s}`))!.message;
+    for (const x of f) {
+      expect(x.message).toContain("matches only a command with a real * in that place");
+      expect(x.message).not.toMatch(/nothing|never/);
+    }
+    expect(by("Bash(git push")).toContain('Write "Bash(git push * main*)"');
+    // A replacement for an allow rule would approve more than the file does today.
+    expect(by("Bash(.nox").match(/Bash\(/g)).toHaveLength(1);
+  });
+
+  // Bash(git push * main *) let "git push origin main" run and Bash(git push * main*) refused it: a
+  // trailing " *" matches the bare command only when it is the one wildcard in the rule.
+  test("with a star left earlier in the rule, the any-arguments reading has no space before its last *", async () => {
+    const [f] = await rules({ deny: ["Bash(git push * main :*)"] });
+    expect(f!.message).toContain('if you meant any arguments, "Bash(git push * main*)"');
+  });
+
+  test("a colon after a space can be read two ways, and both are given; a doubled wildcard gets none", async () => {
+    const f = await rules({ deny: ["Bash(git push * :*)", "Bash(npm run *:*)"], allow: ["Bash(sudo * :*)"] });
+    const deny = f.filter((x) => !x.message.startsWith('"Bash(sudo'));
+    expect(deny[0]!.message).toContain('If the colon is meant, write "Bash(git push * :**)"; if you meant any arguments, "Bash(git push *)"');
+    expect(deny[1]!.message).toContain("use * on its own");
+    expect(f.find((x) => x.message.startsWith('"Bash(sudo'))!.message.match(/Bash\(/g)).toHaveLength(1);
+  });
+
+  test("a star in quotes in allow is a command someone approved, and works", async () => {
+    expect(await rules({ allow: ['Bash(python3 -c "print(2*3)":*)', "Bash(psql -c 'select * from t':*)"] })).toEqual([]);
+    expect(ids(await rules({ allow: ['Bash(grep "a*b" src/*:*)'] }))).toEqual(["claude-permission-rule-dead:warning"]);
+    expect(ids(await rules({ deny: ['Bash(python3 -c "print(2*3)":*)'] }))).toEqual(["claude-permission-rule-dead:warning"]);
+  });
+
+  test("a password in the command is not repeated in the message", async () => {
+    const f = await rules({ deny: ["Bash(PGPASSWORD=Tr0ub4dor-9x psql * drop:*)"] });
+    expect(ids(f)).toEqual(["claude-permission-rule-dead:warning"]);
+    expect(f[0]!.message).not.toContain("Tr0ub4dor");
+    expect(f[0]!.message).toContain("use * on its own");
+  });
+
+  test(":* rules that do work pass", async () => {
+    expect(await rules({ deny: ["Bash(git push * :**)", "Bash(git push * main*)", "Bash(git push:*)", "Bash(rm \\*:*)"], allow: ["Bash(cd web && yarn:*)", "Bash(npm run test:* --watch)", "Bash(*)", "Bash(:*)"] })).toEqual([]);
+  });
+
+  test("one leading slash in deny or ask covers the project's folder, not the system one", async () => {
+    const f = await rules({ deny: ["Read(/etc/**)"], ask: ["Edit(/usr/local/**)"] });
+    expect(ids(f)).toEqual(Array(2).fill("claude-permission-rule-dead:warning"));
+    const etc = f.find((x) => x.message.includes("etc"))!.message;
+    expect(etc).toContain("covers etc inside this project, not the system folder /etc");
+    expect(etc).toContain('add "Read(//etc/**)"');
+    expect(etc).not.toMatch(/nothing|never/);
+    expect(f.find((x) => x.message.includes("usr"))!.message).toContain('To be asked about the system folder, add "Edit(//usr/local/**)"');
+  });
+
+  test("in allow the same rule works once the folder exists, so it passes", async () => {
+    expect(await rules({ allow: ["Edit(/tmp/**)", "Read(/tmp/**)", "Edit(/etc/**)", "Edit(/usr/**)", "Read(/home/**)"] })).toEqual([]);
+  });
+
+  test("project folders, a project's own etc or tmp, and // or ~ paths pass", async () => {
+    expect(await rules({ deny: ["Read(/dist/**)", "Edit(/docs/api/**)", "Read(/tmp/**)", "Read(//etc/**)", "Read(~/.ssh/**)", "Read(/etcetera/**)", "Read(etc/**)"], allow: ["Edit(/src/**)"] })).toEqual([]);
+    expect(await rules({ deny: ["Read(/etc/**)"], ask: ["Edit(/usr/**)"] }, { "etc/app.conf": "x\n", "usr/a": "x\n" })).toEqual([]);
+  });
+
+  test("a nested settings file is checked against its own folder", async () => {
+    const f = await lint(folder({ "web/.claude/settings.json": J({ permissions: { deny: ["Read(/etc/**)"] } }), "etc/app.conf": "x\n" }));
+    expect(ids(f)).toEqual(["claude-permission-rule-dead:warning"]);
+    expect(await lint(folder({ "web/.claude/settings.json": J({ permissions: { deny: ["Read(/etc/**)"] } }), "web/etc/app.conf": "x\n" }))).toEqual([]);
+  });
+
+  test("$CLAUDE_PROJECT_DIR and $HOME are not expanded", async () => {
+    const f = await rules({ allow: ["Read($CLAUDE_PROJECT_DIR/**)", "Write(${CLAUDE_PROJECT_DIR}/out/**)"], deny: ["Read($HOME/.ssh/**)"] });
+    expect(ids(f)).toEqual(Array(3).fill("claude-permission-rule-dead:warning"));
+    // Only the deny rule gets a replacement to paste.
+    expect(f.flatMap((x) => /Write "([^"]+)"/.exec(x.message)?.[1] ?? [])).toEqual(["Read(~/.ssh/**)"]);
+    expect(await rules({ deny: ["Read(./**/*$py.class)", "Read($HOMEWORK/**)"], allow: ["Bash($CLAUDE_PROJECT_DIR/run.sh:*)"] })).toEqual([]);
+  });
+});
+
+describe("agent-name-duplicate", () => {
+  const named = (name: string, body: string, fm = ""): string => `---\nname: ${name}\ndescription: An agent.\n${fm}---\n${body}\n`;
+
+  test("two files with one name, one in a subfolder: one finding that names the other file", async () => {
+    const f = await lint(folder({ ".claude/agents/reviewer.md": named("reviewer", "One."), ".claude/agents/team/reviewer.md": named('"reviewer"', "Two.") }), []);
+    expect(ids(f)).toEqual(["agent-name-duplicate:warning"]);
+    expect(f[0]!.path).toBe(".claude/agents/team/reviewer.md");
+    expect(f[0]!.line).toBe(2);
+    expect(f[0]!.message).toContain('also used by "reviewer.md"');
+  });
+
+  test("a copy plus a different file is still reported, on the different one", async () => {
+    const f = await lint(folder({ ".claude/agents/a.md": named("x", "One."), ".claude/agents/b.md": named("x", "One."), ".claude/agents/c.md": named("x", "Two.") }), []);
+    expect(f.map((x) => x.path)).toEqual([".claude/agents/c.md"]);
+    expect(f[0]!.message).toContain('"a.md", "b.md"');
+  });
+
+  test("exact copies, other case, nested folders and files Claude Code doesn't load pass", async () => {
+    const f = await lint(
+      folder({
+        ".claude/agents/a.md": named("x", "One."),
+        ".claude/agents/copy/a.md": named("x", "One."),
+        ".claude/agents/upper.md": named("X", "Two."),
+        "web/.claude/agents/a.md": named("x", "Three."),
+        ".claude/agents/notes.md": "---\nname: x\n---\nNo description.\n",
+      }),
+      [],
+    );
+    expect(f).toEqual([]);
+  });
+
+  test("names are compared as written, and one twin's hooks don't hide the clash", async () => {
+    expect(await lint(folder({ ".claude/agents/a.md": named('" x "', "One."), ".claude/agents/b.md": named("x", "Two.") }), [])).toEqual([]);
+    const stop = "hooks:\n  Stop:\n    - type: command\n      command: ./done.sh\n";
+    expect(ids(await lint(folder({ ".claude/agents/a.md": named("x", "One."), ".claude/agents/b.md": named("x", "Two.", stop) }), []))).toEqual(["agent-name-duplicate:warning"]);
+    // Not loaded at all, so there is nothing to clash with.
+    expect(await lint(folder({ ".claude/agents/a.md": named("x", "One."), ".claude/agents/b.md": named("x", "Two.", "hooks: []\n") }), [])).toEqual([]);
   });
 });
 

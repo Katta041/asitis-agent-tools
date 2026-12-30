@@ -8,7 +8,8 @@ launch file CLAUDE.md [documented]
 on-read (not counted) file pkg/CLAUDE.md [documented]
 
 ## copilot from (root)
-setting (not counted) file CLAUDE.md [documented]
+launch file CLAUDE.md [assumed]
+on-read (not counted) file pkg/CLAUDE.md [assumed]
 
 ## grok-tui from (root)
 launch file CLAUDE.md [documented]

@@ -9,6 +9,7 @@ import type { Deadline } from "./discover.js";
 import type { Doc } from "./doc.js";
 import { pasteable } from "./escape.js";
 import { TOOL_NAME } from "./kinds.js";
+import { UNOPENED } from "./load/claude.js";
 import { scopeOf } from "./load/files.js";
 import { loadContext, plan, type LoadContext, type ToolId } from "./load/index.js";
 import { UserError, type Sandbox } from "./paths.js";
@@ -64,10 +65,24 @@ export interface BudgetDiff {
 const name = (t: string): string => TOOL_NAME[t] ?? t;
 const short = (sha: string): string => sha.slice(0, 7);
 
+/**
+ * What to put after "git fetch origin" for a ref. "origin/main" is this clone's name for the remote's
+ * main, so the remote is asked for main. The part after the colon creates origin/main here: without it,
+ * a clone of a single branch fetches the commit and still has no origin/main.
+ */
+function fetchArg(ref: string): string {
+  if (!pasteable(ref)) return "";
+  const branch = /^(?:refs\/remotes\/)?origin\/(.+)$/.exec(ref)?.[1];
+  if (branch === undefined) return ` ${ref}`;
+  return branch === "HEAD" || !pasteable(branch) ? "" : ` ${branch}:refs/remotes/origin/${branch}`;
+}
 /** "git fetch origin main" for a name or SHA; a rev with ~ or ^ steps cannot be fetched by name. */
-const fetchHint = (rev: string): string => (/[~^]|\.\.\./.test(rev) ? "git fetch --unshallow" : `git fetch --unshallow${pasteable(rev) ? ` (or git fetch origin ${rev})` : ""}`);
+const fetchHint = (rev: string): string => {
+  const arg = /[~^]|\.\.\./.test(rev) ? "" : fetchArg(rev);
+  return `git fetch --unshallow${arg ? ` (or git fetch origin${arg})` : ""}`;
+};
 /** "git fetch origin main", or without the name when a shell could read something else in it. */
-const fetchRef = (ref: string): string => (pasteable(ref) ? `git fetch origin ${ref}` : "git fetch origin");
+const fetchRef = (ref: string): string => `git fetch origin${fetchArg(ref)}`;
 
 function missingMessage(repo: GitRepo, flag: string, rev: string): string {
   if (repo.skippedAlternates) return `${flag} ${rev}: this clone borrows objects from another repository (objects/info/alternates), which asitis does not read; run git repack -a -d to copy them in, then try again`;
@@ -94,8 +109,11 @@ function resolveRev(repo: GitRepo, flag: string, rev: string): string {
   const ref = side.replace(/[~^].*$/, "") || "HEAD";
   if (ref === "HEAD" || ref === "@") throw new UserError(`${flag} ${rev}: HEAD does not point at a commit here; make a first commit, or check out a branch that has one`);
   const which = ref === rev ? "" : `${ref} is `;
-  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchRef(ref)}`);
-  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run ${fetchRef(ref)} first`);
+  // "git fetch origin main" in a clone of another branch makes no main here, only FETCH_HEAD.
+  const arg = fetchArg(ref);
+  const then = ref === rev && arg && !arg.includes(":") ? `, then pass ${flag} FETCH_HEAD` : "";
+  if (repo.shallow) throw new UserError(`${flag} ${rev}: ${which}not found in this clone, which is shallow; in GitHub Actions set fetch-depth: 0 on actions/checkout, or run ${fetchRef(ref)}${then}`);
+  throw new UserError(`${flag} ${rev}: ${which ? `${which}not a branch, tag or commit here` : "no branch, tag or commit by that name here"}; check the spelling, or run ${fetchRef(ref)} first${then}`);
 }
 
 /**
@@ -346,12 +364,16 @@ async function compare(base: LoadContext, head: LoadContext, baseInfo: SideInfo,
   files.sort((x, y) => Math.abs(y.head - y.base) - Math.abs(x.head - x.base) || (x.path < y.path ? -1 : 1));
 
   const warnings: string[] = [];
-  const side = (label: string, ctx: LoadContext, b: ProjectBudget): void => {
+  // An instruction file asitis doesn't open counts as nothing. Said only when one side has it, since that's what moves a total.
+  const uncounted = (b: ProjectBudget): string[] => b.tools.flatMap((t) => t.warnings.filter((w) => w.includes(UNOPENED)));
+  const side = (label: string, ctx: LoadContext, b: ProjectBudget, other: ProjectBudget): void => {
+    const there = uncounted(other);
+    for (const w of uncounted(b).filter((x) => !there.includes(x)).slice(0, 5)) warnings.push(`${label}: ${w}`);
     for (const s of ctx.skippedFiles.slice(0, 10)) warnings.push(`${label}: not read: ${s}`);
     if (ctx.skippedFiles.length > 10) warnings.push(`${label}: ${ctx.skippedFiles.length - 10} more files not read`);
     if (b.walkNote) warnings.push(`${label}: ${b.walkNote}`);
   };
-  side(`base ${baseInfo.commit ? short(baseInfo.commit) : baseInfo.ref}`, base, bb);
-  side(headInfo.commit ? `head ${short(headInfo.commit)}` : "working tree", head, hb);
+  side(`base ${baseInfo.commit ? short(baseInfo.commit) : baseInfo.ref}`, base, bb, hb);
+  side(headInfo.commit ? `head ${short(headInfo.commit)}` : "working tree", head, hb, bb);
   return { base: baseInfo, head: headInfo, tools, folders, foldersNotCompared: Math.max(0, dirs.length - MAX_DIFF_FOLDERS), files, warnings };
 }

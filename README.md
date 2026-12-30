@@ -18,7 +18,7 @@ npx -y asitis lint
 On a repo with a CLAUDE.md next to an AGENTS.md, that prints this. It took about 4 seconds the first time on my machine (npx fetching the package) and under a second after that:
 
 ```text
-AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that
+AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762)
 
 Linted 2 files: 0 errors, 1 warning, 0 notes.
 
@@ -28,6 +28,8 @@ Codex loads about 7 tokens from 1 file when a session starts, Claude Code about 
 There's no version in that command on purpose: some repos make npm wait a few days before it installs a new release (express waits 7), and an exact version published this week fails there. In CI, hooks and MCP configs do pin one, so a run can't change under you.
 
 If it says `No steering files found`, `cd` to the repo root and run it again. It needs Node 22.13 or later. No terminal handy? Paste one file into the [browser checker](https://asitis.app/tools/steering-file-checker); it's the same linter and nothing is uploaded.
+
+If npm stops with `EBADDEVENGINES`, the project's `package.json` asks for another package manager, such as pnpm, through `devEngines`. `npx --prefix=~/ -y asitis lint` gets past it. If it stops with `ETARGET`, you pinned a version newer than the repo's `min-release-age` allows. Leave the version out, or pin an older one. `--prefix=~/` works there too, but it skips the wait the repo chose.
 
 If it caught something in your repo, a star helps other people find it.
 
@@ -88,6 +90,25 @@ Codex: about 8.2k tokens at launch from 2 files; 1 file cut
 
 One person's CLAUDE.local.md is enough to stop Claude Code reading the team's AGENTS.md, `See (@guide.md) for the review checklist` imports nothing because of the parentheses, and Codex cuts the API package's AGENTS.md after 6,332 of its 9,135 bytes. None of that shows on GitHub. `asitis lint` checks the whole repo the same way: vendor size limits, broken `@imports`, rules that contradict each other, instructions hidden in HTML comments or invisible characters, and SKILL.md frontmatter.
 
+To ask about one file, there's `asitis why`. In a repo with an AGENTS.md and a CLAUDE.md that doesn't mention it:
+
+```text
+$ npx -y asitis why AGENTS.md
+AGENTS.md, for a session started in the project root:
+
+Claude Code   No           CLAUDE.md is here and doesn't import it
+Codex         Yes          when a session starts
+Gemini CLI    No           Gemini CLI reads GEMINI.md, unless its settings name another file
+Cursor        Yes          when a session starts (assumed)
+Copilot       Yes          when a session starts
+
+Fix: if Claude should follow it too, add the line @AGENTS.md to CLAUDE.md. Copilot CLI reads both files, so with the import it loads AGENTS.md twice
+
+asitis can't see your home folder, your settings or installed plugins, and those can change this.
+```
+
+It takes skills, rules, commands and subagents too, and says "Can't tell" when neither the vendor's docs nor a test of mine answers it. The Claude Code answers were checked against real sessions; the ones for the other agents come from their docs and source, except for some Codex skill behavior I ran.
+
 **Install**, pick one:
 
 - Any terminal, nothing to install: `npx -y asitis lint`
@@ -95,8 +116,8 @@ One person's CLAUDE.local.md is enough to stop Claude Code reading the team's AG
 - Claude Code plugin: `claude plugin marketplace add Katta041/asitis-agent-tools && claude plugin install asitis@asitis`
 - Codex plugin: `codex plugin marketplace add Katta041/asitis-agent-tools && codex plugin add asitis@asitis`
 - Gemini CLI extension: `gemini extensions install https://github.com/Katta041/asitis-agent-tools`
-- Cursor: [Add to Cursor](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC40LjE4IiwiLS1yb290IiwiJHt3b3Jrc3BhY2VGb2xkZXJ9Il19) (adds the MCP server to your Cursor settings)
-- VS Code (Copilot agent mode): [add the MCP server](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.4.18%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D)
+- Cursor: [Add to Cursor](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjAiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D) (adds the MCP server to your Cursor settings)
+- VS Code (Copilot agent mode): [add the MCP server](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.0%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D)
 - Devin Desktop (Windsurf), Cline, Kiro, Zed, Goose, Continue, JetBrains and Docker: [docs/install.md](docs/install.md)
 
 ## Run it in CI
@@ -164,7 +185,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.18
+      - uses: Katta041/asitis-agent-tools@v0.5.0
         with:
           upload-sarif: ${{ github.event_name == 'push' }}
 ```
@@ -198,10 +219,10 @@ gemini extensions install https://github.com/Katta041/asitis-agent-tools
 **Cursor, Claude Desktop, VS Code** or any other MCP client: run the server from npm, pinned to a version. Ready-made configs are under [Install](#other-mcp-clients-claude-desktop-cursor-codex-gemini-cli). Devin Desktop (Windsurf), Cline, Kiro, Zed, Goose, Continue, JetBrains and Docker are in [docs/install.md](docs/install.md).
 
 ```bash
-npx --prefix=~/ -y @asitis/mcp@0.4.18 --root /absolute/path/to/project
+npx --prefix=~/ -y @asitis/mcp@0.5.0 --root /absolute/path/to/project
 ```
 
-**Terminal or CI**, nothing to install first (in CI, pin it: `npx -y asitis@0.4.18 lint`):
+**Terminal or CI**, nothing to install first (in CI, pin it: `npx -y asitis@0.5.0 lint`):
 
 ```bash
 npx -y asitis lint
@@ -251,7 +272,7 @@ name: PR Summary
 - Diff: !`gh pr diff $ARGUMENTS`
 ```
 
-On GitHub, the comment and the zero-width space do not show up at all, and nothing tells you that Claude Code reads `CLAUDE.md` and never opens `AGENTS.md`. This is what `asitis lint --include skills` (0.4.18) prints in a terminal for that folder, unedited:
+On GitHub, the comment and the zero-width space do not show up at all, and nothing tells you that Claude Code reads `CLAUDE.md` and never opens `AGENTS.md`. This is what `asitis lint --include skills` (0.5.0) prints in a terminal for that folder, unedited:
 
 ```text
 .claude/skills/pr-summary/SKILL.md:1:1 error missing-description description is required: it is what the agent reads to decide when to load the skill (Claude Code uses the first non-empty line of the body instead)
@@ -263,7 +284,7 @@ CLAUDE.md:9:1 error invisible-char 1 invisible character: U+200B ZERO WIDTH SPAC
 .claude/skills/pr-summary/SKILL.md:2:1 warning name-dir-mismatch name "PR Summary" does not match its folder "pr-summary"; the spec expects them to match, so rename one
 .claude/skills/pr-summary/SKILL.md:7:22 warning sec-skill-arg-injection The skill argument "$ARGUMENTS" is pasted into a shell command that runs when the skill loads ("gh pr diff $ARGUMENTS"), so an argument such as "x; other-command" runs extra commands; pass the argument to Claude in the text instead, or quote and check it inside a script
 
-AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that
+AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. Add the line @AGENTS.md to CLAUDE.md, or set Project instructions to claude-md-and-agents-md in /config. Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762)
 
 CLAUDE.md:5:1 warning broken-import "@docs/style.md" is read as an import but the file does not exist. Fix the path or remove the line
 CLAUDE.md:11:1 warning contradiction Contradicts line 3: line 3 says "Always run the linter before committing" and line 11 says "Never run the linter before committing". Keep the one you mean
@@ -284,11 +305,11 @@ The full list:
 - **Drift:** an AGENTS.md that Claude Code skips because a CLAUDE.md shadows it, mirrored files that disagree, Codex's shared 32 KiB budget down a folder chain.
 - **Skills and agent config (opt-in):** skill scripts that download and run code, decode payloads or read credentials, skill arguments pasted into shell commands; hooks, permissions and MCP servers in `.claude/settings.json` and `.mcp.json`, secrets saved into permission rules, local settings and session transcripts committed by mistake. Off unless you pass `include`.
 - **Fixes:** `/asitis:md-fix` (or `asitis lint --fix-preview`) shows mechanical fixes as a diff and applies only what you accept.
-- **CI:** `npx -y asitis@0.4.18 lint`, a GitHub Action and a pre-commit hook. See [CLI and CI](#cli-and-ci).
+- **CI:** `npx -y asitis@0.5.0 lint`, a GitHub Action and a pre-commit hook. See [CLI and CI](#cli-and-ci).
 - **Guard (optional, plugin only):** warns before Claude rewrites a whole markdown file or strips its line endings, trailing spaces or BOM. An accident guard, not a security boundary.
 - **Read-only:** no write tool, no network code, runs under Node's permission model in the plugin.
 
-Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 130 active rules in 0.4.18.
+Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 131 active rules in 0.5.0.
 
 Words used below: a **steering file** is any file an AI coding agent reads as instructions (CLAUDE.md, AGENTS.md, SKILL.md, Cursor rules, Copilot instructions, GEMINI.md, Kiro steering files). An **`@import`** is a line such as `@docs/style.md` that makes Claude Code or Gemini CLI load another file. A **baseline** is a list of the findings you already have, so CI reports only new ones; each finding is matched by its **fingerprint**, a hash of the rule, the file and the line's text.
 
@@ -338,7 +359,7 @@ The plugin never downloads the server at runtime. See [`plugins/asitis/README.md
 To add only the MCP server to Claude Code, without the skill, commands or hook:
 
 ```bash
-claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.4.18 --root "$PWD"
+claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.5.0 --root "$PWD"
 ```
 
 ### Codex (plugin)
@@ -348,7 +369,7 @@ codex plugin marketplace add Katta041/asitis-agent-tools
 codex plugin add asitis@asitis
 ```
 
-Start a new Codex session in your project. The plugin brings the MCP server and two skills (`steering-check`, which picks the right tool for lint, load and budget questions, and `markdown-byte-clean`). Codex has no plugin slash commands, so ask in words: "use AsItIs to show what Codex loads in packages/api". Codex doesn't pass the project folder to plugin servers, so the plugin runs `@asitis/mcp@0.4.18` from npm in the folder Codex starts in, and needs `npx` on your `PATH`. It runs `npx --prefix=~/`, so npx never picks up a `node_modules/@asitis/mcp` or an `.npmrc` that the project itself commits. The Claude Code guard hook isn't part of the Codex setup. Remove it with `codex plugin remove asitis@asitis`.
+Start a new Codex session in your project. The plugin brings the MCP server and two skills (`steering-check`, which picks the right tool for lint, load and budget questions, and `markdown-byte-clean`). Codex has no plugin slash commands, so ask in words: "use AsItIs to show what Codex loads in packages/api". Codex doesn't pass the project folder to plugin servers, so the plugin runs `@asitis/mcp@0.5.0` from npm in the folder Codex starts in, and needs `npx` on your `PATH`. It runs `npx --prefix=~/`, so npx never picks up a `node_modules/@asitis/mcp` or an `.npmrc` that the project itself commits. The Claude Code guard hook isn't part of the Codex setup. Remove it with `codex plugin remove asitis@asitis`.
 
 ### Gemini CLI (extension)
 
@@ -360,10 +381,10 @@ Restart Gemini CLI, then run `/asitis:md-lint`, `/asitis:md-loads`, `/asitis:md-
 
 ### VS Code (Copilot agent mode)
 
-[Add the MCP server to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.4.18%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D), or run:
+[Add the MCP server to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.0%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D), or run:
 
 ```bash
-code --add-mcp '{"name":"asitis","type":"stdio","command":"npx","args":["--prefix=~/","-y","@asitis/mcp@0.4.18","--root","${workspaceFolder}"]}'
+code --add-mcp '{"name":"asitis","type":"stdio","command":"npx","args":["--prefix=~/","-y","@asitis/mcp@0.5.0","--root","${workspaceFolder}"]}'
 ```
 
 ### Other MCP clients (Claude Desktop, Cursor, Codex, Gemini CLI)
@@ -379,13 +400,13 @@ Keep `--prefix=~/` in front of `-y`. Without it, npx run inside a project uses t
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
     }
   }
 }
 ```
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC40LjE4IiwiLS1yb290IiwiJHt3b3Jrc3BhY2VGb2xkZXJ9Il19)
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjAiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D)
 
 **Cursor**: `.cursor/mcp.json` in the project (or `~/.cursor/mcp.json`).
 
@@ -394,7 +415,7 @@ Keep `--prefix=~/` in front of `-y`. Without it, npx run inside a project uses t
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -412,7 +433,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
     "asitis": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -423,7 +444,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
 ```toml
 [mcp_servers.asitis]
 command = "npx"
-args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
+args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
 ```
 
 **Gemini CLI**: `.gemini/settings.json` in the project (or `~/.gemini/settings.json`).
@@ -433,7 +454,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.4.18", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -469,14 +490,15 @@ The package also has an `asitis` command for scripts, CI and pre-commit. It lint
 npx -y asitis lint                      # every steering file under the current folder
 npx -y asitis lint CLAUDE.md AGENTS.md  # only these files
 npx -y asitis lint --format sarif > asitis.sarif
-npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes yourself
+npx -y asitis lint --fix-preview=safe | git apply   # apply the safe fixes, from the repo root
 npx -y asitis budget                    # tokens each agent loads every session
 npx -y asitis budget --base main        # how that changed since main, per agent, folder and file
 npx -y asitis loads packages/api        # what each agent loads when it starts in packages/api (--all for every file)
+npx -y asitis why AGENTS.md             # does each agent load this one file, when, and what stops it
 npx -y asitis sends                     # every outside host the agent setup here can send data to
 ```
 
-Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. `asitis lint --help` and `asitis budget --help` list each command's options.
+Formats: `text`, `json`, `sarif` (the standard report format GitHub code scanning reads) and `github` (pull request annotations). With `github`, only errors and warnings become annotations; add `--annotate-notes` to annotate notes as well. It never writes a file; `--fix-preview` prints a diff and you decide whether to apply it. Pipe it to `git apply` from the repo root: in a subfolder git skips the patch without saying so. `asitis lint --help` and `asitis budget --help` list each command's options.
 
 ```text
 $ npx -y asitis lint --include skills
@@ -507,7 +529,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.4.18
+      - uses: Katta041/asitis-agent-tools@v0.5.0
 ```
 
 **pre-commit.** Lints only the staged steering files:
@@ -515,7 +537,7 @@ jobs:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.4.18
+    rev: v0.5.0
     hooks:
       - id: asitis-lint
 ```
@@ -540,7 +562,7 @@ This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit beh
 
 ```text
 $ npx -y asitis sends convex-backend-skill
-asitis sends 0.4.18  convex-backend-skill
+asitis sends 0.5.0  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 
 SENDS DATA OUT
@@ -627,8 +649,8 @@ Eight read-only MCP tools:
 | `read_markdown` | The file text exactly as stored, plus a byte profile: encoding, BOM, CRLF/LF/CR counts, final newline, trailing whitespace, invalid UTF-8 byte ranges, sha256. Pages large files. `as: "base64"` returns the exact bytes. Labels the content as untrusted and summarises hidden characters and comments. |
 | `outline` | ATX and setext headings with line numbers, skipping frontmatter and fenced code. |
 | `lint_steering` | Frontmatter on line 1 and valid YAML; required `name` and `description` for SKILL.md and subagents; unknown keys; length against vendor limits; broken relative links and `@path` imports; zero-width, bidi and other invisible characters; hidden HTML comments that read like instructions; text hidden with inline styles; duplicate and contradictory-looking rules; across files, an AGENTS.md that Claude Code never reads, mirrored files that drift apart, and Codex's shared 32 KiB budget. With no path, lints every steering file in the folder. Applies `.asitisrc.json` and suppression comments. `include: ["skills"]` also scans the scripts in skill folders, and `include: ["config"]` audits `.claude/settings.json` and MCP config files. |
-| `context_budget` | Approximate tokens per file and per tool for what loads every session: Claude Code (CLAUDE.md plus `@imports` up to 4 hops, or AGENTS.md when there is no CLAUDE.md; rules without `paths`; MEMORY.md first 200 lines when you add your memory folder as a second root; the skill and subagent listing), Codex (root AGENTS.md, first 32 KiB), Gemini CLI (GEMINI.md plus imports up to 5 levels), Cursor always-applied rules, Copilot repository instructions, Windsurf and Cline rules. Long lists are cut; totals still count every file. |
-| `load_plan` | What each agent loads when a session starts in a folder (`cwd`), in order: files at launch with their `@imports`, files that load later and when (a subfolder CLAUDE.md on first read, rules on matching files, nested skills), what gets cut (Codex's shared 32 KiB, MEMORY.md 200 lines), what is never read and why, and totals. Each step says whether it rests on vendor docs, a test in the real tool, or an assumption. `tool` picks one agent; 60 steps per agent per call, `offset` pages. Kiro (`tool: kiro`) is included by default only when the project has `.kiro/steering/`. |
+| `context_budget` | Approximate tokens per file and per tool for what loads every session: Claude Code (CLAUDE.md plus `@imports` up to 4 hops, or AGENTS.md when there is no CLAUDE.md; rules without `paths`; MEMORY.md first 200 lines when you add your memory folder as a second root; the skill and subagent listing), Codex (root AGENTS.md, first 32 KiB), Gemini CLI (GEMINI.md plus imports up to 5 levels), Cursor always-applied rules, Copilot (every instruction file it finds, with imports), Windsurf and Cline rules. Long lists are cut; totals still count every file. |
+| `load_plan` | What each agent loads when a session starts in a folder (`cwd`), in order: files at launch with their `@imports`, files that load later and when (a subfolder CLAUDE.md on first read, rules on matching files, nested skills), what gets cut (Codex's shared 32 KiB, MEMORY.md 200 lines), what is never read and why, and totals. Each step says whether it rests on vendor docs, a test in the real tool, or an assumption. `tool` picks one agent; 60 steps per agent per call, `offset` pages. Kiro (`tool: kiro`) is included by default only when the project has `.kiro/steering/`. With `file`, whether each agent loads that one file and what stops it, as in `asitis why`. |
 | `find_steering_files` | Every steering file, grouped by when it loads: every session, on match (`paths`, `globs`, `applyTo`), on invocation (skills, commands, agents, prompts), on demand (nested instruction files), memory. |
 | `sends` | Every outside host the agent setup in the project folder can send data to, with file and line: skills and commands that post data or pipe a download into a shell, hooks and hook scripts that post on every event, remote and unpinned MCP servers, credentials in MCP URLs and permission rules, model gateways and OpenTelemetry exporters that include prompts. Reads markdown, hooks, settings, MCP config and the scripts in skill and hook folders, in the project folder only, and never prints a credential or env value. `all: true` adds plain downloads. Same scan as `asitis sends`; see [`docs/sends.md`](docs/sends.md). |
 | `suggest_fixes` | Fixes for mechanical findings (invisible characters, frontmatter not on line 1, skill name fields, trailing whitespace, a missing final newline, instruction-like HTML comments) as a unified diff, plus the old and new text for each edit. Each fix is marked safe or review. It never writes; your assistant applies the edits you accept. |
@@ -711,7 +733,7 @@ No. There is no write tool and the CLI never writes. `/asitis:md-fix` and `--fix
 Partly, and only when you ask. By default it reads markdown and flags text people cannot see but agents can: hidden comments, invisible and bidirectional characters, styled-away text. With `--include skills` it also inventories what the scripts in a skill folder can do (download and run code, decode payloads, read credentials, send data out, take a skill argument straight into a shell), and with `--include config` it audits hooks, permissions and MCP launchers in `.claude/settings.json` and `.mcp.json`. It is not malware detection; for that, run one of the scanners named under [How it compares](#how-it-compares) as well.
 
 **Why does it say Claude Code skips my AGENTS.md?**
-Claude Code reads AGENTS.md only when there is no CLAUDE.md, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the folder or above it. If you have both, Claude reads the CLAUDE.md alone, even a one-line one, unless it imports the other file. Put `@AGENTS.md` at the top of CLAUDE.md, or make one a symlink to the other. The [agents-md-shadowed](docs/rules/agents-md-shadowed.md) page has the source.
+Claude Code reads AGENTS.md only when there is no CLAUDE.md, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the folder or above it. If you have both, Claude reads the CLAUDE.md alone, even a one-line one, unless it imports the other file. If Claude should follow AGENTS.md too, put `@AGENTS.md` at the top of CLAUDE.md. Only make one a symlink to the other when both say the same thing, because the file you replace is gone. The [agents-md-shadowed](docs/rules/agents-md-shadowed.md) page has the source.
 
 **Will it fail my build on day one?**
 Only on errors: planted invisible or bidirectional characters, hidden comments that ask the agent to ignore instructions, hide something, run a command or reach for secrets, and broken SKILL.md frontmatter. Warnings and notes do not fail the default run. For a repo with existing findings, write a baseline (`asitis lint --format json --write-baseline`) and CI reports only new ones.
@@ -723,7 +745,11 @@ No. They are local estimates at about 4 characters per token for English, not an
 By default, markdown-like files only (`.md`, `.mdc`, `.markdown`, `.mdx`, `.cursorrules`, `.windsurfrules`, `.clinerules`) inside the root you give it, plus `.asitisrc.json` and the patterns in `.gitignore` files. Skill scripts need `--include skills`; `.claude/settings.json` (also in subfolders), plugin and marketplace manifests with the hook and MCP files they load, the MCP config files, the first 4 KB of `<uuid>.jsonl` transcripts, and the `package.json` and Makefile files that `dead-command` checks need `--include config`. `.env*`, `.git/`, `node_modules/` and `~/.claude.json` are refused whatever you pass. Details are under [Security model](#security-model).
 
 **How was it tested?**
-Mostly by running it on public repos and labelling what it reports, with AI help. There's a fixed set of 71 repos that every release has to pass. I also tune against that set, so its score flatters the tool. Repos it has never seen are the fairer test. On 100 of them, 66% of the errors and warnings from 0.4.17 were right in the average repo (95% range 56 to 76). Count all the findings together and it's 86% (70 to 94), but five repos made up two thirds of those, so the first number is closer to what you'll see. 46 of the 100 had no errors or warnings, and 2 had a wrong error. 0.4.18 changes very little here, and I haven't measured it on new repos. A synthetic set of cases scores 100% on precision and recall, and the test suite runs on macOS, Linux and Windows. [CHANGELOG.md](CHANGELOG.md) has the detail.
+Mostly by running it on public repos and labelling what it reports. There's a fixed set of 71 repos that every release has to pass. I also tune against that set, so its score flatters the tool, and repos it has never seen are the fairer test. On 28 December 2026 I ran 0.4.18 and 0.5.0 on 100 public repos I hadn't used before. In the average repo, 71% of what 0.5.0 reports by default was right (95% range 60 to 82), against 69% for 0.4.18. That gap is too small to call an improvement. Counting every finding equally it's 47% for both, because a few repos have a lot of wrong ones. The labels were made by AI readers, two per finding and a third where they disagreed. After measuring, I reworded one sentence of advice; the findings are the same.
+
+What `asitis why` says about Codex, Gemini CLI, Cursor and Copilot comes from their docs and source. I haven't run those four for it. Its Claude Code answers were also tested in real sessions.
+
+A synthetic set of cases scores 100% on precision and recall, and the test suite runs on macOS, Linux and Windows. [CHANGELOG.md](CHANGELOG.md) has the detail.
 
 **Why does it need Node 22.13?**
 The plugin starts the server under Node's permission model (`node --permission`), so the runtime itself denies writes and child processes. That flag is stable from Node 22.13.

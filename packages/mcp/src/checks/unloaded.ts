@@ -73,8 +73,8 @@ const skipPlace = (rel: string): boolean => inNotProjectFolder(rel) || inTestTre
 /** With some second links not followed, a file may load through one of them, so say nothing about it. */
 const sure = (ctx: CheckContext): boolean => !ctx.walk?.aliasCut;
 
-/** The git mv command, or the same in words when a name could mean something to a shell. */
-const renameTo = (from: string, to: string, verb = "Rename"): string => (pasteable(from) && pasteable(to) ? `${verb} it: git mv ${from} ${to}` : `${verb} it to ${dp(to)} with git mv`);
+/** The git mv command, with mv for a file Git doesn't track yet, or the same in words when a name could mean something to a shell. */
+const renameTo = (from: string, to: string, verb = "Rename"): string => (pasteable(from) && pasteable(to) ? `${verb} it: git mv ${from} ${to} (or mv, if Git doesn't track it yet)` : `${verb} it to ${dp(to)} with git mv, or mv if Git doesn't track it yet`);
 
 interface Files {
   /** Every file name known: the walk's list plus the linted docs, root-relative. */
@@ -222,6 +222,32 @@ async function linkedIntoRules(ctx: CheckContext, folder: string, cache: Map<str
   return false;
 }
 
+/** A README or licence at the top of a repository, by name without its extension. */
+const README = /^readme(?:\.[a-z]+)?$/i;
+const LICENCE = /^(?:licen[cs]e|copying|unlicense)(?:[-.][\w.-]+)?$/i;
+
+/**
+ * Folders below a .cursor/ that hold both a README and a licence: another repository copied in whole.
+ * innexar-plat/innexar-usa keeps two rule libraries under .cursor/rules-sources/ this way, 358 findings.
+ */
+function copiedRepos(names: Iterable<string>): Set<string> {
+  const readme = new Set<string>();
+  const licence = new Set<string>();
+  for (const rel of names) {
+    if (!/(?:^|\/)\.cursor\/[^/]+\//.test(rel)) continue;
+    const name = base(rel);
+    if (README.test(name)) readme.add(dir(rel));
+    else if (LICENCE.test(name)) licence.add(dir(rel));
+  }
+  return new Set([...readme].filter((d) => licence.has(d)));
+}
+
+/** The copied repository a folder is in, or null. */
+function copiedRepo(folder: string, repos: ReadonlySet<string>): string | null {
+  for (let d = folder; d; d = dir(d)) if (repos.has(d)) return d;
+  return null;
+}
+
 async function strayMdc(ctx: CheckContext, f: Files): Promise<void> {
   if (!sure(ctx)) return;
   // Files Grok Build reads through a path in .cursor/rules, by where they really are.
@@ -247,20 +273,34 @@ async function strayMdc(ctx: CheckContext, f: Files): Promise<void> {
     else byFolder.set(d, [rel]);
   }
   const cache = new Map<string, string | null>();
+  const repos = byFolder.size ? copiedRepos(ctx.walk?.names ?? f.names) : new Set<string>();
   for (const [folder, files] of [...byFolder].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     if (await linkedIntoRules(ctx, folder, cache)) continue;
     files.sort();
     const cursorDir = /(?:^|\/)\.cursor(?:\/|$)/.exec(folder);
-    const shown = files.length > GROUP_AT ? files.slice(0, 1) : files;
-    for (const rel of shown) {
+    const cursorRoot = cursorDir ? folder.slice(0, cursorDir.index + cursorDir[0].length).replace(/\/$/, "") : null;
+    // A copy whose name is already in .cursor/rules is the source a sync script copies from.
+    const synced = (rel: string): boolean => f.names.has(`.cursor/rules/${base(rel)}`) || (cursorRoot !== null && f.names.has(`${cursorRoot}/rules/${base(rel)}`));
+    const grouped = files.length > GROUP_AT;
+    // One finding speaks for a big folder, on its first file. When that one is a copy, on the first that
+    // isn't, and then only the others that aren't copies are counted.
+    const stray = grouped && synced(files[0]!) ? files.filter((rel) => !synced(rel)) : files;
+    const others = stray.length - 1;
+    const repo = copiedRepo(folder, repos);
+    for (const rel of grouped ? stray.slice(0, 1) : stray) {
       const name = base(rel);
-      // A copy whose name is already in .cursor/rules is the source a sync script copies from.
-      if (f.names.has(`.cursor/rules/${name}`)) continue;
-      const more = files.length > GROUP_AT ? ` (and ${files.length - 1} more .mdc files in ${dp(folder || ".")})` : "";
-      if (cursorDir) {
-        const cursorRoot = folder.slice(0, cursorDir.index + cursorDir[0].length).replace(/\/$/, "");
+      if (synced(rel)) continue;
+      const more = grouped && others > 0 ? ` (and ${others} more .mdc ${others === 1 ? "file" : "files"} in ${dp(folder || ".")})` : "";
+      if (cursorRoot !== null) {
         const target = `${cursorRoot}/rules/${name}`;
-        if (f.names.has(target)) continue;
+        if (repo) {
+          reportAt(ctx, f, rel, fileIssue(rel, {
+            severity: "info",
+            rule: "mdc-outside-rules",
+            message: `${dp(rel)}${more} is never applied, because Grok Build (formerly Cursor) reads .mdc rules only from .cursor/rules/. ${dp(repo)} has its own README and licence, so it looks like a rule library copied in to pick from. To use a rule from it, copy it to ${dp(`${cursorRoot}/rules/`)}`,
+          }));
+          continue;
+        }
         reportAt(ctx, f, rel, fileIssue(rel, {
           severity: "warning",
           rule: "mdc-outside-rules",

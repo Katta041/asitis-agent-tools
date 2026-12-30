@@ -37,7 +37,7 @@ import type { CheckContext, ExtraFile, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
-import { bringsIn, CodexChain, codexFile, countingFiles, dirOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
 import { DOC } from "../load/sources.js";
 
 export interface DriftOptions {
@@ -212,6 +212,9 @@ function pointsToClaudeMd(text: string): boolean {
   return lines.length > 0 && lines.length <= 3 && lines.some((l) => /\bCLAUDE\.md\b/.test(l)) && lines.every((l) => /\bCLAUDE\.md\b/.test(l) || (l.length <= 120 && !/^(?:[-*+]|\d+[.)])\s/.test(l)));
 }
 
+/** The folder of another agent tool, where Claude Code isn't meant to find its instructions. */
+const OTHER_TOOL_DIR = /(?:^|\/)(\.(?:codex|antigravity|gemini|opencode|cursor|windsurf|kiro))\//;
+
 /**
  * Above this line similarity a CLAUDE.md is a near-copy of the AGENTS.md beside it: Claude already
  * gets that content, so "add @AGENTS.md" would load it twice. The 0.3.0 real-repo review found five
@@ -230,22 +233,29 @@ interface ShadowResult {
 /** What the 22 Dec 2026 canary showed for a nested AGENTS.md under a CLAUDE.md (see the top of this file). */
 // github/copilot-cli issue 5762 (open, read 23 December 2026; tested by the reporter on Copilot CLI 1.0.125,
 // no fix in the changelog up to 1.0.129): Copilot CLI reads both files and expands the import, so a
-// CLAUDE.md with @AGENTS.md sends the guide twice. A symlink or an exact copy loads it once.
-const COPILOT_TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762); a symlink avoids that";
+// CLAUDE.md with @AGENTS.md sends the guide twice. A symlink would load it once, but the finding is only made
+// when the two files differ, and then a symlink drops one file's text, so the message doesn't offer it.
+const COPILOT_TWICE = ". Copilot CLI reads both files, so with the import it loads AGENTS.md twice (github/copilot-cli issue 5762)";
 const nestedWhy = (where: string): string => `An @AGENTS.md import in a CLAUDE.md loads only the file it names, and reading a file in ${where} does not load it either (tested 22 Dec 2026, Claude Code 2.1.355).`;
 
 async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[]): Promise<ShadowResult> {
   const result: ShadowResult = { shadowed: new Set(), nearCopies: new Set() };
   // Nested AGENTS.md files with no CLAUDE.md of their own, by the CLAUDE.md above that shadows them.
   const nested = new Map<string, Pending[]>();
+  /** The note for each AGENTS.md in another tool's folder. */
+  const otherTools = new Map<string, string>();
+  /** AGENTS.md files whose fate hangs on a CLAUDE.md that's a link asitis doesn't open. */
+  const unsure = new Map<string, Pending[]>();
+  const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
     // Claude Code memory docs (read 15 November 2026), "When Claude Code reads AGENTS.md": nothing under
     // a .agents/ folder is read, with or without a CLAUDE.md, so a CLAUDE.md is not what hides it.
     if (/(?:^|\/)\.agents\//.test(doc.file.rel)) continue;
+    if (namedInRules(doc.file.rel)) continue; // loads as a rule
     let dir = dirOf(doc.file.rel);
     if (dir === ".claude" || dir.endsWith("/.claude")) dir = dirOf(dir);
-    const counting = await countingFiles(files, dir);
+    const counting = [...(await countingFiles(files, dir)), ...countingRules(ruleDocs, dir)];
     if (!counting.length) continue; // Claude Code reads this AGENTS.md itself
     let unknown = false;
     let covered = false;
@@ -254,11 +264,27 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       if (b === null) unknown = true;
       if (b) { covered = true; break; }
     }
+    const hangs = covered ? null : await hangsOn(files, counting);
+    if (hangs) {
+      // Another tool's folder, or a file that only points to CLAUDE.md: nothing worth a note either way.
+      if (OTHER_TOOL_DIR.test(doc.file.rel) || pointsToClaudeMd(doc.text)) continue;
+      const folders = counting.map((c) => (namedInRules(c) ? scopeOf(c) : dirOf(c).replace(/(?:^|\/)\.claude$/, "")));
+      const from = folders.some((f) => f === "" || f === dir) ? "" : folders.reduce((a, b) => (b.length < a.length ? b : a));
+      const where = from ? ` in a session started in ${dp(from)} or below it` : "";
+      const g = unsure.get(`${where}\0${hangs.unless}`) ?? [];
+      g.push({ path: doc.path, issue: { severity: "info", rule: "agents-md-shadowed", message: `Claude Code skips this AGENTS.md${where} ${hangs.unless}. If Claude should read this one, check that file for a line that imports it. See ${DOC.claudeAgentsMd}`, line: 1 } });
+      unsure.set(`${where}\0${hangs.unless}`, g);
+      continue;
+    }
     if (covered || unknown) continue;
     const onlyLocal = counting.every((c) => c.endsWith("CLAUDE.local.md"));
     const nearest = counting[0]!;
-    let nearestDir = dirOf(nearest);
-    if (nearestDir === ".claude" || nearestDir.endsWith("/.claude")) nearestDir = dirOf(nearestDir);
+    const folderOf = (rel: string): string => (namedInRules(rel) ? scopeOf(rel) : dirOf(rel).replace(/(?:^|\/)\.claude$/, ""));
+    const nearestDir = folderOf(nearest);
+    // What switches it off for every session: a CLAUDE.md at the root or beside it. One in a folder in
+    // between only does for a session started in that folder or below (run with 2.1.357, 28 December 2026).
+    const always = counting.some((c) => folderOf(c) === "" || (folderOf(c) === dir && !namedInRules(c)));
+    const top = counting.map(folderOf).reduce((a, b) => (b.length < a.length ? b : a));
     const importLine = `@${path.posix.relative(dirOf(nearest) || ".", doc.file.rel)}`;
     // A CLAUDE.md higher up loads every session; for a nested AGENTS.md the match is a CLAUDE.md
     // in its own folder, which Claude Code loads when it works there.
@@ -281,7 +307,10 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
     const prose = nearestDir === dir && !!nearestDoc && /\b(?:read|follow|see|refer to|consult|check)\b[^.\n]{0,40}AGENTS\.md/i.test(nearestDoc.text) ? " (mentioning AGENTS.md in a sentence does not load it)" : "";
     const fix = nearestDir === dir ? `Add the line ${importLine} to ${dp(nearest)}${prose}` : `Add a CLAUDE.md next to it with the line @AGENTS.md`;
     const nestedMsg = `Claude Code never loads this AGENTS.md: ${dp(nearest)} sits above it, and a CLAUDE.md in this folder or above switches off the AGENTS.md fallback. ${nestedWhy("this folder")} Add ${dp(join(dir, "CLAUDE.md"))} with the line @AGENTS.md, or make it a symlink to AGENTS.md; Claude Code then loads this file when it reads a file in ${dp(dir)}. See ${DOC.claudeAgentsMd}`;
-    const issue: Issue = onlyLocal
+    const partly = `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}${onlyLocal ? ", for whoever has that file" : ""}. A session started higher up loads it when Claude reads a file in ${dp(dir)}. For both, ${nearestDir === dir ? `add the line ${importLine} to ${dp(nearest)}` : `add ${dp(join(dir, "CLAUDE.md"))} with the line @AGENTS.md, or make it a symlink to AGENTS.md`}. See ${DOC.claudeAgentsMd}`;
+    const issue: Issue = !always
+      ? { severity: "warning", rule: onlyLocal ? "claude-local-hides-agents-md" : "agents-md-shadowed", message: partly, line: 1 }
+      : onlyLocal
       ? {
           severity: "warning",
           rule: "claude-local-hides-agents-md",
@@ -294,20 +323,36 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
+    const other = OTHER_TOOL_DIR.exec(doc.file.rel)?.[1];
     if (nearestDir === dir) {
       ctx.report(doc.path, issue);
       continue;
     }
-    const key = `${issue.rule}\0${nearest}`;
+    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `${always ? `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}` : `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}, and loads it in one started higher up, when Claude reads a file in ${dp(dir)}`}. It's in ${dp(other)}, another tool's folder, so that's probably fine. If Claude should always read it, import it from ${dp(nearest)} with ${importLine}`);
+    const key = `${issue.rule}\0${always ? "" : top}\0${nearest}`;
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
     nested.set(key, g);
   }
+  for (const [key, items] of unsure) {
+    const [where, unless] = key.split("\0") as [string, string];
+    emitGroup(ctx, items, (others) => `Claude Code skips this AGENTS.md and ${others}${where}, each one ${unless}. If Claude should read them, check that file for lines that import them. See ${DOC.claudeAgentsMd}`);
+  }
   for (const [key, items] of nested) {
-    const nearest = key.slice(key.indexOf("\0") + 1);
-    const local = key.startsWith("claude-local-hides-agents-md");
+    const [rule, top, nearest] = key.split("\0") as [string, string, string];
+    // One by one, each of these is a note. A big group is one finding on its first file, and taking files
+    // out of it would move that finding away from the baseline that covers it, so there only when all are.
+    const theirs = items.filter((it) => otherTools.has(it.path));
+    if (theirs.length === items.length || items.length <= GROUP_MAX) {
+      for (const it of theirs) ctx.report(it.path, { ...it.issue, severity: "info", message: otherTools.get(it.path)! }, it.extra);
+      if (theirs.length === items.length) continue;
+      items.splice(0, items.length, ...items.filter((it) => !otherTools.has(it.path)));
+    }
+    const local = rule === "claude-local-hides-agents-md";
     emitGroup(ctx, items, (others) =>
-      local
+      top
+        ? `Claude Code skips this AGENTS.md and ${others} in a session started in ${dp(top)} or below it, because of ${dp(nearest)}${local ? ", for whoever has that file" : ""}. A session started higher up loads each one when Claude reads a file in its folder. For both, add a CLAUDE.md with the line @AGENTS.md next to each. See ${DOC.claudeAgentsMd}`
+        : local
         ? `${dp(nearest)} switches off Claude Code's AGENTS.md fallback, so Claude Code skips this AGENTS.md and ${others} in subfolders for whoever has that file. Add a CLAUDE.md with the line @AGENTS.md next to each, or set Project instructions to claude-md-and-agents-md in /config`
         : `Claude Code never loads this AGENTS.md and ${others} in subfolders: ${dp(nearest)} sits above them, and a CLAUDE.md in a folder or above switches off the AGENTS.md fallback. ${nestedWhy("those folders")} Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md; Claude Code then loads it when it reads a file in that folder. See ${DOC.claudeAgentsMd}`,
     );

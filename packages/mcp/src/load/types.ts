@@ -86,6 +86,17 @@ export interface LoadPlan {
   notes: string[];
   /** Steps for a file an earlier step already stands for (another path to it), left out of the totals. */
   repeats?: ReadonlySet<LoadStep>;
+  // For asitis why (load/why.ts), which asks about one file. Never part of the loads output.
+  /** Claude Code: each skill, command and subagent by real path, with where it sits seen from the start folder and the folders that hold its .claude. */
+  items?: ReadonlyMap<string, ItemPlace>;
+  /** Claude Code: each AGENTS.md it leaves out (real path) and the file that switches it off. */
+  shadowedBy?: ReadonlyMap<string, string>;
+}
+
+export interface ItemPlace {
+  /** "above": above the Git root, where Claude Code stops looking. */
+  at: "yes" | "nested" | "sibling" | "above" | "no";
+  holders: readonly string[];
 }
 
 export interface PlanTotals {
