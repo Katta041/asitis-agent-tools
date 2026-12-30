@@ -21,4 +21,4 @@ The lint rule was added to AGENTS.md in June. Claude Code users never got it.
 One file, imported by the other, cannot drift.
 
 ## Fix
-Replace the copy with an `@AGENTS.md` import, a symlink, or a generator such as rulesync that writes every variant from one source. If both files must exist separately, copy the missing rules across now and pick which file is the source for next time.
+Copy the rules one file lacks into the one you keep, then replace the other with an `@AGENTS.md` import, or use a generator such as rulesync that writes every variant from one source. Only make one a symlink to the other when both say the same thing, because the file you replace is gone. If both files must exist separately, copy the missing rules across now and pick which file is the source for next time.

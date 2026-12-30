@@ -287,13 +287,15 @@ describe("AGENTS.md beside or below a CLAUDE.md that asitis doesn't open", () =>
   });
   test("a file only the unopened one could import: no flat No", async () => {
     for (const name of [...NAMES, "AGENTS.md"]) for (const to of [OUT, ".rules"]) {
-      const cwd = at({ ".rules": "@docs/a.md\n", "docs/a.md": "A.\n", ".cursor/rules/x.mdc": "X.\n" }, { [name]: to }, { "team.md": "Team.\n" });
+      const cwd = at({ ".rules": "@docs/a.md\n", "docs/a.md": "A.\n", ".cursor/rules/x.mdc": "X.\n", "GEMINI.md": "G.\n" }, { [name]: to }, { "team.md": "Team.\n" });
       const plain = await report(cwd, "docs/a.md");
       expect(plain.headline, name).toContain(`${name} is a link to`);
       expect(plain.headline, name).toMatch(/can't tell/);
-      const rule = row(await report(cwd, ".cursor/rules/x.mdc"));
+      const rule = row(await report(cwd, "GEMINI.md"));
       expect(rule.answer, name).toBe("depends");
       expect(rule.detail, name).toMatch(/Claude Code doesn't read this kind of file/);
+      // No import brings in a .mdc file under its own name (2.1.357, 30 December 2026).
+      expect(row(await report(cwd, ".cursor/rules/x.mdc")).answer, name).toBe("no");
     }
     // One that isn't above the start folder or below it can't load in that session.
     const far = at({ ".rules": "x\n", "docs/a.md": "A.\n", "b/x.ts": "" }, { "a/CLAUDE.md": ".rules" });

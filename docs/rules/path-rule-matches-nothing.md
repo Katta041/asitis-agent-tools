@@ -4,13 +4,15 @@
 |---|---|---|---|---|
 | drift | warning, varies (see below) | several files or the folder layout | no | yes |
 
-Severity: warning; a note for a Kiro fileMatchPattern, because the Kiro docs do not say what the pattern is relative to, for folders git ignores or a submodule that is not checked out, and for a Cursor rule read by path.
+Severity: warning; a note for a Kiro fileMatchPattern, because the Kiro docs do not say what the pattern is relative to, for a Cursor or Copilot pattern without a slash that only fits files below the root, for folders git ignores or a submodule that is not checked out, and for a Cursor rule read by path.
 
 ## What it catches
 
 A rule's paths, globs, applyTo or fileMatchPattern match no file in the project.
 
 A Claude Code rule with `paths`, a Cursor rule with `globs` or a Copilot instructions file with `applyTo` whose patterns match no file in the project. These files load only for matching files, so this one doesn't load now. It usually happens after a folder is renamed. Only runs when the whole folder is linted, and only for patterns that name a folder. It stays quiet when the folder walk was cut short, when a pattern points into a folder AsItIs does not walk (such as `node_modules` or `dist`), and for extension-only patterns like `**/*.py`: a language pack with nothing to match is harmless. On a sparse checkout, files that are not checked out count as missing. It is a note when git ignores every folder the patterns name, since those files may exist on your machine, when the patterns point into a git submodule that isn't checked out, and when a Cursor rule's `globs` only name the rule file itself and another loaded rule tells the agent to read it.
+
+It's also a note for a Cursor or Copilot pattern without a slash, such as `*.py`, when every file it fits is below the root. Both vendors' docs (read 30 December 2026) say such a pattern is for the root folder only. I haven't run either tool to check.
 
 Kiro steering files with `inclusion: fileMatch` are checked the same way through `fileMatchPattern`. The [Kiro steering docs](https://kiro.dev/docs/steering/) do not say what the pattern is relative to, so it is tried from the folder that holds `.kiro` and from the project root, and reported only when neither matches. For Kiro it is a note, not a warning, until the anchoring is confirmed against the tool. A pattern wrapped in braces, such as `{src/**/*.{ts,tsx}}`, is read without the outer braces.
 
@@ -50,7 +52,7 @@ paths:
 
 ## How to fix
 
-Point the pattern at the files it is meant for. A pattern with no slash, like `*.sql`, matches that file name in any folder; one with a slash in the middle is relative to the folder that holds `.claude` (Claude Code), `.cursor` (Cursor) or the workspace root (Copilot).
+Point the pattern at the files it is meant for. In Claude Code a pattern with no slash, like `*.sql`, matches that file name in any folder. For Cursor and Copilot write `**/*.sql` to get that, since their docs say `*.sql` is for the root folder only. One with a slash in the middle is relative to the folder that holds `.claude` (Claude Code), `.cursor` (Cursor) or the workspace root (Copilot).
 
 ## Suppress or configure
 

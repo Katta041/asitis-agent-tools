@@ -38,7 +38,9 @@ import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
 import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { RuleImports } from "../load/rule-imports.js";
 import { DOC } from "../load/sources.js";
+import { ifImported, unreadBy, unreadImports } from "../load/unread.js";
 
 export interface DriftOptions {
   /**
@@ -242,10 +244,13 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
   const result: ShadowResult = { shadowed: new Set(), nearCopies: new Set() };
   // Nested AGENTS.md files with no CLAUDE.md of their own, by the CLAUDE.md above that shadows them.
   const nested = new Map<string, Pending[]>();
+  /** For those groups, what goes in front when a file asitis doesn't open could import them. */
+  const maybe = new Map<string, string>();
   /** The note for each AGENTS.md in another tool's folder. */
   const otherTools = new Map<string, string>();
   /** AGENTS.md files whose fate hangs on a CLAUDE.md that's a link asitis doesn't open. */
   const unsure = new Map<string, Pending[]>();
+  const ruleImports = new RuleImports(files, ctx.sandbox, ctx.docs, ctx.deadline);
   const ruleDocs = ctx.docs.filter((d) => namedInRules(d.file.rel));
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) return result;
@@ -264,6 +269,8 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       if (b === null) unknown = true;
       if (b) { covered = true; break; }
     }
+    const rules = covered ? [] : await ruleImports.rulesFor(dir);
+    if (await ruleImports.bring(rules, doc)) covered = true;
     const hangs = covered ? null : await hangsOn(files, counting);
     if (hangs) {
       // Another tool's folder, or a file that only points to CLAUDE.md: nothing worth a note either way.
@@ -323,16 +330,20 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
           message: nearestDir === dir ? `Claude Code skips this AGENTS.md because ${dp(nearest)} exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ${fix}, or set Project instructions to claude-md-and-agents-md in /config${dir === "" ? COPILOT_TWICE : ""}` : nestedMsg,
           line: 1,
         };
+    const unread = await unreadImports(files, [...counting, ...rules]);
+    const lead = (what: string): string => (unread.length ? `Unless ${ifImported(unread, what)} (${unreadBy(unread)}), ` : "");
+    issue.message = lead("it") + issue.message;
     const other = OTHER_TOOL_DIR.exec(doc.file.rel)?.[1];
     if (nearestDir === dir) {
       ctx.report(doc.path, issue);
       continue;
     }
-    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `${always ? `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}` : `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}, and loads it in one started higher up, when Claude reads a file in ${dp(dir)}`}. It's in ${dp(other)}, another tool's folder, so that's probably fine. If Claude should always read it, import it from ${dp(nearest)} with ${importLine}`);
+    if (other && issue.rule === "agents-md-shadowed") otherTools.set(doc.path, `${lead("it")}${always ? `Claude Code doesn't load this AGENTS.md, because of ${dp(nearest)}` : `Claude Code skips this AGENTS.md in a session started in ${dp(top)} or below it, because of ${dp(nearest)}, and loads it in one started higher up, when Claude reads a file in ${dp(dir)}`}. It's in ${dp(other)}, another tool's folder, so that's probably fine. If Claude should always read it, import it from ${dp(nearest)} with ${importLine}`);
     const key = `${issue.rule}\0${always ? "" : top}\0${nearest}`;
     const g = nested.get(key) ?? [];
     g.push({ path: doc.path, issue });
     nested.set(key, g);
+    maybe.set(key, lead("them"));
   }
   for (const [key, items] of unsure) {
     const [where, unless] = key.split("\0") as [string, string];
@@ -349,12 +360,12 @@ async function checkShadowed(ctx: CheckContext, files: Files, agentsDocs: Doc[])
       items.splice(0, items.length, ...items.filter((it) => !otherTools.has(it.path)));
     }
     const local = rule === "claude-local-hides-agents-md";
-    emitGroup(ctx, items, (others) =>
+    emitGroup(ctx, items, (others) => maybe.get(key)! + (
       top
         ? `Claude Code skips this AGENTS.md and ${others} in a session started in ${dp(top)} or below it, because of ${dp(nearest)}${local ? ", for whoever has that file" : ""}. A session started higher up loads each one when Claude reads a file in its folder. For both, add a CLAUDE.md with the line @AGENTS.md next to each. See ${DOC.claudeAgentsMd}`
         : local
         ? `${dp(nearest)} switches off Claude Code's AGENTS.md fallback, so Claude Code skips this AGENTS.md and ${others} in subfolders for whoever has that file. Add a CLAUDE.md with the line @AGENTS.md next to each, or set Project instructions to claude-md-and-agents-md in /config`
-        : `Claude Code never loads this AGENTS.md and ${others} in subfolders: ${dp(nearest)} sits above them, and a CLAUDE.md in a folder or above switches off the AGENTS.md fallback. ${nestedWhy("those folders")} Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md; Claude Code then loads it when it reads a file in that folder. See ${DOC.claudeAgentsMd}`,
+        : `Claude Code never loads this AGENTS.md and ${others} in subfolders: ${dp(nearest)} sits above them, and a CLAUDE.md in a folder or above switches off the AGENTS.md fallback. ${nestedWhy("those folders")} Next to each, add a CLAUDE.md with the line @AGENTS.md, or make that CLAUDE.md a symlink to AGENTS.md; Claude Code then loads it when it reads a file in that folder. See ${DOC.claudeAgentsMd}`),
     );
   }
   return result;
@@ -566,7 +577,7 @@ function checkPairs(ctx: CheckContext, files: Files, members: Member[], opts: Dr
           const n = unique.length === 1 ? "1 line here is" : `${fmt(unique.length)} lines here are`;
           const fix =
             nearCopy && claudeSide && agentsSide
-              ? `${dp(claudeSide.doc.path)} is a near-copy of ${dp(agentsSide.doc.path)}: replace it with the single line @AGENTS.md (plus anything only Claude needs) or a symlink to AGENTS.md, so there is one file to keep up to date`
+              ? `${dp(claudeSide.doc.path)} is a near-copy of ${dp(agentsSide.doc.path)}: copy what's missing into ${dp(agentsSide.doc.path)}, then replace ${dp(claudeSide.doc.path)} with the line @${path.posix.relative(dirOf(claudeSide.doc.file.rel) || ".", agentsSide.doc.file.rel)} (plus anything only Claude needs), so there is one file to keep up to date`
               : "Copy them across or delete the stale copies, so every agent gets the same instructions";
           ctx.report(side.doc.path, {
             severity: "info",
