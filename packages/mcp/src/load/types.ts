@@ -91,6 +91,16 @@ export interface LoadPlan {
   items?: ReadonlyMap<string, ItemPlace>;
   /** Claude Code: each AGENTS.md it leaves out (real path) and the file that switches it off. */
   shadowedBy?: ReadonlyMap<string, string>;
+  /** Claude Code: files it imports and asitis doesn't open, whose own imports it follows. */
+  unread?: readonly UnreadImport[];
+}
+
+export interface UnreadImport {
+  rel: string;
+  /** The file that imports it. */
+  by: string;
+  /** Loads only once external imports are allowed. */
+  waits?: true;
 }
 
 export interface ItemPlace {

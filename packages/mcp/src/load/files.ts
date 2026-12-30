@@ -293,6 +293,8 @@ export interface ImportHit {
   via?: string[];
   /** The parsed file, when it was read. */
   doc?: Doc;
+  /** The name in the @import, for a file asitis doesn't open. */
+  written?: string;
   /** Display path of the real imported file (root-relative POSIX in the primary root), when found. */
   rel?: string;
 }
@@ -357,6 +359,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
         note: secret ? "WARNING: a secrets or settings file is imported into context; estimated from size, not read" : "not markdown; estimated from file size, not read",
         depth,
         via,
+        written: read || want,
         rel: sandbox.display(probe.real),
       });
       continue;

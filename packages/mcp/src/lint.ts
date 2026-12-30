@@ -457,7 +457,7 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const inDefaultFolder = own || (/(?:^|\/)instructions\//.test(doc.file.rel) && !notProjectInstructions(doc.file.rel));
     // Frontmatter that can't be read has its own error. When a key is there, this would name the wrong problem.
     const unread = !data && fm.problems.length > 0 && hasKeyLine(doc, /^(?:applyTo|description)\s*:/);
-    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so nothing says when to use this file. Copilot's docs don't say what happens then, and VS Code's older Local harness waits for you to attach it by hand. Add applyTo with a glob, such as '**' for every file");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {
@@ -1836,7 +1836,7 @@ const MAX_CHAIN_FILES = 100;
  * Extensions Claude Code 2.1.312 loads through an import; anything else ("@figures/plot.png") is
  * skipped as a non-text file, so whether it exists does not matter.
  */
-const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
+export const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
 /** Template placeholders in an imported file: "@epics/[current-epic]/EPIC.md", "@docs/001-xxx.md", "@<file>.md". */
 const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
 
