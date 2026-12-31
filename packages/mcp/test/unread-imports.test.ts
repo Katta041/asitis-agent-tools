@@ -137,15 +137,17 @@ test("zed's layout: no note on the AGENTS.md that is CLAUDE.md's file, one on do
 
 describe("Cursor and Copilot patterns without a slash", () => {
   const files = (g: string): Record<string, string> => ({ ".cursor/rules/a.mdc": `---\nglobs: "${g}"\n---\nx\n`, ".github/instructions/a.instructions.md": `---\napplyTo: "${g}"\n---\nx\n`, "src/a.py": "", "src/b.py": "" });
-  test.each(["*.py", "a.py", "*.{py,pyi}", "*.py,lib/**"])("%s fits files below the root only: a note from lint, as why and loads count it", async (g) => {
+  test.each(["*.py", "a.py", "*.{py,pyi}", "*.py,lib/**"])("%s fits files below the root only: a note from lint, as why and loads count it for Cursor and for Copilot's docs", async (g) => {
     const cwd = repo(files(g));
     const f = await lint(cwd, "path-rule-matches-nothing");
     expect(f.map((x) => [x.path, x.severity])).toEqual([[".cursor/rules/a.mdc", "note"], [".github/instructions/a.instructions.md", "note"]]);
     expect(f[0]!.message).toMatch(/where Cursor's docs say it looks.*Write '\*\*\/[^/']+' if/);
-    expect(f[1]!.message).toMatch(/where Copilot's docs say it looks/);
-    for (const [tool, file] of [["cursor", ".cursor/rules/a.mdc"], ["copilot", ".github/instructions/a.instructions.md"]] as const) {
-      expect((await json<Why>(cwd, ["why", file, "--tool", tool])).agents[0]!.answer, tool).toBe("not-now");
-    }
+    // Copilot CLI 1.0.129 was run and matches the name at any depth. The docs' tables, which is all there is for VS Code, say root only.
+    expect(f[1]!.message).toMatch(/Copilot CLI 1\.0\.129 applies applyTo .* at any depth \(tested\).*GitHub's and VS Code's docs say a pattern without a slash is for the root folder only.*Write '\*\*\/[^/']+' if/);
+    expect((await json<Why>(cwd, ["why", ".cursor/rules/a.mdc", "--tool", "cursor"])).agents[0]!.answer).toBe("not-now");
+    const copilot = (await json<Why>(cwd, ["why", ".github/instructions/a.instructions.md", "--tool", "copilot"])).agents[0]! as unknown as { answer: string; otherSurfaces: Array<{ answer: string }> };
+    expect(copilot.answer).toBe("later");
+    expect(copilot.otherSurfaces[0]!.answer).toBe("not-now");
   });
   test("nothing for one that fits at the root, at any depth, or nowhere", async () => {
     for (const [g, more] of [["*.py", { "x.py": "" }], ["**/*.py", {}], ["*.go", {}], ["**", {}]] as Array<[string, Record<string, string>]>) {
@@ -160,7 +162,8 @@ describe("Cursor and Copilot patterns without a slash", () => {
 test("missing-applyTo doesn't state what the older Local harness does as if it were all of VS Code", async () => {
   const f = await lint(repo({ ".github/instructions/a.instructions.md": "x\n" }), "missing-applyTo");
   expect(f).toHaveLength(1);
-  expect(f[0]!.message).toMatch(/Copilot's docs don't say.*older Local harness/);
+  expect(f[0]!.message).toMatch(/Copilot CLI 1\.0\.129 sends the whole file in every session \(tested\), while VS Code's docs say there is no default pattern/);
+  expect(f[0]!.message).not.toMatch(/attach/);
 });
 
 describe("an AGENTS.md that a rule imports isn't skipped", () => {

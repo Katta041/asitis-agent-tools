@@ -18,13 +18,13 @@ on-read (not counted) file packages/api/src/db/CLAUDE.md [documented]
 on-read (not counted) file packages/web/AGENTS.md [documented]
 
 ## copilot from (root)
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-on-read (not counted) file packages/api/CLAUDE.md [assumed]
-on-read (not counted) import packages/api/api-guide.md depth 1 [assumed]
-on-read (not counted) file packages/web/AGENTS.md [documented]
-on-read (not counted) file packages/web/CLAUDE.md [assumed]
-on-read (not counted) file packages/api/src/db/CLAUDE.md [assumed]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+on-read (not counted) file packages/api/CLAUDE.md [canary]
+on-read (not counted) import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/web/AGENTS.md [canary]
+on-read (not counted) file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from (root)
 launch file CLAUDE.md [documented]
@@ -54,13 +54,13 @@ skipped packages/web/CLAUDE.md: in packages/web, outside the opened folder [assu
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/api
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-launch file packages/api/CLAUDE.md [assumed]
-launch import packages/api/api-guide.md depth 1 [assumed]
-on-read (not counted) file packages/api/src/db/CLAUDE.md [assumed]
-skipped packages/web/AGENTS.md: in packages/web, which is not the start folder, above it or below it [documented]
-skipped packages/web/CLAUDE.md: in packages/web, which is not the start folder, above it or below it [documented]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+launch file packages/api/CLAUDE.md [canary]
+launch import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/web/AGENTS.md [canary]
+on-read (not counted) file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from packages/api
 launch file CLAUDE.md [documented]
@@ -90,12 +90,13 @@ skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, outside the opene
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/web/src
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-launch file packages/web/AGENTS.md [documented]
-launch file packages/web/CLAUDE.md [assumed]
-skipped packages/api/CLAUDE.md: in packages/api, which is not the start folder, above it or below it [documented]
-skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, which is not the start folder, above it or below it [documented]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+launch file packages/web/AGENTS.md [canary]
+launch file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/CLAUDE.md [canary]
+on-read (not counted) import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from packages/web/src
 launch file CLAUDE.md [documented]

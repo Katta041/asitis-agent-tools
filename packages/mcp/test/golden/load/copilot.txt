@@ -14,13 +14,14 @@ launch (not counted) file AGENTS.md [assumed]
 on-read (not counted) file pkg/AGENTS.md [documented]
 
 ## copilot from (root)
-launch file .github/copilot-instructions.md [documented]
-launch file AGENTS.md [documented]
-launch file CLAUDE.md [assumed]
-launch (not counted) file .github/instructions/manual.instructions.md [assumed]
-on-read (not counted) file pkg/AGENTS.md [documented]
-on-match (not counted) file .github/instructions/none.instructions.md matches 0 [documented]
-on-match (not counted) file .github/instructions/py.instructions.md matches 1 [documented]
+launch file .github/copilot-instructions.md [canary]
+launch file AGENTS.md [canary]
+launch file CLAUDE.md [canary]
+launch file .github/instructions/manual.instructions.md [canary]
+launch listing Table of path-scoped instruction files (2 files) [canary]
+on-read (not counted) file pkg/AGENTS.md [canary]
+on-match (not counted) file .github/instructions/none.instructions.md matches 0 [canary]
+on-match (not counted) file .github/instructions/py.instructions.md matches 1 [canary]
 skipped docs/stray.instructions.md: not in a .github/instructions folder, where Copilot looks for these (chat.instructionsFilesLocations can add folders in VS Code) [documented]
 
 ## grok-tui from (root)
@@ -45,13 +46,14 @@ skipped CLAUDE.md: in the project root, outside the opened folder [assumed]
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from pkg
-launch file .github/copilot-instructions.md [documented]
-launch file AGENTS.md [documented]
-launch file CLAUDE.md [assumed]
-launch file pkg/AGENTS.md [documented]
-launch (not counted) file .github/instructions/manual.instructions.md [assumed]
-on-match (not counted) file .github/instructions/none.instructions.md matches 0 [documented]
-on-match (not counted) file .github/instructions/py.instructions.md matches 1 [documented]
+launch file .github/copilot-instructions.md [canary]
+launch file AGENTS.md [canary]
+launch file CLAUDE.md [canary]
+launch file pkg/AGENTS.md [canary]
+launch file .github/instructions/manual.instructions.md [canary]
+launch listing Table of path-scoped instruction files (2 files) [canary]
+on-match (not counted) file .github/instructions/none.instructions.md matches 0 [canary]
+on-match (not counted) file .github/instructions/py.instructions.md matches 1 [canary]
 skipped docs/stray.instructions.md: not in a .github/instructions folder, where Copilot looks for these (chat.instructionsFilesLocations can add folders in VS Code) [documented]
 
 ## grok-tui from pkg

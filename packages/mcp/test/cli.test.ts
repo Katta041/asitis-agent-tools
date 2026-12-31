@@ -385,7 +385,8 @@ describe("budget", () => {
   test("whole folder", () => {
     const r = cli(["budget", "--root", FIXTURE_REPO]);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/^Loaded at the start of every session \(local estimates, largest first\): Claude Code /);
+    // Copilot comes first in this fixture since its table of path-scoped files is counted (48 tokens).
+    expect(r.out).toMatch(/^Loaded at the start of every session \(local estimates, largest first\): Copilot \d+ tokens, Claude Code \d+ tokens, /);
     expect(r.out).toContain("\nClaude Code: about ");
   });
   test("one file, json", () => {

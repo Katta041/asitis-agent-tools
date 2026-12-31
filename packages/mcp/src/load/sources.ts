@@ -131,6 +131,15 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     date: "2026-12-31",
     confirmed: ["git-root", "no-git", "chain", "override", "empty", "chain-budget", "below-cwd", "name-case", "link-unopened", "project-config"],
   },
+  {
+    // The real copilot binary against a scripted model on localhost, reading the requests it sends: 134
+    // hand-written cases run three times each and 1,000 random repos. What each id covers is at the top of
+    // copilot.ts. VS Code and the cloud agent were not run.
+    tool: "copilot",
+    version: "CLI 1.0.129 (headless, macOS)",
+    date: "2026-12-31",
+    confirmed: ["launch-chain", "nested", "imports", "rule", "rule-nested", "no-applyTo", "applyTo", "exclude-agent", "between", "table", "no-git", "above-root"],
+  },
 ];
 
 export interface Behaviour {

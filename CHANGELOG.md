@@ -38,6 +38,33 @@ I ran Codex CLI 0.179.0 (`codex exec`, macOS) on 2,000 made-up repos and 59 publ
 - An AGENTS.md whose first 32 KiB is blank no longer counts, and one asitis can't read is named instead of left out.
 - `why` in the Claude Code plugin failed in a project that isn't a Git repository, because it looked for a `.git` above a folder it may not read.
 
+I ran Copilot CLI 1.0.129 (headless `-p`, macOS, a scripted model) on 134 hand-written cases and 1,000 made-up repos and compared what it sent with what asitis said. 0.5.1 agreed on 74 of the cases and on every file in 572 of the repos. This build agrees on 127 and on all 1,000. VS Code and the cloud agent weren't run, and neither were interactive mode or Linux.
+
+Copilot's `budget` total goes up where a repo has `.github/instructions` or `.claude/rules` files. Over 1,065 public repos it rose in 60 (median +146 tokens, 1.3% over the whole set) and fell in none. The biggest was microsoft/vscode, 4,051 to 20,035, mostly from instruction files with no `applyTo`. `budget --base` compares both sides with the same build, so it shows no change by itself.
+
+### Added
+- `why` and `loads` give a second Copilot answer where the docs for VS Code and the cloud agent say something else than Copilot CLI did: a `.github/instructions` file with no `applyTo`, a pattern with no slash when that changes which files match, and frontmatter that isn't valid YAML. Everywhere else there's still one Copilot row. In JSON it's `otherSurfaces` on the `copilot` entry of `why` and `elsewhere` on a step of `loads`; nothing existing changed.
+- `loads` and `budget` count the table Copilot CLI puts in every session, one row for each path-scoped file.
+
+### Changed
+- Copilot answers I tested say so, with the version, instead of "assumed". That covers CLAUDE.md, GEMINI.md, `.claude/CLAUDE.md` and `.claude/rules`.
+- Later files are worded as loading "when the agent views a file". In Copilot CLI an edit, a search or a shell `cat` doesn't load them.
+- `missing-applyTo` says what each product does: Copilot CLI sends the file in every session, VS Code's docs say it isn't applied by itself. Same findings, still a warning.
+- The `path-rule-matches-nothing` note for `applyTo: "*.py"` says Copilot CLI matches it at any depth, while GitHub's and VS Code's docs say the root folder only. Still a note. Cursor's is unchanged.
+- `frontmatter-yaml` is a warning, not an error, for `applyTo: **/*.ts` without quotes in a `.instructions.md`. Copilot CLI reads it anyway; nobody has checked VS Code.
+
+### Fixed
+- A `.github/instructions` file with no `applyTo` was "can't tell" and counted as 0 tokens. Copilot CLI sends it whole at launch, so it counts.
+- `applyTo: "**"`, `"**/*"` and `"*"` (and the same in `paths`) load at launch, not on the first matching file.
+- A pattern with no slash matched in the root folder only. Copilot CLI matches the name at any depth, compares case, treats `./x` as `x`, and matches nothing for a pattern that starts with `/`. `!pattern` is counted now too.
+- Started in a subfolder: sibling folders were "not loaded" (they load when the agent views a file there), and the rules of a folder between the Git root and the start folder were listed as loading (they never do).
+- A nested `.claude/CLAUDE.md`, such as `pkg/web/.claude/CLAUDE.md`, was missing from `loads`.
+- With no Git repository, Copilot CLI reads the start folder only. `loads` counted the folders above it.
+- Patterns in a nested `.github/instructions` or `.claude/rules` count from the Git root, not from that folder.
+- Two instruction files count once only when their bytes are the same. asitis ignored a trailing newline, and counted an AGENTS.md and a GEMINI.md with the same `@import` once though the import expands in one of them only.
+- `excludeAgent: "coding-agent"` drops the file like `cloud-agent` does, in `.claude/rules` too. `applyTo` wins over `paths` in both folders, and `paths` works in a `.instructions.md`.
+- Imports are followed 8 files deep, not 5, up to 64 files and 524,288 bytes for one instruction file.
+
 ## [0.5.1] - 2026-12-31
 
 Bug fixes. `why`, `loads` and `budget` got some Claude Code imports wrong, and five rules had false alarms in a few repos. Most projects will see the same findings as before: on 200 public repos I hadn't used, 2 of 1,179 went away and 2 were new. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.

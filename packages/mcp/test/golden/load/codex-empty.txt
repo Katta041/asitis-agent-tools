@@ -8,7 +8,7 @@ skipped AGENTS.md: empty; Codex skips empty files [canary]
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
+launch file AGENTS.md [canary]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]

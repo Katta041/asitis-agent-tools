@@ -9,9 +9,9 @@ on-read (not counted) file pkg/GEMINI.md [documented]
 on-read (not counted) file pkg/deep/GEMINI.md [documented]
 
 ## copilot from (root)
-launch file GEMINI.md [assumed]
-on-read (not counted) file pkg/GEMINI.md [assumed]
-on-read (not counted) file pkg/deep/GEMINI.md [assumed]
+launch file GEMINI.md [canary]
+on-read (not counted) file pkg/GEMINI.md [canary]
+on-read (not counted) file pkg/deep/GEMINI.md [canary]
 
 ## gemini-cli from pkg
 launch file GEMINI.md [documented]
@@ -24,6 +24,6 @@ launch file pkg/GEMINI.md [documented]
 on-read (not counted) file pkg/deep/GEMINI.md [documented]
 
 ## copilot from pkg
-launch file GEMINI.md [assumed]
-launch file pkg/GEMINI.md [assumed]
-on-read (not counted) file pkg/deep/GEMINI.md [assumed]
+launch file GEMINI.md [canary]
+launch file pkg/GEMINI.md [canary]
+on-read (not counted) file pkg/deep/GEMINI.md [canary]
