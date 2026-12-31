@@ -12,7 +12,7 @@ A Copilot `*.instructions.md` file with neither `applyTo` nor `description` in i
 
 ## Why it matters
 
-VS Code uses such a file only when you attach it by hand.
+Copilot's docs don't say when such a file loads. VS Code's older Local harness uses it only when you attach it by hand.
 
 ## Bad example
 
@@ -22,7 +22,7 @@ VS Code uses such a file only when you attach it by hand.
 - Use Vitest, not Jest.
 - One `describe` per exported function.
 ```
-Saved as `.github/instructions/testing.instructions.md`. VS Code only uses it when a person attaches it to a chat by hand, so the conventions are never applied automatically.
+Saved as `.github/instructions/testing.instructions.md`. Copilot's docs don't say when a file like this loads, and VS Code's older Local harness only uses it when a person attaches it to a chat by hand, so don't count on the conventions being applied.
 
 ## Good example
 
@@ -40,7 +40,7 @@ description: Testing conventions for the Vitest suites
 
 ## How to fix
 
-Add `applyTo` with a glob relative to the workspace root (`**` for every file) so the instructions attach when matching files are edited, or `description` so the agent can pick the file up when the task matches. Both is best.
+Add `applyTo` with a glob relative to the workspace root (`**` for every file) so the instructions attach when matching files are edited, and a `description` so the older Local harness in VS Code can pick the file up when the task matches. A `description` alone passes this check, but Copilot's docs only describe matching by `applyTo`.
 
 ## Suppress or configure
 

@@ -298,6 +298,9 @@ function hasKeyLine(doc: Doc, key: RegExp): boolean {
   return false;
 }
 
+/** Folders whose files Claude Code loads by name. */
+const CLAUDE_OWN = /(?:^|\/)\.claude\/(?:rules|skills|commands|agents)\//;
+
 function checkFrontmatter(doc: Doc, c: Collector): void {
   const fm = doc.frontmatter;
   // No tool reads frontmatter in .cursorrules: Cursor puts the whole file in the prompt as text.
@@ -307,6 +310,11 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     // Other tools read skills, some with a strict parser. Commands, subagents and rules under .claude/
     // are Claude Code's own, and it reads this one, so there it is a note.
     const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill";
+    // Claude Code reads past a BOM in a rule, skill, command and subagent (run on 2.1.357), so in its own folders there's nothing broken.
+    if (p.rule === "frontmatter-bom" && CLAUDE_OWN.test(doc.file.rel)) {
+      c.add("info", p.rule, "A byte order mark (BOM) comes before the opening ---. Claude Code reads this file anyway; another tool may not, so save it as UTF-8 without BOM if one ignores it", p.line);
+      continue;
+    }
     c.add(own ? "info" : soft ? "warning" : "error", p.rule, p.message, p.line);
   }
   const kind = doc.kind.kind;
@@ -457,7 +465,7 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const inDefaultFolder = own || (/(?:^|\/)instructions\//.test(doc.file.rel) && !notProjectInstructions(doc.file.rel));
     // Frontmatter that can't be read has its own error. When a key is there, this would name the wrong problem.
     const unread = !data && fm.problems.length > 0 && hasKeyLine(doc, /^(?:applyTo|description)\s*:/);
-    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so VS Code uses this file only when you attach it manually. Add applyTo (a glob) or a description");
+    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so nothing says when to use this file. Copilot's docs don't say what happens then, and VS Code's older Local harness waits for you to attach it by hand. Add applyTo with a glob, such as '**' for every file");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {
@@ -1692,7 +1700,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   for (const im of imports) {
     if (agents && !(importIsSurelyFile(im) && /\.[A-Za-z0-9]{1,10}$/.test(im.path))) continue;
     if (im.path.startsWith("~")) {
-      c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
+      c.add(sharedNote(im.path, doc) ? "info" : "warning", "import-outside-root", `${q("@" + im.path, 200)} imports from your home folder. Claude Code asks for approval of external imports; teammates will not have this file`, im.line);
       continue;
     }
     if (TS_ALIAS.test(im.path) && /[A-Za-z]{2}/.test(doc.lines.line(im.line - 1).replace(/@\/[\w/-]*/g, ""))) continue;
@@ -1722,11 +1730,14 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
         im.line,
       );
     } else if (probe.state === "outside") {
-      c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
+      const slip = await oneUpTooMany(im.path, doc, sandbox);
+      if (slip) c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} climbs out of the project, but ${q(slip, 200)} is at the top of it. There is one ../ too many`, im.line);
+      else if (sharedNote(im.path, doc)) c.add("info", "import-outside-root", `${q("@" + im.path, 200)} is outside this folder, so it wasn't checked. Claude Code asks before loading it, and \`claude -p\` leaves it out unless someone has approved it. Fine if everyone who uses this repo has that file`, im.line);
+      else c.add("warning", "import-outside-root", `${q("@" + im.path, 200)} resolves outside the allowed folder; Claude Code shows an approval dialog for external imports`, im.line);
     } else {
-      const why = await notLoadedAsWritten(im, want, tool, dir, sandbox);
+      const why = await notLoadedAsWritten(im, want, tool, dir, sandbox, probe.file);
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
-      else if (probe.real) loaded.push({ im, real: probe.real });
+      else if (probe.real && (tool !== "claude" || loadsByImport(importTarget(im, tool) || want))) loaded.push({ im, real: probe.real });
     }
   }
   if (loaded.length) await checkImportChains(doc, loaded, tool, sandbox, c);
@@ -1759,6 +1770,27 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
 }
 const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
 
+/** The file at the top of the project that an import missed by climbing exactly one folder past it, or null. A file at the top can only climb out on purpose. */
+async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise<string | null> {
+  const parts = target.replace(/^\.\//, "").split("/");
+  const ups = parts.findIndex((p) => p !== "..");
+  const depth = doc.file.rel.split("/").length - 1;
+  if (depth < 1 || ups !== depth + 1) return null;
+  const rest = parts.slice(ups).join("/");
+  return (await sandbox.probe(rest, doc.file.root.real)).state === "ok" ? rest : null;
+}
+/**
+ * Whether an import from outside the project is a markdown file shared on purpose: @~/.claude/prefs.md, or
+ * @../shared/ORG.md in a folder next to the project or one level above that. The file isn't opened, so a dot
+ * folder, a system folder and a longer climb stay a warning.
+ */
+function sharedNote(target: string, doc: Doc): boolean {
+  if (!/\.md$/i.test(target)) return false;
+  if (target.startsWith("~")) return /^~\/\.claude\/(?!.*\.\.\/)/.test(target);
+  const m = /^(?:\.\/)?((?:\.\.\/)+)(?!.*\.\.\/)(?!(?:etc|proc|sys|dev|root|run|var|private)\/)(.*)$/.exec(target);
+  if (!m || /(?:^|\/)\.(?!claude\/)/.test(m[2]!)) return false;
+  return m[1]!.length / 3 <= doc.file.rel.split("/").length + 1;
+}
 /**
  * "@/routes", "@/": the TypeScript and Vite alias for the source folder, written in a sentence. Read as an
  * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and
@@ -1783,6 +1815,12 @@ async function importsInHtmlBlocks(doc: Doc, agents: boolean, dir: string, sandb
     if (/[<>{}]/.test(im.path) || im.path.startsWith("~")) continue;
     const want = importIntent(im, "claude");
     if (!want || (await sandbox.probe(want, dir)).state !== "ok") continue;
+    // Out of the block x.mdc wouldn't load either, so say that, and nothing about a picture.
+    if (!loadsByImport(importTarget(im, "claude") || want)) {
+      const why = await notLoadedAsWritten(im, want, "claude", dir, sandbox);
+      if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
+      continue;
+    }
     let top = im.line - 1;
     while (top > 0 && html[top - 1]) top--;
     const tag = doc.lines.line(top).trim().slice(0, 40);
@@ -1818,14 +1856,21 @@ async function checkKiroRefs(doc: Doc, sandbox: Sandbox, c: Collector): Promise<
 
 const TOOL_NAME = { claude: "Claude Code", gemini: "Gemini CLI" } as const;
 
+/** Markdown by a name Claude Code doesn't load through an import. */
+const OTHER_MARKDOWN = /\.(?:mdc|mdx|markdown)$/i;
+
 /** Why an import whose file exists still loads nothing, or null when it loads. */
-async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox): Promise<string | null> {
+async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox, file = true): Promise<string | null> {
   const read = importTarget(im, tool);
   if (read === null) {
     return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.355)" : ""}. Take it out of the parentheses or put a space on both sides`;
   }
-  if (read === want || read === "") return null;
-  if ((await sandbox.probe(read, dir)).state !== "missing") return null;
+  if (read === "") return null;
+  if (read === want || (await sandbox.probe(read, dir)).state !== "missing") {
+    // Only for markdown by another name: whoever imports a picture hardly expects text from it.
+    if (tool !== "claude" || !file || !OTHER_MARKDOWN.test(read)) return null;
+    return `${TOOL_NAME[tool]} doesn't load an import whose name ends in ${path.posix.extname(read)} (checked in Claude Code 2.1.357). Import a .md file instead. If the file has to keep its name, a link to it with a name ending in .md loads`;
+  }
   const extra = read.slice(want.length);
   return `${TOOL_NAME[tool]} reads the path as ${q(read, 200)}, with the ${q(extra, 20)} on the end, and no file has that name. Put a space before the ${q(extra, 20)} or drop it`;
 }
@@ -1833,10 +1878,12 @@ async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | 
 /** Imported files opened per linted file when following import chains. */
 const MAX_CHAIN_FILES = 100;
 /**
- * Extensions Claude Code 2.1.312 loads through an import; anything else ("@figures/plot.png") is
+ * Extensions Claude Code loads through an import (2.1.312, and 48 of them tried again in 2.1.357); anything else ("@figures/plot.png") is
  * skipped as a non-text file, so whether it exists does not matter.
  */
 const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
+/** Whether Claude Code loads an import written with this name. The name decides, not the file a link leads to (2.1.357, 30 December 2026). */
+export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name);
 /** Template placeholders in an imported file: "@epics/[current-epic]/EPIC.md", "@docs/001-xxx.md", "@<file>.md". */
 const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
 
@@ -1878,12 +1925,15 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
     if (IMPORT_KINDS.includes(child.kind.kind)) return;
     const childDir = path.dirname(child.file.real);
     for (const im of importsOf(child, tool)) {
-      if (!importIsSurelyFile(im) || !IMPORTED_TEXT.test(im.path) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
+      const other = tool === "claude" && OTHER_MARKDOWN.test(importIntent(im, tool));
+      if (!importIsSurelyFile(im) || !(other || IMPORTED_TEXT.test(im.path)) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
       const want = importIntent(im, tool);
       if (!want) continue;
       const label = q([...chain, `@${want}`].join(" -> "), 300);
       const where = `${child.path} line ${im.line}`;
       const probe = await sandbox.probe(want, childDir);
+      // Whether x.mdx is there or not, it never loads. Said only when it is: a doc may name one in passing.
+      if (other && !probe.file) continue;
       if (probe.state === "missing") {
         if (await optionalImport(want, childDir, sandbox)) c.add("info", "broken-import", `${label}: ${optionalMessage("the last file")}`, topLine);
         else c.add("warning", "broken-import", `${label}: the last file does not exist (imported at ${where}), so that part of the instructions never loads. Fix the path there or remove the import`, topLine);

@@ -16,7 +16,7 @@ import { APP_SKILL_NAME, lintDoc, maybeAppSkill, readsAsRule, type Issue, type L
 import { UserError, type Sandbox } from "./paths.js";
 import { categoryOf } from "./rules/registry.js";
 import { redact } from "./redact.js";
-import { importsOf } from "./load/files.js";
+import { importTargets } from "./load/files.js";
 import { inTestFolder } from "./places.js";
 import { INVISIBLE_NAMES, isVariationSelector } from "./scan.js";
 
@@ -768,8 +768,15 @@ const COMPONENT_TAG = /^<[a-z][\w.-]{0,60}(?:\s[^<>]{0,300})?>$/;
 /** An attribution line in italics that every file of a set ends with: "*Part of [X](...): ... MIT.*". */
 const FOOTER = /^([*_])(?:part of|maintained by|made by|made with|built by|built with|copyright|licensed under|\u00a9) [^\n]{0,380}\1$/;
 
-/** A list item, a fence or a table row: what a lead-in line introduces. */
-const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\|)/;
+/** A line that is only a path in backticks, a pointer like LINK_ONLY. A script (`./scripts/publish.sh`) is a command, so it is still compared. */
+const PATH_ONLY = /^`(?!\.{0,2}\/)(?![^`]{0,600}\.(?:sh|bash|zsh|ps1|bat|cmd)`)[^`\s]{1,300}\/[^`\s]{1,300}`[.:]?$/;
+/** A nested list item of up to three plain words ("  - Cross-reference related rules"): a heading in a checklist. Latin letters only, since a whole Chinese sentence has no spaces. */
+const SHORT_SUBITEM = /^\s{2,}[-*+]\s+[\p{Script=Latin}-]{1,40}(?: [\p{Script=Latin}-]{1,40}){0,2}$/u;
+/** Has a letter or digit. A row of ==== or ---- used as a divider has none. */
+const HAS_WORD = /[\p{L}\p{N}]/u;
+
+/** A list item, a fence, a table row or an @import: what a lead-in line introduces. */
+const INTRODUCES = /^\s*(?:[-*+]\s|\d+[.)]\s|```|~~~|\||@[\w.~/])/;
 /**
  * What a lead-in line at i introduces, or null when it introduces nothing: the next non-blank line
  * within three, and for a fence the first line inside it.
@@ -806,9 +813,8 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
   // A file a CLAUDE.md @-imports loads with it.
   for (const d of docs) {
     if (groups.get(d) !== "claude-code" || d.kind.kind !== "claude-md") continue;
-    const dir = path.posix.dirname(d.file.rel);
-    for (const im of importsOf(d, "claude")) {
-      const target = byRel.get(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, im.path)));
+    for (const t of importTargets(d)) {
+      const target = byRel.get(t);
       if (target && !groups.has(target)) groups.set(target, "claude-code");
     }
   }
@@ -824,12 +830,13 @@ function crossFileChecks(docs: Doc[], results: LintResult[]): void {
       const len = d.lines.end(i) - d.lines.start(i);
       if (len < 20 || len > 400) continue;
       const norm = d.lines.line(i).toLowerCase().replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim();
-      if (norm.length < 20 || norm.startsWith("#") || norm.startsWith("|")) continue;
+      if (norm.length < 20 || norm.startsWith("#") || norm.startsWith("|") || !HAS_WORD.test(norm)) continue;
       // Boilerplate that rule files repeat by design is not a rule: a bold label ("**Impact:
       // CRITICAL**") unless it reads as an instruction, and a line that is only a link or a
       // "Reference: [blog](...)" pointer (0.3.0 real-repo review: 23 of 29 hits in one repo).
       if (BOLD_ONLY.test(norm) && !readsAsRule(norm)) continue;
-      if (LINK_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
+      if (LINK_ONLY.test(norm) || PATH_ONLY.test(norm) || FOOTER.test(norm) || COMPONENT_TAG.test(norm)) continue;
+      if (!readsAsRule(norm) && SHORT_SUBITEM.test(d.lines.line(i))) continue;
       const prev = seen.get(norm);
       if (prev && prev.path !== d.path) {
         if (sharedLeadIn(norm, d, i, prev.next)) continue;

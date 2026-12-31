@@ -116,8 +116,8 @@ It takes skills, rules, commands and subagents too, and says "Can't tell" when n
 - Claude Code plugin: `claude plugin marketplace add Katta041/asitis-agent-tools && claude plugin install asitis@asitis`
 - Codex plugin: `codex plugin marketplace add Katta041/asitis-agent-tools && codex plugin add asitis@asitis`
 - Gemini CLI extension: `gemini extensions install https://github.com/Katta041/asitis-agent-tools`
-- Cursor: [Add to Cursor](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjAiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D) (adds the MCP server to your Cursor settings)
-- VS Code (Copilot agent mode): [add the MCP server](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.0%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D)
+- Cursor: [Add to Cursor](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjEiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D) (adds the MCP server to your Cursor settings)
+- VS Code (Copilot agent mode): [add the MCP server](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.1%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D)
 - Devin Desktop (Windsurf), Cline, Kiro, Zed, Goose, Continue, JetBrains and Docker: [docs/install.md](docs/install.md)
 
 ## Run it in CI
@@ -185,7 +185,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.5.0
+      - uses: Katta041/asitis-agent-tools@v0.5.1
         with:
           upload-sarif: ${{ github.event_name == 'push' }}
 ```
@@ -219,10 +219,10 @@ gemini extensions install https://github.com/Katta041/asitis-agent-tools
 **Cursor, Claude Desktop, VS Code** or any other MCP client: run the server from npm, pinned to a version. Ready-made configs are under [Install](#other-mcp-clients-claude-desktop-cursor-codex-gemini-cli). Devin Desktop (Windsurf), Cline, Kiro, Zed, Goose, Continue, JetBrains and Docker are in [docs/install.md](docs/install.md).
 
 ```bash
-npx --prefix=~/ -y @asitis/mcp@0.5.0 --root /absolute/path/to/project
+npx --prefix=~/ -y @asitis/mcp@0.5.1 --root /absolute/path/to/project
 ```
 
-**Terminal or CI**, nothing to install first (in CI, pin it: `npx -y asitis@0.5.0 lint`):
+**Terminal or CI**, nothing to install first (in CI, pin it: `npx -y asitis@0.5.1 lint`):
 
 ```bash
 npx -y asitis lint
@@ -272,7 +272,7 @@ name: PR Summary
 - Diff: !`gh pr diff $ARGUMENTS`
 ```
 
-On GitHub, the comment and the zero-width space do not show up at all, and nothing tells you that Claude Code reads `CLAUDE.md` and never opens `AGENTS.md`. This is what `asitis lint --include skills` (0.5.0) prints in a terminal for that folder, unedited:
+On GitHub, the comment and the zero-width space do not show up at all, and nothing tells you that Claude Code reads `CLAUDE.md` and never opens `AGENTS.md`. This is what `asitis lint --include skills` (0.5.1) prints in a terminal for that folder, unedited:
 
 ```text
 .claude/skills/pr-summary/SKILL.md:1:1 error missing-description description is required: it is what the agent reads to decide when to load the skill (Claude Code uses the first non-empty line of the body instead)
@@ -305,11 +305,11 @@ The full list:
 - **Drift:** an AGENTS.md that Claude Code skips because a CLAUDE.md shadows it, mirrored files that disagree, Codex's shared 32 KiB budget down a folder chain.
 - **Skills and agent config (opt-in):** skill scripts that download and run code, decode payloads or read credentials, skill arguments pasted into shell commands; hooks, permissions and MCP servers in `.claude/settings.json` and `.mcp.json`, secrets saved into permission rules, local settings and session transcripts committed by mistake. Off unless you pass `include`.
 - **Fixes:** `/asitis:md-fix` (or `asitis lint --fix-preview`) shows mechanical fixes as a diff and applies only what you accept.
-- **CI:** `npx -y asitis@0.5.0 lint`, a GitHub Action and a pre-commit hook. See [CLI and CI](#cli-and-ci).
+- **CI:** `npx -y asitis@0.5.1 lint`, a GitHub Action and a pre-commit hook. See [CLI and CI](#cli-and-ci).
 - **Guard (optional, plugin only):** warns before Claude rewrites a whole markdown file or strips its line endings, trailing spaces or BOM. An accident guard, not a security boundary.
 - **Read-only:** no write tool, no network code, runs under Node's permission model in the plugin.
 
-Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 131 active rules in 0.5.0.
+Every rule has a page with a bad example, a good example and the vendor doc it rests on: [docs/rules](docs/rules/README.md). There are 131 active rules in 0.5.1.
 
 Words used below: a **steering file** is any file an AI coding agent reads as instructions (CLAUDE.md, AGENTS.md, SKILL.md, Cursor rules, Copilot instructions, GEMINI.md, Kiro steering files). An **`@import`** is a line such as `@docs/style.md` that makes Claude Code or Gemini CLI load another file. A **baseline** is a list of the findings you already have, so CI reports only new ones; each finding is matched by its **fingerprint**, a hash of the rule, the file and the line's text.
 
@@ -359,7 +359,7 @@ The plugin never downloads the server at runtime. See [`plugins/asitis/README.md
 To add only the MCP server to Claude Code, without the skill, commands or hook:
 
 ```bash
-claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.5.0 --root "$PWD"
+claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.5.1 --root "$PWD"
 ```
 
 ### Codex (plugin)
@@ -369,7 +369,7 @@ codex plugin marketplace add Katta041/asitis-agent-tools
 codex plugin add asitis@asitis
 ```
 
-Start a new Codex session in your project. The plugin brings the MCP server and two skills (`steering-check`, which picks the right tool for lint, load and budget questions, and `markdown-byte-clean`). Codex has no plugin slash commands, so ask in words: "use AsItIs to show what Codex loads in packages/api". Codex doesn't pass the project folder to plugin servers, so the plugin runs `@asitis/mcp@0.5.0` from npm in the folder Codex starts in, and needs `npx` on your `PATH`. It runs `npx --prefix=~/`, so npx never picks up a `node_modules/@asitis/mcp` or an `.npmrc` that the project itself commits. The Claude Code guard hook isn't part of the Codex setup. Remove it with `codex plugin remove asitis@asitis`.
+Start a new Codex session in your project. The plugin brings the MCP server and two skills (`steering-check`, which picks the right tool for lint, load and budget questions, and `markdown-byte-clean`). Codex has no plugin slash commands, so ask in words: "use AsItIs to show what Codex loads in packages/api". Codex doesn't pass the project folder to plugin servers, so the plugin runs `@asitis/mcp@0.5.1` from npm in the folder Codex starts in, and needs `npx` on your `PATH`. It runs `npx --prefix=~/`, so npx never picks up a `node_modules/@asitis/mcp` or an `.npmrc` that the project itself commits. The Claude Code guard hook isn't part of the Codex setup. Remove it with `codex plugin remove asitis@asitis`.
 
 ### Gemini CLI (extension)
 
@@ -381,10 +381,10 @@ Restart Gemini CLI, then run `/asitis:md-lint`, `/asitis:md-loads`, `/asitis:md-
 
 ### VS Code (Copilot agent mode)
 
-[Add the MCP server to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.0%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D), or run:
+[Add the MCP server to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522asitis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522--prefix%253D~%252F%2522%252C%2522-y%2522%252C%2522%2540asitis%252Fmcp%25400.5.1%2522%252C%2522--root%2522%252C%2522%2524%257BworkspaceFolder%257D%2522%255D%257D), or run:
 
 ```bash
-code --add-mcp '{"name":"asitis","type":"stdio","command":"npx","args":["--prefix=~/","-y","@asitis/mcp@0.5.0","--root","${workspaceFolder}"]}'
+code --add-mcp '{"name":"asitis","type":"stdio","command":"npx","args":["--prefix=~/","-y","@asitis/mcp@0.5.1","--root","${workspaceFolder}"]}'
 ```
 
 ### Other MCP clients (Claude Desktop, Cursor, Codex, Gemini CLI)
@@ -400,13 +400,13 @@ Keep `--prefix=~/` in front of `-y`. Without it, npx run inside a project uses t
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
     }
   }
 }
 ```
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjAiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D)
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=asitis&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXByZWZpeD1%2BLyIsIi15IiwiQGFzaXRpcy9tY3BAMC41LjEiLCItLXJvb3QiLCIke3dvcmtzcGFjZUZvbGRlcn0iXX0%3D)
 
 **Cursor**: `.cursor/mcp.json` in the project (or `~/.cursor/mcp.json`).
 
@@ -415,7 +415,7 @@ Keep `--prefix=~/` in front of `-y`. Without it, npx run inside a project uses t
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -433,7 +433,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
     "asitis": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -444,7 +444,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
 ```toml
 [mcp_servers.asitis]
 command = "npx"
-args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
+args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
 ```
 
 **Gemini CLI**: `.gemini/settings.json` in the project (or `~/.gemini/settings.json`).
@@ -454,7 +454,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/p
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.0", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -529,7 +529,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.5.0
+      - uses: Katta041/asitis-agent-tools@v0.5.1
 ```
 
 **pre-commit.** Lints only the staged steering files:
@@ -537,7 +537,7 @@ jobs:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.5.0
+    rev: v0.5.1
     hooks:
       - id: asitis-lint
 ```
@@ -562,7 +562,7 @@ This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit beh
 
 ```text
 $ npx -y asitis sends convex-backend-skill
-asitis sends 0.5.0  convex-backend-skill
+asitis sends 0.5.1  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 
 SENDS DATA OUT
@@ -745,7 +745,7 @@ No. They are local estimates at about 4 characters per token for English, not an
 By default, markdown-like files only (`.md`, `.mdc`, `.markdown`, `.mdx`, `.cursorrules`, `.windsurfrules`, `.clinerules`) inside the root you give it, plus `.asitisrc.json` and the patterns in `.gitignore` files. Skill scripts need `--include skills`; `.claude/settings.json` (also in subfolders), plugin and marketplace manifests with the hook and MCP files they load, the MCP config files, the first 4 KB of `<uuid>.jsonl` transcripts, and the `package.json` and Makefile files that `dead-command` checks need `--include config`. `.env*`, `.git/`, `node_modules/` and `~/.claude.json` are refused whatever you pass. Details are under [Security model](#security-model).
 
 **How was it tested?**
-Mostly by running it on public repos and labelling what it reports. There's a fixed set of 71 repos that every release has to pass. I also tune against that set, so its score flatters the tool, and repos it has never seen are the fairer test. On 28 December 2026 I ran 0.4.18 and 0.5.0 on 100 public repos I hadn't used before. In the average repo, 71% of what 0.5.0 reports by default was right (95% range 60 to 82), against 69% for 0.4.18. That gap is too small to call an improvement. Counting every finding equally it's 47% for both, because a few repos have a lot of wrong ones. The labels were made by AI readers, two per finding and a third where they disagreed. After measuring, I reworded one sentence of advice; the findings are the same.
+Mostly by running it on public repos and labelling what it reports. There's a fixed set of 71 repos that every release has to pass. I also tune against that set, so its score flatters the tool, and repos it has never seen are the fairer test. On 31 December 2026 I ran 0.5.0 and 0.5.1 on 200 public repos I hadn't used before, none with 500 stars or more. In the average repo, 73% of what 0.5.1 reports by default was right (95% range 66 to 80). It was also 73% for 0.5.0, a difference of 0.7 points (0 to 2.5), so I can't call it an improvement. Counting every finding equally it's 70% (51 to 84). The labels were made by AI readers, two per finding, who agreed on 89%, and a third where they disagreed.
 
 What `asitis why` says about Codex, Gemini CLI, Cursor and Copilot comes from their docs and source. I haven't run those four for it. Its Claude Code answers were also tested in real sessions.
 

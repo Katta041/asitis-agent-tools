@@ -82,8 +82,9 @@ import {
   type ImportHit, docTokens } from "./files.js";
 import { claudePaths, deadWords } from "./claude-paths.js";
 import { countClaude } from "./match.js";
+import { ifImported, unreadBy, unreadNames } from "./unread.js";
 import { behaviour, DOC } from "./sources.js";
-import type { Cut, ItemPlace, LoadPlan, LoadStep, SkippedFile, Trigger } from "./types.js";
+import type { Cut, ItemPlace, LoadPlan, LoadStep, SkippedFile, Trigger, UnreadImport } from "./types.js";
 
 const TOOL = "claude-code";
 const fmt = (x: number): string => x.toLocaleString("en-US");
@@ -139,6 +140,14 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
   // Imports whose file sits outside the start folder, and imports reached through one, wait for the
   // external-imports approval. From the project root nothing in the project is outside.
   const external: string[] = [];
+  /** Files that load through an import and that asitis doesn't open: what they import in turn is unknown. */
+  const unread: UnreadImport[] = [];
+  const refused = new Map<string, { by: string; ending: string }>();
+  /** Entries and warnings that say nothing imports an AGENTS.md, for when one of those could. */
+  const shadowed: Array<{ entry: SkippedFile; warning?: number }> = [];
+  /** Warnings that an AGENTS.md is ignored, and the files a rule brings in at launch: one of those isn't ignored. */
+  const ignored: Array<{ real: string; warning: number }> = [];
+  const byRule = new Set<string>();
   const approvalNote = "outside the start folder: Claude Code asks you to approve external imports the first time, once per project. Until you say yes it does not load, and if you say no it stays off. claude -p never asks, so there it loads only if you approved it in an interactive session before";
   const pushImports = (hits: ImportHit[], trigger: Trigger, when: string, scope: string, counted: boolean, onDemand: boolean): void => {
     const b = behaviour(TOOL, "imports", "documented", DOC.claudeImports);
@@ -150,6 +159,9 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       const wait = (depth > 1 && gated[depth - 1] === true) || outside;
       gated[depth] = wait;
       if (outside && kind === "import") external.push(h.path);
+      const by = h.via?.at(-1)?.replace(/ \(symlink to [^\n]*\)$/, "") ?? "";
+      if (h.refused && !refused.has(h.refused.real)) refused.set(h.refused.real, { by, ending: h.refused.ending });
+      if (kind === "import" && h.unread && depth < VENDOR.importMaxHops) unread.push({ rel: h.path, by, ...(wait ? { waits: true as const } : {}) });
       const tokens = h.tokens;
       if (onDemand && h.doc && !wait) {
         const w = onDemandLimit(stripBlockComments(h.doc), h.path);
@@ -245,6 +257,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       const dot = (await files.hasFile(join(d, ".claude"), "AGENTS.md")) ? await files.doc(join(d, ".claude/AGENTS.md")) : null;
       if (dot && !seen.has(dot.file.real) && !(await viaRule(dot))) shadowedBy.set(dot.file.real, switches.find((c) => scopeOf(c) === d) ?? switches[switches.length - 1]!);
       if (dot && shadowedBy.has(dot.file.real)) skipped.push({ path: dot.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : "a CLAUDE.md in the start folder or above switches off the AGENTS.md fallback, and no CLAUDE.md imports it", ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+      if (dot && shadowedBy.has(dot.file.real) && !hangs) shadowed.push({ entry: skipped.at(-1)! });
       const rel = join(d, "AGENTS.md");
       const agents = (await files.hasFile(d, "AGENTS.md")) ? await files.doc(rel) : null;
       if (!agents || seen.has(agents.file.real) || (await viaRule(agents))) continue;
@@ -252,6 +265,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       shadowedBy.set(agents.file.real, by);
       if (hangs) {
         warnings.push(`Claude Code skips ${dp(agents.path)} here ${hangs.unless}, so ${dp(agents.path)} isn't counted`);
+        ignored.push({ real: agents.file.real, warning: warnings.length - 1 });
         skipped.push({ path: agents.path, reason: `Claude Code skips it ${hangs.unless}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
         continue;
       }
@@ -263,7 +277,9 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
           ? "Claude Code ignores AGENTS.md here: there is a CLAUDE.md and it does not import AGENTS.md. Add the line @AGENTS.md to CLAUDE.md if both should share instructions"
           : `Claude Code ignores ${agents.path} here: there is a CLAUDE.md in this folder or above and none imports it. Add the line @AGENTS.md to a CLAUDE.md next to it if both should share instructions`;
       warnings.push(msg);
+      ignored.push({ real: agents.file.real, warning: warnings.length - 1 });
       skipped.push({ path: agents.path, reason: `${by} switches off the AGENTS.md fallback, and ${onlyLocal || namedInRules(by) ? "it does not import AGENTS.md" : "no CLAUDE.md imports it"}`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+      shadowed.push({ entry: skipped.at(-1)!, warning: warnings.length - 1 });
     }
   }
 
@@ -305,11 +321,13 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       }
       if (!scoped && onChain) {
         seen.add(d.file.real);
+        byRule.add(d.file.real);
         const id = scope === "" ? "rules-no-paths-launch" : "ancestor-rules-launch";
         const b = behaviour(TOOL, id, scope === "" ? "documented" : "assumed", DOC.claudeRules);
         steps.push({ path: d.path, kind: "file", trigger: "launch", when: launchWhen, tokens: bodyTokens(d, true), scope, counted: true, ...b, note: claudeOf(d).how === "unsure" ? "counted as a rule without paths; its frontmatter isn't valid YAML, and asitis can't say whether Claude Code reads paths from it" : claudeOf(d).data["paths"] ? "rule whose paths hold nothing back, so it loads every session" : "rule without paths, so it loads every session" });
         const hits = await expandImports(sandbox, d, seen, 1, deadline);
         pushImports(hits, "launch", launchWhen, scope, true, false);
+        for (const h of hits) if (h.doc) byRule.add(h.doc.file.real);
         warnings.push(...missingImportWarnings(hits));
         continue;
       }
@@ -346,6 +364,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
       });
       if (never) seen.add(d.file.real);
       const hits = await expandImports(sandbox, d, seen, 1, deadline);
+      if (onChain) for (const h of hits) if (h.doc) byRule.add(h.doc.file.real);
       pushImports(hits, onChain ? "launch" : "on-read", onChain ? launchWhen : readWhen(scope), scope, onChain, !onChain);
       warnings.push(...missingImportWarnings(hits));
       continue;
@@ -487,6 +506,7 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
           if (!imported) shadowedBy.set(d.file.real, above[0]!);
           const hangs = imported ? null : await hangsOn(files, above);
           if (!imported) skipped.push({ path: d.path, reason: hangs ? `Claude Code skips it ${hangs.unless}` : own ? `Claude Code reads the CLAUDE.md in ${scope} instead` : `${above[0]} switches off the AGENTS.md fallback for this folder`, ...behaviour(TOOL, "agents-md-shadowed", "documented", DOC.claudeAgentsMd) });
+          if (!imported && !hangs) shadowed.push({ entry: skipped.at(-1)! });
           continue;
         }
       }
@@ -525,18 +545,29 @@ export async function planClaude(ctx: LoadContext, cwd: string): Promise<LoadPla
     steps.push({ path: d.path, kind: "file", trigger: "on-invoke", when: rootFile ? "only when /code-review or Code Review runs" : `only when /code-review or Code Review looks at a change under ${scope}`, tokens: docTokens(d), scope, counted: false, basis: "documented", source: DOC.claudeReviewMd, note: rootFile ? "review instructions" : "subfolder review instructions" });
   }
 
+  if (unread.length) {
+    const names = unreadNames(unread);
+    for (const { entry, warning } of shadowed) {
+      entry.reason += `. ${names} could import it: ${unreadBy(unread)}`;
+      if (warning !== undefined) warnings[warning] = warnings[warning]!.replace(" here: ", ` here, unless ${ifImported(unread, "it")}: `);
+    }
+    const one = unread.length === 1;
+    warnings.push(`${unreadNames(unread, "and")} ${one ? "is" : "are"} imported by ${new Set(unread.map((u) => u.by)).size === 1 ? dp(unread[0]!.by) : "files that load"}, and asitis doesn't open ${one ? "it" : "them"}. Claude Code follows the imports in ${one ? "it" : "them"} too, so anything ${one ? "it brings" : "they bring"} in is missing here`);
+  }
+
   if (external.length) {
     const first = external.slice(0, 3).join(", ");
     const one = external.length === 1;
     warnings.push(`${external.length === 1 ? "1 import points" : `${external.length} imports point`} outside ${where(cwd)} (${first}${external.length > 3 ? ", ..." : ""}). Claude Code loads ${one ? "it" : "them"} only after you approve external imports, which it asks once per project in an interactive session; claude -p never asks, so in scripts and CI ${one ? "it loads" : "they load"} only if someone already said yes. Start Claude higher up, or move ${one ? "the file" : "the files"} inside ${where(cwd)}`);
   }
 
+  const wrong = new Set(ignored.filter((i) => byRule.has(i.real)).map((i) => i.warning));
   const notes = [
     ...(external.length ? ["Your answer to Claude Code's external-imports question is stored in your own Claude Code config, which AsItIs does not read, so those imports are listed as waiting for it."] : []),
     "Files above the project folder and in your home folder (~/.claude/CLAUDE.md, personal skills, plugins) are not shown.",
     "claudeMdExcludes and the Project instructions setting live in settings files AsItIs does not read; this assumes the defaults.",
   ];
-  return { tool: TOOL, cwd, steps, skipped, warnings, notes, items: new Map([...items].map(([real, x]) => [real, { at: x.at, holders: x.holders }])), shadowedBy };
+  return { tool: TOOL, cwd, steps, skipped, warnings: warnings.filter((_, i) => !wrong.has(i)), notes, items: new Map([...items].map(([real, x]) => [real, { at: x.at, holders: x.holders }])), shadowedBy, unread, refused };
 }
 
 /** For tests and the text view: the folder part of a display path. */

@@ -18,12 +18,14 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, scopeOf, stripBlockComments, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
 import { COPILOT_LIST, COPILOT_UNSURE } from "./copilot.js";
 import { GEMINI_TRUST } from "./gemini.js";
 import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
 import { htmlBlockMask } from "../scan.js";
 import { countMatches } from "./match.js";
+import { ifImported, unreadBy, unreadNames } from "./unread.js";
+import { loadsByImport } from "../lint.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
 import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
@@ -180,7 +182,8 @@ function inMarkup(ctx: LoadContext, p: LoadPlan, t: Target): string | null {
       // Inside a block such as <div> or <p> nothing is followed, except after a comment that ends on the line.
       html ??= htmlBlockMask(d.lines, d.fence);
       if (d.fence[li] || (html[li] && !/^ {0,3}<!--/.test(d.lines.line(li)))) continue;
-      if (targets.includes(path.posix.normalize(join(dirOf(d.file.linkTarget ?? d.file.rel), (m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/[._]+$/, ""))))) return d.file.rel;
+      const named = (m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/[._]+$/, "");
+      if (loadsByImport(named) && targets.includes(path.posix.normalize(join(dirOf(d.file.linkTarget ?? d.file.rel), named)))) return d.file.rel;
     }
   }
   return null;
@@ -222,12 +225,22 @@ async function unopenedLoaded(ctx: LoadContext, p: LoadPlan): Promise<{ rel: str
   return null;
 }
 
+/** What loads and could import more than asitis sees: a link it doesn't open, or a file like r.txt that one it read imports. */
+async function couldImport(ctx: LoadContext, p: LoadPlan): Promise<{ names: string; imports: string; because: string; link?: string; waits?: boolean } | null> {
+  const u = await unopenedLoaded(ctx, p);
+  if (u) return { names: dp(u.rel), imports: `${dp(u.rel)} imports it`, because: `a link to ${u.to}, and asitis doesn't open it`, link: u.rel };
+  const us = p.unread ?? [];
+  return us.length ? { names: unreadNames(us), imports: ifImported(us, "it"), because: unreadBy(us), waits: us.every((x) => x.waits) } : null;
+}
+
 /** Turns "nothing loads it" into "depends" when a file asitis doesn't open could import it. */
 async function orImported(ctx: LoadContext, p: LoadPlan, t: Target, v: Verdict): Promise<Verdict> {
   if (p.tool !== "claude-code" || v.importer || (v.answer !== "no" && v.answer !== "unknown") || (t.doc && nothingToLoad(t.doc))) return v;
-  const u = await unopenedLoaded(ctx, p);
-  if (!u || (await ctx.files.real(u.rel)) === t.real) return v;
-  return { ...depends(`only if ${dp(u.rel)} imports it. That's a link to ${u.to}, and asitis doesn't open it. Without an import, ${v.answer === "no" ? `it's a no: ${v.detail}` : `${v.detail}`}`, "tested", TESTED), maybe: true };
+  // No import brings in a .mdc or .mdx file by its own name.
+  if (!loadsByImport(baseOf(t.rel))) return v;
+  const u = await couldImport(ctx, p);
+  if (!u || (u.link !== undefined && (await ctx.files.real(u.link)) === t.real)) return v;
+  return { ...depends(`only if ${u.imports}${u.waits ? " and you allow external imports" : ""}. ${u.link !== undefined ? "That's " : ""}${u.because}. Without an import, ${v.answer === "no" ? `it's a no: ${v.detail}` : `${v.detail}`}`, "tested", TESTED), maybe: true };
 }
 
 async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind, v: Verdict | null): Promise<Verdict | null> {
@@ -360,6 +373,8 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
     else if (s) v = no(esc(s.reason, 300), ground(s.basis), s.source);
   }
   if (p.tool === "claude-code") v = await claudeExtra(ctx, p, t, kind, v);
+  const named = p.refused?.get(t.real);
+  if (named && (!v || v.answer === "no") && !v?.importer) return { ...no(`${dp(named.by)} imports it, but ${NAME_REFUSED} ${dp(named.ending)}`, "tested", TESTED), importer: named.by };
   if (p.tool === "claude-code" && (!v || v.answer === "no")) {
     const by = inMarkup(ctx, p, t);
     if (by) return { ...unknown(`${dp(by)} names it with other characters against the @path (bold, a tag, a link, ! or ?). Claude Code followed most of those in our runs, so put it on a line of its own to be sure`), importer: by };
@@ -545,7 +560,7 @@ async function fixWords(ctx: LoadContext, t: Target, from: string, rows: readonl
   if (claude?.importer && claude.answer === "unknown" && pasteable(t.rel)) return `put ${importLine(dirOf(claude.importer), t.rel)} on a line of its own in ${dp(claude.importer)}`;
   // A skill's own AGENTS.md is its reference text; imported from CLAUDE.md it would load in every session.
   if (k0(t) === "agents-md" && (await ctx.files.inSkill(dirOf(t.rel)))) return undefined;
-  if (claude?.answer === "no" && by !== undefined && t.doc) {
+  if ((claude?.answer === "no" || claude?.maybe) && by !== undefined && t.doc) {
     const counting = await countingFiles(ctx.files, within(from, scopeOf(t.rel)) ? from : scopeOf(t.rel));
     const loaded: Doc[] = [];
     for (const c of counting) { const d = await ctx.files.doc(c); if (d) loaded.push(d); }
@@ -714,8 +729,8 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     const start = `${dp(t.rel)} isn't a file agents load by themselves`;
     if (!rows.length && !skill && AGENT_CONFIG.test(t.rel)) report.headline = `${dp(t.rel)} is an agent's settings or part of its setup, which asitis why doesn't cover. The agent may well read it by itself.`;
     else report.headline = rows.length ? `${start}, but ${dp(rows.find((r) => r.importer)?.importer ?? "another file")} ${rows.some(loadsAs) ? "imports" : "names"} it.` : skill ? `${start}. It's part of the skill in ${dp(skill)}, and an agent opens it when that skill tells it to.` : `${start}, and nothing they load imports it.`;
-    const link = !rows.length && !skill && all.some((r) => r.maybe) ? await unopenedLoaded(ctx, await plans(from, "claude-code")) : null;
-    if (link) report.headline = `${start}, and nothing asitis read imports it. ${dp(link.rel)} is a link to ${link.to}, and asitis doesn't open it, so it can't tell whether that file does.`;
+    const link = !rows.length && !skill && all.some((r) => r.maybe) ? await couldImport(ctx, await plans(from, "claude-code")) : null;
+    if (link) report.headline = `${start}, and nothing asitis read imports it. ${link.link !== undefined ? `${link.names} is ${link.because}, so it can't tell whether that file does` : `${link.names} could: ${link.because}, so it can't tell`}.`;
   }
   if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${links.length > 1 ? `${links.slice(0, -1).map((l) => dp(l.rel)).join(", ")} and ${dp(links[links.length - 1]!.rel)}, links` : `${dp(as.rel)}, a link`} to it.`;
   const dead = rows.filter((r) => r.matches === 0);

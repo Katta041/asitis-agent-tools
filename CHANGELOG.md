@@ -2,6 +2,29 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [0.5.1] - 2026-12-31
+
+Bug fixes. `why`, `loads` and `budget` got some Claude Code imports wrong, and five rules had false alarms in a few repos. Most projects will see the same findings as before: on 200 public repos I hadn't used, 2 of 1,179 went away and 2 were new. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.
+
+### Changed
+- `stale-path`: a path the same file tells the agent to write ("append to `data/bot/working.md`") is a note. So are example columns and `{{TOKEN}}` rows in tables, "Published to `config/x.php`", and in skills a file name above a code sample. One other line that names the path as a real file keeps the warning.
+- `stale-path` and `dead-command`: a note when a skill, command or agent file sends the reader to another repository (`cd <registry repo>`).
+- `dead-command`: a note for "No `npm run x` in readmes". In a skill, command or agent file, also for the text of a hook it writes, and when `package.json` has no scripts at all.
+- `frontmatter-bom` is a note for rules, skills, commands and subagents under `.claude/`. Claude Code 2.1.357 reads them with a byte order mark.
+- `import-outside-root` is a note for a markdown file in a folder next to the project or under `~/.claude/`. It says that `claude -p` leaves the file out until someone has approved it. One `../` too many is still a warning, and now says so.
+- `path-rule-matches-nothing`: a new note when a Cursor or Copilot pattern like `*.py` only fits files in subfolders. Their docs say it's for the root folder only.
+- `missing-applyTo` no longer describes what VS Code's older Local harness does as if all of VS Code did it.
+
+### Fixed
+- `stale-path` skips a path where the line says "not `x`" in Japanese, Chinese or Korean. Other lines that name it still count.
+- `duplicate-across-files` no longer compares divider lines, bare paths, nested checklist items of up to three words, or "Refer to this file:" when a different file follows.
+- `agents-md-shadowed` no longer warns about an AGENTS.md that a `.claude/rules` file imports. It loads through the rule, even when the rule has `paths`.
+- `broken-import` warns when a CLAUDE.md, or a file it imports, imports an existing `.mdc`, `.mdx` or `.markdown` file. Claude Code 2.1.357 doesn't load those.
+- `loads` and `budget` leave out every import Claude Code doesn't load because of its name: the three above, and any other ending that isn't on asitis's list of text and code files, such as `.png`, `.pdf`, `.tpl` or `.tf`. A Claude Code total can go down with no file changed. `why` says No for those files.
+- An AGENTS.md that CLAUDE.md imports only through a link with such a name (`@main.mdc`) gets the `agents-md-shadowed` warning. 0.5.0 took it as loaded.
+- `why`, `loads`, `budget` and `lint` say so when a CLAUDE.md, AGENTS.md or rule imports a file asitis doesn't open, such as `r.txt` or `.rules`. Claude Code follows the imports in that file too, so a flat "No" could be wrong.
+- The advice for a CLAUDE.md that's nearly a copy of AGENTS.md no longer suggests a symlink. It would have lost the lines that differ.
+
 ## [0.5.0] - 2026-12-30
 
 `asitis why <file>` says whether each agent loads a file and what's stopping it if not. A Claude Code rule with `paths: src/**` is no longer called dead when the `src` folder is further down. And there's more config that doesn't do what it looks like. Every lint case below was run in Claude Code 2.1.357 first.

@@ -2,7 +2,9 @@
 
 | Category | Severity | Decided from | Fix offered | Inline suppression |
 |---|---|---|---|---|
-| format | warning | one file | no | yes |
+| format | warning, varies (see below) | one file | no | yes |
+
+Severity: a note in the .claude folders Claude Code reads anyway, a warning elsewhere.
 
 ## What it catches
 
@@ -21,6 +23,8 @@ $ head -c 8 SKILL.md | xxd
 00000000: efbb bf2d 2d2d 0a6e                      ...---.n
 ```
 The file starts with the BOM, then `---`. A parser that compares the first three characters to `---` sees the BOM instead and reads the whole frontmatter as text.
+
+Claude Code isn't one of those. In 2.1.357, a path rule, a skill, a command and a subagent that start with a BOM all load normally (tested 30 December 2026). So this is only a note for files in those `.claude/` folders, and a warning elsewhere.
 
 ## Good example
 

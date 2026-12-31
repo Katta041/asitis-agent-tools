@@ -269,7 +269,7 @@ describe("instruction-drift", () => {
     expect(fs.filter((f) => f.ruleId === "agents-md-shadowed")).toEqual([]);
     const d = fs.filter((f) => f.ruleId === "instruction-drift");
     expect(d).toHaveLength(2);
-    expect(d[0]!.message).toContain("CLAUDE.md is a near-copy of AGENTS.md: replace it with the single line @AGENTS.md");
+    expect(d[0]!.message).toContain("CLAUDE.md is a near-copy of AGENTS.md: copy what's missing into AGENTS.md, then replace CLAUDE.md with the line @AGENTS.md");
     expect(d.every((f) => f.severity === "note")).toBe(true);
   });
 

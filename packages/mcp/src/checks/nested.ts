@@ -25,7 +25,7 @@ import type { CheckContext, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { gitignored } from "../refs.js";
 import { claudeOf, dirOf, namedInRules, FileIndex, importTargets, parentOf } from "../load/files.js";
-import { patternList } from "../load/glob.js";
+import { patternList, rootOnly } from "../load/glob.js";
 import { kiroPatterns } from "../load/kiro-refs.js";
 import { claudePaths, claudePatterns, deadWords, holdsNothing, type ClaudePaths } from "../load/claude-paths.js";
 import { countClaude, countMatches } from "../load/match.js";
@@ -163,6 +163,30 @@ function escaped(source: Parameters<typeof countClaude>[0], written: readonly st
   return at >= 0 && (countClaude(source, out, base, "").count ?? 0) > 0 && /^[\w./*{},[\]\\-]{1,120}$/.test(out[at]!) ? out[at]! : null;
 }
 
+/**
+ * A pattern without a slash ("*.py") that finds files, though none in the root folder, where Cursor's and Copilot's
+ * docs say it looks. asitis why and loads count it that way. A note, because nobody has run either tool for this.
+ */
+function reportRootOnly(ctx: CheckContext, d: Doc, key: string, patterns: string[], base: readonly string[], source: Parameters<typeof countMatches>[0], deeper: number): boolean {
+  if (!patterns.some((p) => rootOnly(p) || p.includes("{"))) return false;
+  // A rule whose only pattern is its own file name uses it as a label.
+  if (patterns.every((p) => p === d.file.rel.split("/").pop())) return false;
+  const m = countMatches(source, patterns, base, "root");
+  if (m.count !== 0 || !m.complete || m.unreadable.length) return false;
+  const mine = patterns.filter(rootOnly);
+  const plain = mine.length > 0 && mine.every((p) => /^[\w.*?{},-]{1,80}$/.test(p));
+  const write = mine.slice(0, 5).map((p) => `'**/${p}'`);
+  const all = write.length > 1 ? `${write.slice(0, -1).join(", ")} and ${write[write.length - 1]!}` : write[0]!;
+  ctx.report(d.path, {
+    severity: "info",
+    rule: "path-rule-matches-nothing",
+    message: `No file in this project matches ${key} ${patterns.slice(0, 3).map((p) => q(p, 80)).join(", ")}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""} where ${key === "globs" ? "Cursor" : "Copilot"}'s docs say it looks: a pattern without a slash is for the root folder only. ${deeper === 1 ? "1 file further down has" : `${fmt(deeper)} files further down have`} a name that fits. ${plain ? `Write ${all}${mine.length > 5 ? `, and the other ${fmt(mine.length - 5)} the same way,` : ""} if you mean every folder` : "Put **/ in front of each pattern that has no slash if you mean every folder"}`,
+    line: keyLine(d, key),
+    fingerprintText: `${key}: ${patterns.join(",")}`,
+  });
+  return true;
+}
+
 async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
   const w = ctx.walk;
   if (!ctx.discovered || !w) return;
@@ -233,6 +257,7 @@ async function pathRules(ctx: CheckContext, files: FileIndex): Promise<void> {
     if (!patterns.length || !whole) continue;
     const other = claude ? null : countMatches(source, patterns, base);
     const m = other ?? countClaude(source, patterns, base[0]!, "");
+    if (other && !kiro && m.count && reportRootOnly(ctx, d, key, patterns, base, source, m.count)) continue;
     if (m.count !== 0 || !m.complete || other?.unreadable.length) continue;
     // Only patterns that name a place ("src/legacy/**", ".github/workflows/*.yml"). A language pack
     // copied in ("**/*.py" in a repo with no Python) never loads either, but that is harmless, and the

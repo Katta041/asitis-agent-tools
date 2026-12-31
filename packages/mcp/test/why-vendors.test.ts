@@ -232,8 +232,8 @@ describe("Cursor", () => {
       const cwd = repo({ ".cursor/rules/a.mdc": rule(g), ...NESTED });
       expect(await ask(cwd, "cursor", ".cursor/rules/a.mdc"), g).toMatchObject({ answer: "not-now", matches: 0 });
       expect((await loads(cwd, "cursor")).steps[0], g).toMatchObject({ matches: 0 });
-      // Lint keeps its own, wider reading, so it still says nothing here.
-      expect(JSON.parse((await cli(cwd, ["lint", "--format", "json"])).out).findings.filter((f: { ruleId: string }) => f.ruleId === "path-rule-matches-nothing"), g).toEqual([]);
+      // Lint says the same, as a note: it's from the docs only.
+      expect(JSON.parse((await cli(cwd, ["lint", "--format", "json"])).out).findings.filter((f: { ruleId: string }) => f.ruleId === "path-rule-matches-nothing"), g).toMatchObject([{ severity: "note" }]);
     }
     expect(await ask(repo({ ".cursor/rules/a.mdc": rule("*.ts"), "x.ts": "", ...NESTED }), "cursor", ".cursor/rules/a.mdc")).toMatchObject({ answer: "later", matches: 1 });
     expect(await ask(repo({ ".cursor/rules/a.mdc": rule("**/*.ts"), ...NESTED }), "cursor", ".cursor/rules/a.mdc")).toMatchObject({ answer: "later", matches: 2 });

@@ -42,8 +42,8 @@ export type NameSource = Pick<LoadContext, "names" | "walk" | "launchOnly">;
  * vendor docs do not say which folder a nested rule's patterns are relative to: a match from either
  * counts, so "matches nothing" is only said when no reading matches.
  *
- * `slashless` "root" is how Cursor and Copilot read "*.ts" by their docs. Lint leaves it at "any", so it
- * says less about such a pattern than loads and why do.
+ * `slashless` "root" is how Cursor and Copilot read "*.ts" by their docs. Lint warns on
+ * "any", and says in a note when only "root" finds nothing (checks/nested.ts).
  */
 export function countMatches(ctx: NameSource, patterns: readonly string[], baseOrBases: string | readonly string[], slashless: Slashless = "any"): MatchCount {
   const bases = [...new Set(typeof baseOrBases === "string" ? [baseOrBases] : baseOrBases)];

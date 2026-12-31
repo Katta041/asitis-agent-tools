@@ -2,6 +2,22 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-31
+
+### Changed
+- `refs.ts`: `stale-path` looks at every mention of a missing path (`excuse`). It's a note only when each one has a reason: the document says to write it (`madeFiles`), an example column, a token row, "Published to" for a config file, and in skills, commands and agents a bare path above a code block, a Laravel config file or `cd <other repo>`. The finding stays on the first mention, so fingerprints are the ones 0.5.0 gave.
+- `dead-command` reports "No `cmd` in ..." as a note. In skills, commands and agents, so are the text of a file to write and a `package.json` without scripts.
+- `frontmatter-bom` and `import-outside-root` vary in severity by place and file type. `import-outside-root` has its own message for one `../` too many.
+- `path-rule-matches-nothing` has a note for a slashless Cursor or Copilot glob that finds nothing in the root folder (`reportRootOnly` in `checks/nested.ts`).
+- `missing-applyTo` has a new message. Same findings.
+
+### Fixed
+- `load/rule-imports.ts`: lint follows the imports of `.claude/rules` files, so an AGENTS.md that one brings in isn't called shadowed. `loads` and `budget` no longer warn that they ignore it.
+- `expandImports` and `importTargets` go by the name in the import, as Claude Code 2.1.357 does. `.mdc`, `.mdx`, `.markdown` and anything off the `IMPORTED_TEXT` list, such as pictures and `.tpl`, don't load and aren't counted. `s.md`, a link to `x.mdc`, does load. `broken-import` warns about the first three. Copilot and Gemini CLI are counted as before.
+- `load/unread.ts`: names the imported files asitis doesn't open and what that leaves unknown. `LoadPlan` gained `unread` and `refused`.
+- `duplicate-across-files` skips dividers, bare paths, short nested items and a lead-in followed by a different import.
+- The near-copy advice in `instruction-drift` says to copy what's missing first, then import, with the right relative path.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

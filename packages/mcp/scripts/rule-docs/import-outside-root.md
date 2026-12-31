@@ -5,6 +5,8 @@ Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/
 
 `@/routes` or `@/` in a sentence is the TypeScript alias for a source folder, so it isn't reported. The same path on a line of its own is, and so is any path with a file extension and any system folder, such as `@/proc/self/environ` or `@/run/secrets/db`.
 
+A markdown file you share on purpose is a note: one under `~/.claude/`, or one in a folder next to the project or a level above that (`@../shared/ORG.md`). Anything else outside the project is a warning. That includes the rest of your home folder, `@/etc/...`, folders that start with a dot, other file types, and a link inside the project that leads out of it.
+
 ## Bad
 ```markdown
 # CLAUDE.md

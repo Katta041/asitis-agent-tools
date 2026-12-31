@@ -5,6 +5,8 @@ Off by default. It reads `package.json` and Makefile files, so it runs only with
 
 Not reported: commands with workspace or folder flags (`-w`, `--filter`, `--prefix`, `-C`, `-r`), sample commands (`npm test -- specific-file.js`, a table row that explains a `{{TOKEN}}`, "in the consumer repo: `...`", `npm test` right under a comment that says "if tests exist"), commands after `cd` or `pushd` in the same block or earlier on the same line, placeholders such as `npm run <script>`, and a folder with no `package.json`. `yarn`, `pnpm` without `run` and `bun run` also start binaries from `node_modules/.bin`, so for them only names that read as scripts (`build`, `lint`, `test:unit`) are checked, and never the name of a dependency. A trailing `...` is not part of the name (`pnpm test:e2e...`). When the nearest Makefile has `include` lines, pattern rules or targets built from variables, make commands are not checked, because its targets cannot be listed without running make.
 
+It's a note, not a warning, when a line says the command must not be there ("No `npm run x` commands in readmes", "No `npm run x` in readmes"). In a skill, command or agent file it's also a note when the block is the text of a file to write ("Create `.husky/pre-commit`:" above it), when the nearest `package.json` has no scripts at all, and when the file has `cd <registry repo>` or similar.
+
 ## Bad
 ```markdown
 ## Commands
