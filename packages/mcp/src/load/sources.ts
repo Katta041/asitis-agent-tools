@@ -123,6 +123,14 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     date: "2026-12-31",
     confirmed: ["imports-with-paths", "linked-rule-ending"],
   },
+  {
+    // codex exec against a scripted fake model on localhost, reading the request it sends: 55 hand-written
+    // cases, 2,000 random repos and 174 start folders of 59 public ones. What each covers is at the top of codex.ts.
+    tool: "codex",
+    version: "CLI 0.179.0 (codex exec, macOS)",
+    date: "2026-12-31",
+    confirmed: ["git-root", "no-git", "chain", "override", "empty", "chain-budget", "below-cwd", "name-case", "link-unopened", "project-config"],
+  },
 ];
 
 export interface Behaviour {

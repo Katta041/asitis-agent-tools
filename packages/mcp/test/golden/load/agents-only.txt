@@ -4,8 +4,8 @@ launch import notes.md depth 1 [canary]
 on-read (not counted) file svc/AGENTS.md [canary]
 
 ## codex from (root)
-launch file AGENTS.md [documented]
-skipped svc/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
+launch file AGENTS.md [canary]
+skipped svc/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
@@ -27,8 +27,8 @@ on-approval (not counted) import notes.md depth 1 [canary]
 warning 1 import points outside svc (notes.md). Claude Code loads it only after you approve external imports, which it asks once per project in an interactive session; claude -p never asks, so in scripts and CI it loads only if someone already said yes. Start Claude higher up, or move the file inside svc
 
 ## codex from svc
-launch file AGENTS.md [documented]
-launch file svc/AGENTS.md [documented]
+launch file AGENTS.md [canary]
+launch file svc/AGENTS.md [canary]
 
 ## cursor from svc
 launch (not counted) file svc/AGENTS.md [assumed]

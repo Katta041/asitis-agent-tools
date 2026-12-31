@@ -142,8 +142,8 @@ asitis can't see your home folder, your settings or installed plugins, and those
     const r = await ask(repo({ "AGENTS.md": "x".repeat(40_000) }), "AGENTS.md");
     expect(r.of("codex")).toMatchObject({ answer: "yes", detail: "when a session starts, but only the first 32,768 of its 40,000 bytes" });
   });
-  test("a config file asitis doesn't read turns No into Depends", async () => {
-    const r = await ask(repo({ "CLAUDE.md": "c\n", ".codex/config.toml": "", ".gemini/settings.json": "{}" }), "CLAUDE.md");
+  test("a config file asitis can't read turns No into Depends", async () => {
+    const r = await ask(repo({ "CLAUDE.md": "c\n", ".codex/config.toml": "x = [\n", ".gemini/settings.json": "{}" }), "CLAUDE.md");
     expect(r.of("codex")).toMatchObject({ answer: "depends" });
     expect(r.of("gemini-cli")).toMatchObject({ answer: "depends" });
   });

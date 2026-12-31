@@ -5,8 +5,8 @@ skipped pkg/AGENTS.md: CLAUDE.md switches off the AGENTS.md fallback for this fo
 warning Claude Code ignores AGENTS.md here: there is a CLAUDE.md and it does not import AGENTS.md. Add the line @AGENTS.md to CLAUDE.md if both should share instructions
 
 ## codex from (root)
-launch file AGENTS.md [documented]
-skipped pkg/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
+launch file AGENTS.md [canary]
+skipped pkg/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## cursor from (root)
 launch file CLAUDE.md [documented]
@@ -36,8 +36,8 @@ warning Claude Code ignores AGENTS.md here: there is a CLAUDE.md and it does not
 warning Claude Code ignores pkg/AGENTS.md here: there is a CLAUDE.md in this folder or above and none imports it. Add the line @AGENTS.md to a CLAUDE.md next to it if both should share instructions
 
 ## codex from pkg
-launch file AGENTS.md [documented]
-launch file pkg/AGENTS.md [documented]
+launch file AGENTS.md [canary]
+launch file pkg/AGENTS.md [canary]
 
 ## cursor from pkg
 launch (not counted) file pkg/AGENTS.md [assumed]

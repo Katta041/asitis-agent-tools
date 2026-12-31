@@ -37,7 +37,8 @@ import type { CheckContext, ExtraFile, ProjectCheck } from "../project.js";
 import { preview } from "../redact.js";
 import { lineOfByte } from "../text.js";
 import { notProjectInstructions } from "../places.js";
-import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { bringsIn, CodexChain, codexFile, countingFiles, countingRules, chainTo, dirOf, hangsOn, namedInRules, scopeOf, FileIndex as Files, importTargets, join, parentOf } from "../load/files.js";
+import { codexSettings } from "../load/codex-chain.js";
 import { isRule, RuleImports } from "../load/rule-imports.js";
 import { DOC } from "../load/sources.js";
 import { ifImported, unreadBy, unreadImports } from "../load/unread.js";
@@ -435,6 +436,13 @@ async function checkVariants(ctx: CheckContext, files: Files, dirs: Iterable<str
   }
 }
 
+/** What to add when the project's own .codex/config.toml makes room for this many bytes, or null when it doesn't. */
+async function roomInConfig(files: Files, dir: string, bytes: number): Promise<{ rel: string; max: number; words: string } | null> {
+  const { max, maxFrom, wrong } = await codexSettings(files, chainTo(dir));
+  if (max === undefined || bytes > max || wrong) return null;
+  return { rel: maxFrom!, max, words: `${dp(maxFrom!)} raises the limit to ${fmt(max)} bytes, which is enough, but it counts only for people who trust the project in Codex. For everyone else: ` };
+}
+
 async function checkCodexChain(ctx: CheckContext, files: Files, agentsDocs: Doc[]): Promise<void> {
   const budget = VENDOR.codexAgentsMdBytes;
   // Codex files from the root down to (but not including) each folder, shared through a cache.
@@ -442,17 +450,21 @@ async function checkCodexChain(ctx: CheckContext, files: Files, agentsDocs: Doc[
   const above = (dir: string): Promise<Array<{ rel: string; bytes: number }>> => codexChain.above(dir);
   const seen = new Set<string>();
   // Files cut or dropped for the same reason: the same files above them.
-  const groups = new Map<string, { names: string; used: number; dropped: boolean; items: Pending[] }>();
+  const groups = new Map<string, { names: string; used: number; dropped: boolean; room: string; items: Pending[] }>();
   for (const doc of agentsDocs) {
     if (ctx.deadline.expired) break;
     const dir = dirOf(doc.file.rel);
     if (dir === ".claude" || dir.endsWith("/.claude")) continue; // not a Codex location
+    const tooLong = doc.file.buf.length <= budget ? undefined : ctx.results.find((r) => r.path === doc.path)?.issues.find((i) => i.rule === "length" && i.message.includes("project_doc_max_bytes"));
+    const own = tooLong ? await roomInConfig(files, dir, doc.file.buf.length) : null;
+    if (tooLong && own) Object.assign(tooLong, { severity: "info", message: `${own.words}${tooLong.message}` });
     const mine = await codexFile(files, dir);
     if (!mine || !mine.doc || !mine.bytes || seen.has(mine.rel)) continue;
     seen.add(mine.rel);
     const chain = await above(dir);
     const used = chain.reduce((s, x) => s + x.bytes, 0);
     if (used === 0 || used + mine.bytes <= budget) continue;
+    const room = await roomInConfig(files, dir, used + mine.bytes);
     const names = chain.length <= 3 ? chain.map((x) => x.rel).join(", ") : `${chain.slice(0, 2).map((x) => x.rel).join(", ")} and ${chain.length - 2} more`;
     const issue: Issue =
       used >= budget
@@ -470,19 +482,20 @@ async function checkCodexChain(ctx: CheckContext, files: Files, agentsDocs: Doc[
           };
     // The line moves with CRLF and with any edit above the cut, so the baseline fingerprint hashes
     // the chain of files instead (path and rule id are hashed anyway).
+    if (room) Object.assign(issue, { severity: "info", message: `${room.words}${issue.message}` });
     issue.fingerprintText = `codex chain: ${chain.map((x) => x.rel).join(" > ")}`;
     const d = mine.doc;
     const extra: ExtraFile | undefined = files.byRel.has(mine.rel) ? undefined : { kind: "agents-override", lineText: (n) => (n >= 1 && n <= d.lines.count ? d.lines.line(n - 1) : "") };
-    const key = `${used >= budget ? "dropped" : "cut"}\0${chain.map((x) => x.rel).join("\0")}`;
-    const g = groups.get(key) ?? { names, used, dropped: used >= budget, items: [] };
+    const key = `${room?.words ?? ""}\0${used >= budget ? "dropped" : "cut"}\0${chain.map((x) => x.rel).join("\0")}`;
+    const g = groups.get(key) ?? { names, used, dropped: used >= budget, room: room?.words ?? "", items: [] };
     g.items.push({ path: d.path, issue, ...(extra ? { extra } : {}) });
     groups.set(key, g);
   }
   for (const g of groups.values()) {
     emitGroup(ctx, g.items, (others) =>
-      g.dropped
+      g.room + (g.dropped
         ? `Codex never reads this file or ${others} when started in their folders: the AGENTS.md files above them (${g.names}) already use ${fmt(g.used)} bytes of its ${fmt(budget)}-byte (32 KiB) budget, which is shared from the project root down. Shorten those files or raise project_doc_max_bytes`
-        : `Codex cuts this file at this line, and also cuts ${others}, when started in their folders: the AGENTS.md files above them (${g.names}) use ${fmt(g.used)} of its ${fmt(budget)}-byte (32 KiB) budget, which is shared from the project root down. Shorten those files or raise project_doc_max_bytes`,
+        : `Codex cuts this file at this line, and also cuts ${others}, when started in their folders: the AGENTS.md files above them (${g.names}) use ${fmt(g.used)} of its ${fmt(budget)}-byte (32 KiB) budget, which is shared from the project root down. Shorten those files or raise project_doc_max_bytes`),
     );
   }
 }
