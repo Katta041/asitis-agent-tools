@@ -91,7 +91,9 @@ export interface LoadPlan {
   items?: ReadonlyMap<string, ItemPlace>;
   /** Claude Code: each AGENTS.md it leaves out (real path) and the file that switches it off. */
   shadowedBy?: ReadonlyMap<string, string>;
-  /** Claude Code: files it imports and asitis doesn't open, whose own imports it follows. */
+  /** Gemini CLI: why asitis can't tell which names context.fileName adds, when it can't. */
+  namesUnknown?: string;
+  /** Claude Code and Gemini CLI: files they import and asitis doesn't open, whose own imports they follow. */
   unread?: readonly UnreadImport[];
   /** Claude Code: files imported by a name it doesn't load, such as x.mdc (real path), and the file that imports them. */
   refused?: ReadonlyMap<string, { by: string; ending: string }>;

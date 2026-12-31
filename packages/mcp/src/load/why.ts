@@ -27,7 +27,7 @@ import { countMatches } from "./match.js";
 import { ifImported, unreadBy, unreadNames } from "./unread.js";
 import { loadsByImport } from "../lint.js";
 import { DOC } from "./sources.js";
-import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
+import type { LoadPlan, LoadStep, SkippedFile, ToolId, UnreadImport } from "./types.js";
 import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyReport, type WhyRow } from "./why-types.js";
 import { plan } from "./index.js";
@@ -226,21 +226,33 @@ async function unopenedLoaded(ctx: LoadContext, p: LoadPlan): Promise<{ rel: str
 }
 
 /** What loads and could import more than asitis sees: a link it doesn't open, or a file like r.txt that one it read imports. */
-async function couldImport(ctx: LoadContext, p: LoadPlan): Promise<{ names: string; imports: string; because: string; link?: string; waits?: boolean } | null> {
+async function couldImport(ctx: LoadContext, p: LoadPlan): Promise<Could | null> {
+  if (p.tool === "gemini-cli") return linkOrImport(null, p.unread ?? []) ?? geminiLink(p);
   const u = await unopenedLoaded(ctx, p);
+  return linkOrImport(u, p.unread ?? []);
+}
+
+type Could = { names: string; imports: string; because: string; link?: string; waits?: boolean };
+function linkOrImport(u: { rel: string; to: string } | null, us: readonly UnreadImport[]): Could | null {
   if (u) return { names: dp(u.rel), imports: `${dp(u.rel)} imports it`, because: `a link to ${u.to}, and asitis doesn't open it`, link: u.rel };
-  const us = p.unread ?? [];
   return us.length ? { names: unreadNames(us), imports: ifImported(us, "it"), because: unreadBy(us), waits: us.every((x) => x.waits) } : null;
+}
+
+/** A GEMINI.md, or another file its settings name, that Gemini CLI loads and asitis doesn't open. */
+function geminiLink(p: LoadPlan): Could | null {
+  const s = p.steps.find((x) => x.kind === "missing" && x.note?.includes(UNOPENED));
+  return s ? { names: dp(s.path), imports: `${dp(s.path)} imports it`, because: `${s.note!.split(". Gemini CLI")[0]}, and asitis doesn't open it`, link: s.path } : null;
 }
 
 /** Turns "nothing loads it" into "depends" when a file asitis doesn't open could import it. */
 async function orImported(ctx: LoadContext, p: LoadPlan, t: Target, v: Verdict): Promise<Verdict> {
-  if (p.tool !== "claude-code" || v.importer || (v.answer !== "no" && v.answer !== "unknown") || (t.doc && nothingToLoad(t.doc))) return v;
-  // No import brings in a .mdc or .mdx file by its own name.
-  if (!loadsByImport(baseOf(t.rel))) return v;
+  const gemini = p.tool === "gemini-cli";
+  if ((p.tool !== "claude-code" && !gemini) || v.importer || (v.answer !== "no" && v.answer !== "unknown") || (!gemini && t.doc && nothingToLoad(t.doc))) return v;
+  // No import brings a .mdc or .mdx file into Claude Code by its own name.
+  if (!gemini && !loadsByImport(baseOf(t.rel))) return v;
   const u = await couldImport(ctx, p);
   if (!u || (u.link !== undefined && (await ctx.files.real(u.link)) === t.real)) return v;
-  return { ...depends(`only if ${u.imports}${u.waits ? " and you allow external imports" : ""}. ${u.link !== undefined ? "That's " : ""}${u.because}. Without an import, ${v.answer === "no" ? `it's a no: ${v.detail}` : `${v.detail}`}`, "tested", TESTED), maybe: true };
+  return { ...depends(`only if ${u.imports}${u.waits ? " and you allow external imports" : ""}. ${u.link !== undefined ? "That's " : ""}${u.because}. Without an import, ${v.answer === "no" ? `it's a no: ${v.detail}` : `${v.detail}`}`, "tested", gemini ? DOC.geminiMemport : TESTED), maybe: true };
 }
 
 async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind, v: Verdict | null): Promise<Verdict | null> {
@@ -312,10 +324,17 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Prom
       if (base === "AGENTS.md") break;
       return no("Codex takes its instructions from AGENTS.md files", D, DOC.codexSource);
     case "gemini-cli":
+      {
+        // A link to .rules, or a name from context.fileName that isn't markdown: it loads, unopened.
+        const s = p.steps.find((x) => x.path === t.rel && x.note?.includes(UNOPENED));
+        if (s) return (s.trigger === "launch" ? yes : later)(`${s.trigger === "launch" ? `${START}, ${GEMINI_TRUST}` : esc(s.when, 300)}; it's ${esc(s.note!.split(". Gemini CLI")[0]!, 200)}, so asitis can't say what's in it`, ground(s.basis), s.source);
+      }
+      if (/^[^/]+\.md$/.test(t.rel.slice(join(p.cwd, ".gemini/agents/").length)) && t.rel.startsWith(join(p.cwd, ".gemini/agents/"))) return depends("its description, and only after you acknowledge the agent", "tested", DOC.geminiConfig);
       if (GITHUB_KINDS.has(kind)) return ONLY_READS["gemini-cli"]!;
       if (/(?:^|\/)\.gemini\/commands\//.test(t.rel)) return no("Gemini CLI reads only .toml files there", D, DOC.geminiCommands);
       if ((!RULE_KINDS.has(kind) && !plain && base !== "AGENTS.override.md") || kind === "gemini-md") break;
-      if (await has(ctx, p.cwd, ".gemini", "settings.json")) return depends("only if context.fileName in .gemini/settings.json names it; asitis doesn't read that file", D, DOC.geminiMd);
+      if (p.namesUnknown !== undefined) return depends(`only if context.fileName names it. ${p.namesUnknown}`, D, DOC.geminiMd);
+      if (await ctx.files.hasFile(join(p.cwd, ".gemini"), "settings.json")) return no(`Gemini CLI reads GEMINI.md, and context.fileName in ${dp(join(p.cwd, ".gemini/settings.json"))} doesn't name this file`, "tested", DOC.geminiMd);
       return no("Gemini CLI reads GEMINI.md, unless its settings name another file", D, DOC.geminiDiscovery);
     case "cursor":
       if (base.toLowerCase().endsWith(".mdc")) return no("it reads .mdc rules from .cursor/rules only", D, DOC.cursorRules);
@@ -729,7 +748,7 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     const start = `${dp(t.rel)} isn't a file agents load by themselves`;
     if (!rows.length && !skill && AGENT_CONFIG.test(t.rel)) report.headline = `${dp(t.rel)} is an agent's settings or part of its setup, which asitis why doesn't cover. The agent may well read it by itself.`;
     else report.headline = rows.length ? `${start}, but ${dp(rows.find((r) => r.importer)?.importer ?? "another file")} ${rows.some(loadsAs) ? "imports" : "names"} it.` : skill ? `${start}. It's part of the skill in ${dp(skill)}, and an agent opens it when that skill tells it to.` : `${start}, and nothing they load imports it.`;
-    const link = !rows.length && !skill && all.some((r) => r.maybe) ? await couldImport(ctx, await plans(from, "claude-code")) : null;
+    const link = !rows.length && !skill && all.some((r) => r.maybe) ? await couldImport(ctx, await plans(from, all.find((r) => r.maybe)!.tool)) : null;
     if (link) report.headline = `${start}, and nothing asitis read imports it. ${link.link !== undefined ? `${link.names} is ${link.because}, so it can't tell whether that file does` : `${link.names} could: ${link.because}, so it can't tell`}.`;
   }
   if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${links.length > 1 ? `${links.slice(0, -1).map((l) => dp(l.rel)).join(", ")} and ${dp(links[links.length - 1]!.rel)}, links` : `${dp(as.rel)}, a link`} to it.`;

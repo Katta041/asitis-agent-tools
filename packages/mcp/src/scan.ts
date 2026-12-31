@@ -886,6 +886,8 @@ export interface ImportRef {
   /** raw without the punctuation that ends a sentence around it: what the author meant. */
   path: string;
   looksLikePath: boolean;
+  /** Where the @ is in the text. */
+  at: number;
   /** Written right after "(", where neither Claude Code nor Gemini CLI reads an import. */
   afterParen: boolean;
 }
@@ -1098,7 +1100,7 @@ export function extractImports(lines: LineIndex, fence: Uint8Array, skipUntilLin
     const trimmed = raw.slice(0, cut);
     if (!trimmed) continue;
     const looksLikePath = trimmed.includes("/") || /\.[A-Za-z0-9]{1,10}$/.test(trimmed);
-    out.push({ line: li + 1, raw, path: trimmed, looksLikePath, afterParen: prev === 40 });
+    out.push({ line: li + 1, raw, path: trimmed, looksLikePath, at, afterParen: prev === 40 });
   }
   return out;
 }

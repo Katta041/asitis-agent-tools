@@ -11,6 +11,7 @@ import { loadsByImport } from "../lint.js";
 import { couldHoldImports } from "./could-import.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
+import { geminiImports } from "../gemini-scan.js";
 import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
 import { claudeFields, type ClaudeFields } from "../claude-fields.js";
@@ -271,13 +272,15 @@ export function bodyTokens(doc: Doc, stripComments: boolean): number {
 
 /**
  * The @imports of a file. One place, so import parsing fixes in scan.ts reach every caller. For
- * Claude Code, an @ inside an HTML block (a <role> line just above it) is not expanded.
+ * Claude Code, an @ inside an HTML block (a <role> line just above it) is not expanded. Gemini CLI has rules of
+ * its own (gemini-scan.ts).
  */
 export function importsOf(doc: Doc, tool: "claude" | "gemini" = "claude"): ImportRef[] {
+  if (tool === "gemini") return geminiImports(doc);
   const skip = doc.frontmatter.present ? doc.frontmatter.endLine : -1;
   const all = extractImports(doc.lines, doc.fence, skip);
   // The mask walks every line, so it is built only when there is an @import to test against it.
-  if (tool !== "claude" || !all.length) return all;
+  if (!all.length) return all;
   const html = htmlBlockMask(doc.lines, doc.fence, skip);
   return all.filter((im) => !html[im.line - 1]);
 }
@@ -309,9 +312,10 @@ export const NAME_REFUSED = "Claude Code doesn't load an import whose name ends 
 /**
  * Expands @imports depth first up to maxHops, counting each file once (seen holds real paths and
  * stops cycles). Relative paths resolve from the importing file's folder. Claude Code goes by the name in the
- * import: x.mdc and x.png don't load. `anyName` is for a tool nobody has checked that on.
+ * import: x.mdc and x.png don't load. `anyName` is for a tool nobody has checked that on. For Gemini CLI see
+ * gemini-imports.ts.
  */
-export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" | "gemini" = "claude", via: string[] = [doc.path], anyName = tool === "gemini"): Promise<ImportHit[]> {
+export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" = "claude", via: string[] = [doc.path], anyName = false): Promise<ImportHit[]> {
   if (depth > maxHops) return [];
   const out: ImportHit[] = [];
   const dir = path.dirname(doc.file.real);
@@ -334,7 +338,7 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
     const want = importIntent(im, tool);
     if (!want) continue;
     const probe = await sandbox.probe(want, dir);
-    // "(@guide.md)" loads nothing in Claude Code or Gemini CLI, and "@guide.md:" nothing in Gemini CLI (see importTarget).
+    // "(@guide.md)" loads nothing in Claude Code (see importTarget).
     const read = probe.state === "ok" ? importTarget(im, tool) : want;
     if (read !== want && (read === null || (read !== "" && (await sandbox.probe(read, dir)).state === "missing"))) {
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: "not loaded as written (see lint_steering), not counted", depth, via });
@@ -396,10 +400,11 @@ export function missingImportWarnings(entries: ReadonlyArray<{ path: string; mis
 
 /**
  * Root-relative targets of a file's @imports that stay inside the root. Only the ones that load as written:
- * not "(@x.md)", and for Claude Code not x.mdc. They count from the folder the file is really in.
+ * not "(@x.md)", and for Claude Code not x.mdc. They count from the folder the file is really in, or for Gemini
+ * CLI from the one its name is in.
  */
 export function importTargets(doc: Doc, tool: "claude" | "gemini" = doc.kind.kind === "gemini-md" ? "gemini" : "claude"): string[] {
-  const dir = dirOf(doc.file.linkTarget ?? doc.file.rel);
+  const dir = dirOf(tool === "gemini" ? doc.file.rel : (doc.file.linkTarget ?? doc.file.rel));
   const out: string[] = [];
   for (const im of importsOf(doc, tool)) {
     const p = importTarget(im, tool);

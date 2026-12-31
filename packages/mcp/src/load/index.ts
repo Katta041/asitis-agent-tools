@@ -52,6 +52,7 @@ const BY_NAME = new Set(["claude-md", "agents-md", "agents-override", "gemini-md
  * - Copilot "removes duplicate copies of identical" instruction files (DOC.copilotCliInstructions), and the
  *   reporter of github/copilot-cli issue 5762 counted a symlinked file once on 1.0.125. The same issue says an
  *   AGENTS.md that CLAUDE.md imports is sent twice, so an import counts beside the file itself.
+ * - Gemini CLI sends an import once for every line that asks for it (0.74.1).
  * A path a tool does not read is not listed as "not loaded" when the same file loads through another one.
  */
 function repeatedFiles(ctx: LoadContext, p: LoadPlan): LoadPlan {
@@ -65,7 +66,7 @@ function repeatedFiles(ctx: LoadContext, p: LoadPlan): LoadPlan {
   const first = new Map<string, string>();
   const repeats = new Set<LoadStep>();
   const steps = p.steps.map((s) => {
-    if ((s.kind !== "file" && s.kind !== "import") || (p.tool === "copilot" && s.kind === "import")) return s;
+    if ((s.kind !== "file" && s.kind !== "import") || ((p.tool === "copilot" || p.tool === "gemini-cli") && s.kind === "import")) return s;
     const key = fileOf(s.path);
     const before = first.get(key);
     if (before === undefined) {

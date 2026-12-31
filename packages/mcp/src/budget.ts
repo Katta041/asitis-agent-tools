@@ -9,7 +9,8 @@ import { CAPS, VENDOR } from "./limits.js";
 import { analyse } from "./doc.js";
 import type { Sandbox } from "./paths.js";
 import { BUDGET_TOOLS, loadContext, plan, usesGrok, usesKiro, type LoadContext, type LoadPlan, type ToolId } from "./load/index.js";
-import { bodyTokens, expandImports as expand, missingImportWarnings as missing, type ImportHit, docTokens } from "./load/files.js";
+import { geminiFileImports } from "./load/gemini-imports.js";
+import { bodyTokens, expandImports as expand, FileIndex, missingImportWarnings as missing, type ImportHit, docTokens } from "./load/files.js";
 
 export { stripBlockComments } from "./load/files.js";
 export { claudeCodeLoads } from "./load/claude.js";
@@ -42,8 +43,8 @@ const entryOf = (e: ImportHit | BudgetEntry): BudgetEntry => ({
 });
 
 /** Expands @imports up to four hops (or maxHops), counting each file once. */
-export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" | "gemini" = "claude"): Promise<BudgetEntry[]> {
-  return (await expand(sandbox, doc, seen, depth, deadline, maxHops, tool)).map(entryOf);
+export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops): Promise<BudgetEntry[]> {
+  return (await expand(sandbox, doc, seen, depth, deadline, maxHops)).map(entryOf);
 }
 
 /** One warning per @import whose file does not exist, so a broken import is not just a quiet "not counted". */
@@ -107,7 +108,7 @@ export async function fileBudget(sandbox: Sandbox, p: string, deadline?: Deadlin
   const f = await sandbox.open(p);
   const doc = analyse(f, sandbox.displayFile(f));
   const strip = doc.kind.kind === "claude-md" || doc.kind.kind === "agents-md";
-  const hops = doc.kind.kind === "gemini-md" ? VENDOR.geminiImportMaxDepth : VENDOR.importMaxHops;
-  const imports = ["claude-md", "agents-md", "gemini-md", "claude-rule"].includes(doc.kind.kind) ? await expandImports(sandbox, doc, new Set([doc.file.real]), 1, deadline, hops, doc.kind.kind === "gemini-md" ? "gemini" : "claude") : [];
+  if (doc.kind.kind === "gemini-md") return { doc, tokens: docTokens(doc), imports: (await geminiFileImports(new FileIndex(sandbox, [doc]), doc, deadline)).map(entryOf) };
+  const imports = ["claude-md", "agents-md", "claude-rule"].includes(doc.kind.kind) ? await expandImports(sandbox, doc, new Set([doc.file.real]), 1, deadline) : [];
   return { doc, tokens: bodyTokens(doc, strip), imports };
 }
