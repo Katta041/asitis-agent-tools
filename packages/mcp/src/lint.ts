@@ -7,8 +7,9 @@ import { isSteering, type Kind } from "./kinds.js";
 import { CAPS, VENDOR } from "./limits.js";
 import { policyRefusal, type Sandbox } from "./paths.js";
 import { esc, hasUnsafe, q } from "./escape.js";
-import { extractImports, extractLinks, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, isExternalTarget, type ImportRef, scanComments, scanHiddenStyles, scanInvisible, scanRefComments } from "./scan.js";
-import { importsOf } from "./load/files.js";
+import { extractImports, extractLinks, importIntent, importIsSurelyFile, importTarget, isExternalTarget, type ImportRef, scanComments, scanHiddenStyles, scanInvisible, scanRefComments } from "./scan.js";
+import { claudeImports } from "./claude-imports.js";
+import { claudeOf, importMeant, importsOf } from "./load/files.js";
 import { memoryIndexLoad } from "./memory-index.js";
 import { patternList } from "./load/glob.js";
 import { kiroFileRefs, kiroWorkspace } from "./load/kiro-refs.js";
@@ -1707,10 +1708,11 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     // Template placeholders (@<CONTEXT_DIR>/team.md, @{dir}/x.md) and possessives in prose
     // ("@babel/parser's output") name no file.
     if (/[<>{}]/.test(im.path) || /['\u2019]s$/.test(im.path)) continue;
-    const want = importIntent(im, tool);
+    const want = await importMeant(im, tool, sandbox, dir);
     if (!want) continue;
     const probe = await sandbox.probe(want, dir);
     if (probe.state === "missing") {
+      if (im.mention) continue; // a person or a package, as far as anyone can tell
       // @scope/package (an npm name: one slash, no file extension, not ./ or ../) is far more often a package than a file.
       let sure = importIsSurelyFile(im);
       // @scope/name/subpath ("@superset-ui/core/components", apache/superset) is an npm import path
@@ -1808,10 +1810,11 @@ async function importsInHtmlBlocks(doc: Doc, agents: boolean, dir: string, sandb
   const skip = doc.frontmatter.present ? doc.frontmatter.endLine : -1;
   const imports = extractImports(doc.lines, doc.fence, skip);
   if (!imports.length) return;
-  const html = htmlBlockMask(doc.lines, doc.fence, skip);
-  if (!html.includes(1)) return;
+  const html = new Uint32Array(doc.lines.count);
+  claudeImports(doc.lines, doc.fence, claudeOf(doc).bodyAt, html);
   for (const im of imports) {
-    if (!html[im.line - 1] || !importIsSurelyFile(im) || (agents && !/\.[A-Za-z0-9]{1,10}$/.test(im.path))) continue;
+    const top = html[im.line - 1]!;
+    if (!top || !importIsSurelyFile(im) || (agents && !/\.[A-Za-z0-9]{1,10}$/.test(im.path))) continue;
     if (/[<>{}]/.test(im.path) || im.path.startsWith("~")) continue;
     const want = importIntent(im, "claude");
     if (!want || (await sandbox.probe(want, dir)).state !== "ok") continue;
@@ -1821,10 +1824,8 @@ async function importsInHtmlBlocks(doc: Doc, agents: boolean, dir: string, sandb
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
       continue;
     }
-    let top = im.line - 1;
-    while (top > 0 && html[top - 1]) top--;
-    const tag = doc.lines.line(top).trim().slice(0, 40);
-    c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: Claude Code does not expand an @import inside an HTML block, and ${q(tag, 60)} on line ${top + 1} starts one. A tag line's block runs to the next blank line, so put a blank line after line ${top + 1} or move the import out of the block`, im.line);
+    const tag = doc.lines.line(top - 1).trim().slice(0, 40);
+    c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: Claude Code does not expand an @import inside an HTML block, and ${q(tag, 60)} on line ${top} starts one. A tag line's block runs to the next blank line, so put a blank line after line ${top} or move the import out of the block`, im.line);
   }
 }
 
@@ -1863,7 +1864,7 @@ const OTHER_MARKDOWN = /\.(?:mdc|mdx|markdown)$/i;
 async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox, file = true): Promise<string | null> {
   const read = importTarget(im, tool);
   if (read === null) {
-    return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.355)" : ""}. Take it out of the parentheses or put a space on both sides`;
+    return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.357)" : ""}. Take it out of the parentheses or put a space on both sides`;
   }
   if (read === "") return null;
   if (read === want || (await sandbox.probe(read, dir)).state !== "missing") {
@@ -1883,7 +1884,7 @@ const MAX_CHAIN_FILES = 100;
  */
 const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
 /** Whether Claude Code loads an import written with this name. The name decides, not the file a link leads to (2.1.357, 30 December 2026). */
-export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name);
+export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name.replace(/\/{1,9}$/, ""));
 /** Template placeholders in an imported file: "@epics/[current-epic]/EPIC.md", "@docs/001-xxx.md", "@<file>.md". */
 const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
 
@@ -1927,7 +1928,7 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
     for (const im of importsOf(child, tool)) {
       const other = tool === "claude" && OTHER_MARKDOWN.test(importIntent(im, tool));
       if (!importIsSurelyFile(im) || !(other || IMPORTED_TEXT.test(im.path)) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
-      const want = importIntent(im, tool);
+      const want = await importMeant(im, tool, sandbox, childDir);
       if (!want) continue;
       const label = q([...chain, `@${want}`].join(" -> "), 300);
       const where = `${child.path} line ${im.line}`;

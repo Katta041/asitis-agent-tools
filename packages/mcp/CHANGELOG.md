@@ -2,6 +2,19 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- `load/claude.ts` plans folder by folder in the order Claude Code 2.1.357 sends files, and keeps one list of files already dealt with. Order within a rules folder is still a guess: it follows the disk.
+- `limits.ts`: `claudeOnDemandChars` (40,000), `claudeOnDemandCharsLarge` (150,000) and `claudeSubfolderAgentsChars` (99,800), with the runs they come from.
+- `load/why.ts` looks at every way in instead of the first.
+
+### Fixed
+- `claude-imports.ts` finds Claude Code's imports. 178 recorded forms are in `test/data/claude-imports-2.1.357.json`; 0.5.1 got 94 of them. Gemini CLI and Copilot still go through `extractImports`.
+- `expandImports` holds back a file with `paths` that a rule imports, until its own pattern matches.
+- Links to files that aren't `.md` are listed but never opened.
+- `claude-fields.ts` handles an unquoted `!` in `paths` as YAML does.
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed

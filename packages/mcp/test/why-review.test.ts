@@ -187,8 +187,8 @@ test.each(IMPORTS)("an import written as %j", async (how, loaded) => {
   if (loaded) expect(r?.answer).toMatch(/^(?:yes|unknown)$/);
   else expect(r?.answer ?? "no").toMatch(/^(?:no|unknown)$/);
 });
-test("AGENTS.md imported inside a tag isn't a No", async () => {
-  for (const how of ["<b>@AGENTS.md</b>", '<a href="AGENTS.md">@AGENTS.md</a>', "@AGENTS.md</b>"]) expect(row(await report(repo({ "CLAUDE.md": `Root.\n\n${how}\n`, "AGENTS.md": AG }), "AGENTS.md"), "claude-code").answer, how).toBe("unknown");
+test("AGENTS.md imported inside a tag loads", async () => {
+  for (const how of ["<b>@AGENTS.md</b>", '<a href="AGENTS.md">@AGENTS.md</a>', "@AGENTS.md</b>"]) expect(row(await report(repo({ "CLAUDE.md": `Root.\n\n${how}\n`, "AGENTS.md": AG }), "AGENTS.md"), "claude-code").answer, how).toBe("yes");
 });
 
 /** A CLAUDE.md with only this in it, and whether Claude Code read the AGENTS.md beside it. */

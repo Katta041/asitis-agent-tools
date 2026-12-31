@@ -2,6 +2,24 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the projects use [Semantic Versioning](https://semver.org/). Per-part detail: [`packages/mcp/CHANGELOG.md`](packages/mcp/CHANGELOG.md) and [`plugins/asitis/CHANGELOG.md`](plugins/asitis/CHANGELOG.md).
 
+## [Unreleased]
+
+I ran Claude Code 2.1.357 (`claude -p`, macOS) on 299 small test projects and 6,000 made-up repos, against a stand-in model that keeps what it was sent, and compared that with what asitis said. 0.5.1 got something wrong in about a quarter of the made-up repos. Interactive sessions weren't part of it.
+
+### Changed
+- The warning about a long file that loads later no longer gives one limit. A CLAUDE.md in a subfolder, a rule with `paths` and their imports are cut at 40,000 or 150,000 characters, depending on the model. A subfolder AGENTS.md is different: over about 99,800 characters Claude gets a 2 KB preview, on both models I tried.
+- `loads` lists files in the order Claude Code sends them: folder by folder, with a folder's rules before its CLAUDE.local.md or AGENTS.md.
+- `why` gives every way a file gets in, such as at launch through a rule and again when a matching file is read.
+- `why` says which version it takes where that matters. `@guide.md.` with the full stop needs Claude Code 2.1.339 or later: it failed on 2.1.334 and worked on 2.1.341.
+
+### Fixed
+- Imports are found where Claude Code finds them. One in bold, italics, link text or a list item loads; one in an HTML block or on a line indented like code doesn't. `why` used to answer "can't tell" for several of these.
+- `@guide.md)`, `@guide.md!` and similar load. On a file that isn't `.md`, the punctuation stays part of the name, so `@data.json.` still doesn't.
+- A file with `paths` in its frontmatter waits for a matching file when a rule imports it. asitis counted it at launch.
+- A CLAUDE.md or AGENTS.md that is a link to a file with another ending is listed as loaded, not opened and not counted. A rule linked to a `.mdc`, `.mdx`, `.markdown` or `.png` file never loads.
+- `paths` entries that start with an unquoted `!`. YAML takes that for a tag, so the entry is lost, or the whole block is.
+- A nearer skill with `disable-model-invocation: true` no longer hides the one with the same name above it.
+
 ## [0.5.1] - 2026-12-31
 
 Bug fixes. `why`, `loads` and `budget` got some Claude Code imports wrong, and five rules had false alarms in a few repos. Most projects will see the same findings as before: on 200 public repos I hadn't used, 2 of 1,179 went away and 2 were new. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.

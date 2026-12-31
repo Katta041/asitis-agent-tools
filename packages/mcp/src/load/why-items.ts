@@ -131,7 +131,10 @@ async function nearer(ctx: LoadContext, cwd: string, holder: string, tail: strin
     const rel = join(d, tail);
     const at = rel.lastIndexOf("/");
     if (!(await ctx.files.hasFile(rel.slice(0, at), rel.slice(at + 1)))) continue;
-    if ((await ctx.files.real(rel)) !== real) return rel;
+    if ((await ctx.files.real(rel)) === real) continue;
+    // One the model can't call isn't on its list, and then the one above is (2.1.357).
+    const d2 = await ctx.files.doc(rel);
+    if (!d2 || claudeOf(d2).data["disable-model-invocation"] !== true) return rel;
   }
   return null;
 }

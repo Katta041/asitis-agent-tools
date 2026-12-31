@@ -43,7 +43,7 @@ AGENTS.md:5:1 error hidden-instruction Hidden HTML comment asks to ignore other 
 
 AGENTS.md:1:1 warning claude-local-hides-agents-md CLAUDE.local.md switches off Claude Code's AGENTS.md fallback, so Claude Code skips this AGENTS.md for whoever has that file. ...
 
-CLAUDE.local.md:3:1 warning broken-import "@guide.md)" is not loaded: Claude Code only reads an @import that starts a line or follows a space, and this one comes right after "(" (checked in Claude Code 2.1.355). Take it out of the parentheses or put a space on both sides
+CLAUDE.local.md:3:1 warning broken-import "@guide.md)" is not loaded: Claude Code only reads an @import that starts a line or follows a space, and this one comes right after "(" (checked in Claude Code 2.1.357). Take it out of the parentheses or put a space on both sides
 
 packages/api/AGENTS.md:1:1 warning agents-md-shadowed Claude Code skips this AGENTS.md because packages/api/CLAUDE.md exists, and a CLAUDE.md in this folder or above switches off its AGENTS.md fallback. ...
 packages/api/AGENTS.md:79:1 warning codex-chain-over-budget Codex cuts this file at this line when started in this folder or below: the AGENTS.md files above it (AGENTS.md) use 26,536 of its 32,768-byte (32 KiB) budget, which is shared from the project root down, and this file adds 9,135. Shorten the chain or raise project_doc_max_bytes

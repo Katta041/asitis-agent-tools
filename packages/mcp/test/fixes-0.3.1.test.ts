@@ -54,7 +54,7 @@ describe("broken-import: punctuation after an import", () => {
     const b = of(fs, "broken-import");
     expect(at(b)).toEqual([6]);
     expect(b[0]!.severity).toBe("warning");
-    expect(b[0]!.message).toMatch(/after "\(" \(checked in Claude Code 2\.1\.355\)/);
+    expect(b[0]!.message).toMatch(/after "\(" \(checked in Claude Code 2\.1\.357\)/);
   });
 
   test("bold, underscores, a list item and an #anchor load, so nothing is reported", async () => {

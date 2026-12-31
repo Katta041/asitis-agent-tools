@@ -116,6 +116,13 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     date: "2026-12-28",
     confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead", "linked-rule-outside"],
   },
+  {
+    // claude -p against a stand-in model that keeps what each request held. Also at the top of claude.ts.
+    tool: "claude-code",
+    version: "2.1.357",
+    date: "2026-12-31",
+    confirmed: ["imports-with-paths", "linked-rule-ending"],
+  },
 ];
 
 export interface Behaviour {

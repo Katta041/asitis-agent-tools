@@ -888,27 +888,35 @@ export interface ImportRef {
   looksLikePath: boolean;
   /** Written right after "(", where neither Claude Code nor Gemini CLI reads an import. */
   afterParen: boolean;
+  /** Claude Code: more likely a person or a package than a file, so worth nothing unless the file is there. */
+  mention?: true;
 }
+
+/** Which reader finds a tool's imports: Claude Code's (claude-imports.ts), Gemini CLI's, or the plain one kept for Copilot. */
+export type ImportTool = "claude" | "gemini" | "copilot";
+
+/** What Claude Code drops from the end of an import, when what's left ends in .md. */
+const AFTER_MD = ".,;:!?)]}";
 
 /**
  * The path the tool itself resolves for an import, or null when it does not read one there.
- * Claude Code 2.1.312 matches /(?:^|\s)@((?:[^\s\\]|\\ )+)/ in markdown text tokens and cuts the
- * match at "#"; emphasis markers are gone by then, punctuation is not. Gemini CLI's findImports takes
- * the word up to whitespace and keeps everything. Both need whitespace before the @. Checked with
- * canary files in Claude Code 2.1.312: "**@guide.md**", "_@guide.md_" and "@guide.md#setup" load
- * guide.md. Claude Code 2.1.339 changed the trailing punctuation case (its changelog, 7 Dec 2026);
- * rechecked with canary files in 2.1.355 on 23 Dec 2026, two runs each: "@guide.md.", "@guide.md,",
- * "@guide.md:", "@guide.md;" and "(see @guide.md)" load guide.md, "(@guide.md)" still loads nothing.
- * One trailing character is dropped; longer runs were not tested and are kept.
+ * - Claude Code cuts at "#". A path that ends in .md then loses a run of .,;:!?)]} after it, and any other name keeps
+ *   them: "@guide.md!?" loads guide.md and "@data.json:" loads nothing (2.1.357, 31 December 2026). By its changelog
+ *   that's new in 2.1.339; the same files loaded nothing in 2.1.334 and loaded in 2.1.341.
+ * - Gemini CLI's findImports takes the word up to whitespace and keeps everything.
+ * - Copilot: what Claude Code 2.1.355 did with one character after the path. Nobody has run that against Copilot.
  */
-export function importTarget(im: ImportRef, tool: "claude" | "gemini"): string | null {
+export function importTarget(im: ImportRef, tool: ImportTool): string | null {
   if (im.afterParen) return null;
   if (tool === "gemini") return im.raw;
   const h = im.raw.indexOf("#");
   const p = h >= 0 ? im.raw.slice(0, h) : im.raw;
-  // "**@x.md**:" and "_@x.md_": the closing emphasis, and punctuation after it, are outside the
-  // text token. Scanned from the end, so a long run of "*" stays linear.
+  // Scanned from the end, so a long run of "*" or "." stays linear.
   let end = p.length;
+  if (tool === "claude") {
+    while (end > 0 && AFTER_MD.includes(p[end - 1]!)) end--;
+    return end < p.length && /\.md$/i.test(p.slice(Math.max(0, end - 3), end)) ? p.slice(0, end) : p;
+  }
   while (end > 0 && SENTENCE_END.includes(p[end - 1]!)) end--;
   let mark = end;
   while (mark > 0 && (p[mark - 1] === "*" || p[mark - 1] === "_")) mark--;
@@ -916,26 +924,22 @@ export function importTarget(im: ImportRef, tool: "claude" | "gemini"): string |
   return p.length > 1 && LOADS_AFTER.includes(p[p.length - 1]!) ? p.slice(0, -1) : p;
 }
 
-/** One of these right after an import is not part of the path in Claude Code 2.1.355 (see importTarget). */
+/** One of these right after an import isn't part of the path for Copilot (see importTarget). */
 const LOADS_AFTER = ".,;:)";
 
 const SENTENCE_END = ".,;:!?)]\"'\u201c\u201d\u2018\u2019";
 
 /** What the author meant, for the tool: Claude Code drops a #fragment, Gemini CLI does not. */
-export function importIntent(im: ImportRef, tool: "claude" | "gemini"): string {
+export function importIntent(im: ImportRef, tool: ImportTool): string {
   if (tool === "gemini") return im.path;
   const h = im.path.indexOf("#");
   return h >= 0 ? im.path.slice(0, h) : im.path;
 }
 
-/**
- * Claude Code style @path imports: an @ at line start or after whitespace,
- * outside code spans and fenced blocks. A backslash escapes a space.
- */
 /** An @import that names a file for sure: path-like, and not an npm name such as @scope/package. */
 export function importIsSurelyFile(im: ImportRef): boolean {
   const npmName = /^[a-z0-9][\w.-]*\/[a-z0-9][\w-]*$/i.test(im.path) && !/\.[A-Za-z0-9]{1,10}$/.test(im.path);
-  return im.looksLikePath && !npmName;
+  return im.looksLikePath && !npmName && !im.mention;
 }
 
 /** Counts straight and curly double quotes from the start of a line, moving forward only, so repeated calls stay linear. */
@@ -960,12 +964,12 @@ class QuoteCounter {
 }
 
 /** Ends a block when the line contains its closing text. */
-type BlockEnd = { test(line: string): boolean };
+export type BlockEnd = { test(line: string): boolean };
 /**
  * CommonMark HTML block start conditions 1 to 5, with the text that ends each block. This models how
  * markdown is parsed, not how a browser reads HTML: CommonMark ends a comment block at "-->" only.
  */
-const HTML_RAW_START: Array<[RegExp, BlockEnd]> = [
+export const HTML_RAW_START: Array<[RegExp, BlockEnd]> = [
   [/^<(?:pre|script|style|textarea)(?:[\s>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
   [/^<!--/, { test: (line) => line.includes("-->") }],
   [/^<\?/, /\?>/],
@@ -973,10 +977,10 @@ const HTML_RAW_START: Array<[RegExp, BlockEnd]> = [
   [/^<!\[CDATA\[/, /\]\]>/],
 ];
 /** Start condition 6: a block-level tag name. The block runs to the next blank line and may interrupt a paragraph. */
-const HTML_BLOCK_TAG = /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)/i;
+export const HTML_BLOCK_TAG = /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)/i;
 /** Start condition 7: a line holding only one complete open or closing tag (<role>, </role>, <task id="x">). */
-const HTML_LONE_TAG = /^(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^'\n]*'|"[^"\n]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)\s*$/;
-const RAW_TAG = /^<\/?(?:pre|script|style|textarea)\b/i;
+export const HTML_LONE_TAG = /^(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^'\n]*'|"[^"\n]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)\s*$/;
+export const RAW_TAG = /^<\/?(?:pre|script|style|textarea)\b/i;
 
 /**
  * Lines inside a CommonMark HTML block (outside fences). Claude Code does not expand an @import on
@@ -1040,8 +1044,9 @@ export function htmlBlockMask(lines: LineIndex, fence: Uint8Array, skipUntilLine
 }
 
 /**
- * The @imports of a file. With html (from htmlBlockMask, Claude Code only), an @ on a line inside an
- * HTML block is not an import: Claude Code leaves it as plain text.
+ * @path imports as Gemini CLI and Copilot are taken to read them: an @ at line start or after whitespace, outside
+ * code spans and fenced blocks. A backslash escapes a space. With html (from htmlBlockMask), an @ on a line inside
+ * an HTML block isn't one. Claude Code's own reading is in claude-imports.ts.
  */
 export function extractImports(lines: LineIndex, fence: Uint8Array, skipUntilLine = -1, html?: Uint8Array): ImportRef[] {
   const s = lines.text;
