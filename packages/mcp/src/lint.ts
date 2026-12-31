@@ -9,6 +9,7 @@ import { policyRefusal, type Sandbox } from "./paths.js";
 import { esc, hasUnsafe, q } from "./escape.js";
 import { extractImports, extractLinks, importIntent, importIsSurelyFile, importTarget, isExternalTarget, type ImportRef, scanComments, scanHiddenStyles, scanInvisible, scanRefComments } from "./scan.js";
 import { claudeImports } from "./claude-imports.js";
+import { checkGeminiImports } from "./checks/gemini-imports.js";
 import { claudeOf, importMeant, importsOf } from "./load/files.js";
 import { memoryIndexLoad } from "./memory-index.js";
 import { patternList } from "./load/glob.js";
@@ -112,7 +113,7 @@ function openCodeAgent(data: Record<string, unknown>): boolean {
 // with its imports by Claude Code 2.1.277 and later only when the folder has no CLAUDE.md (Claude
 // Code memory docs, "AGENTS.md"); with a CLAUDE.md beside it, Codex has no imports and an
 // @scope/package there is just text.
-const IMPORT_KINDS: Kind[] = ["claude-md", "gemini-md", "claude-rule"];
+export const IMPORT_KINDS: Kind[] = ["claude-md", "gemini-md", "claude-rule"];
 
 /** Whether Claude Code reads this AGENTS.md itself: no CLAUDE.md or CLAUDE.local.md beside it, or a CLAUDE.md that is a link to it. */
 async function claudeReadsAgentsMd(doc: Doc, sandbox: Sandbox): Promise<boolean> {
@@ -730,7 +731,7 @@ function sectionTitle(s: string): string {
 const BOLD_LEAD = /^\*\*([^*\n]{1,80})\*\*\s{0,4}(?:[:\u2013\u2014(-]|$)/;
 
 const LIST_MARKER = /^\s*(?:[-*+]|\d{1,9}[.)])\s+/;
-const HEADING = /^ {0,3}#{1,6}(\s|$)/;
+export const HEADING = /^ {0,3}#{1,6}(\s|$)/;
 /** Thematic breaks and setext underlines: ---, ***, ___, ===. */
 const RULE_LINE = /^ {0,3}(?:[-*_=] *){3,}$/;
 /** Lines that are only HTML tags (`</details>`, `<summary>Example</summary>` is not: it has text). */
@@ -1499,7 +1500,7 @@ function anchorsOf(doc: Doc): Set<string> {
 const PLACEHOLDER_TARGET = /(?:^|\/)(?:related-[a-z]+-\d+|your[-_][\w.-]+|path\/to|placeholder[\w-]*)(?:\/|\.|$)/;
 
 /** An npm package with a subpath and no file extension: scope/name/sub, written after an @. */
-const NPM_SUBPATH = /^[a-z0-9][\w.-]{0,100}\/[a-z0-9][\w-]{0,100}(?:\/[\w-]{1,100}){1,4}$/i;
+export const NPM_SUBPATH = /^[a-z0-9][\w.-]{0,100}\/[a-z0-9][\w-]{0,100}(?:\/[\w-]{1,100}){1,4}$/i;
 
 const MARKDOWN_TARGET = /\.(?:md|markdown|mdx|mdc)$/i;
 
@@ -1693,8 +1694,9 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
   for (const [rel, at] of skillMissing) c.add("warning", "skill-file-missing", skillFileMessage(rel, "link", at.length - 1), at[0]!);
   if (skillMissing.size) reportedLinks.set(doc, new Set(skillMissing.keys()));
   if (doc.kind.kind === "kiro-steering") await checkKiroRefs(doc, sandbox, c);
+  if (doc.kind.kind === "gemini-md") return checkGeminiImports(doc, sandbox, c);
   if (!IMPORT_KINDS.includes(doc.kind.kind) && !(doc.kind.kind === "agents-md" && (await claudeReadsAgentsMd(doc, sandbox)))) return;
-  const tool = doc.kind.kind === "gemini-md" ? "gemini" : "claude";
+  const tool = "claude";
   const imports = importsOf(doc, tool);
   // AGENTS.md is also read by Codex and others, where @ is plain text (@user, @next/rspack-core,
   // @transaction()). There, only an @path naming a file with an extension is treated as an import.
@@ -1741,11 +1743,11 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
     } else {
       const why = await notLoadedAsWritten(im, want, tool, dir, sandbox, probe.file);
       if (why) c.add("warning", "broken-import", `${q("@" + im.raw, 200)} is not loaded: ${why}`, im.line);
-      else if (probe.real && (tool !== "claude" || loadsByImport(importTarget(im, tool) || want))) loaded.push({ im, real: probe.real });
+      else if (probe.real && loadsByImport(importTarget(im, tool) || want)) loaded.push({ im, real: probe.real });
     }
   }
   if (loaded.length) await checkImportChains(doc, loaded, tool, sandbox, c);
-  if (tool === "claude") await importsInHtmlBlocks(doc, agents, dir, sandbox, c);
+  await importsInHtmlBlocks(doc, agents, dir, sandbox, c);
 }
 
 /**
@@ -1758,7 +1760,7 @@ async function checkLinks(doc: Doc, sandbox: Sandbox, c: Collector): Promise<voi
 const PERSONAL_IMPORT = /(?:\.local|\.private)\.md$|(?:^|\/|[-_.])personal(?:[-_.][^/]*)?\.md$/i;
 /** Answers per sandbox and resolved path: a 10 MB file can repeat one missing import 2,500 times. */
 const optionalCache = new WeakMap<Sandbox, Map<string, Promise<boolean>>>();
-async function optionalImport(want: string, dir: string, sandbox: Sandbox): Promise<boolean> {
+export async function optionalImport(want: string, dir: string, sandbox: Sandbox): Promise<boolean> {
   if (PERSONAL_IMPORT.test(want)) return true;
   const rel = path.relative(sandbox.primary.real, path.resolve(dir, want)).split(path.sep).join("/");
   // A real file sits a few folders down; a path dozens of folders deep is junk, not worth the lookups.
@@ -1772,10 +1774,10 @@ async function optionalImport(want: string, dir: string, sandbox: Sandbox): Prom
   }
   return hit;
 }
-const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
+export const optionalMessage = (what: string): string => `${what} does not exist here, which is normal for a personal file each developer creates and keeps out of git. If it is meant to be shared, commit it`;
 
 /** The file at the top of the project that an import missed by climbing exactly one folder past it, or null. A file at the top can only climb out on purpose. */
-async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise<string | null> {
+export async function oneUpTooMany(target: string, doc: Doc, sandbox: Sandbox): Promise<string | null> {
   const parts = target.replace(/^\.\//, "").split("/");
   const ups = parts.findIndex((p) => p !== "..");
   const depth = doc.file.rel.split("/").length - 1;
@@ -1800,7 +1802,7 @@ function sharedNote(target: string, doc: Doc): boolean {
  * import it would be a file at the top of the disk. One on a line of its own, a path with an extension and
  * a folder an operating system has there (@/srv/shared/rules, @/proc/self/environ) still count as imports.
  */
-const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?|proc|sys|dev|run|boot|bin|sbin|lib64|secrets|Library|System|Applications|Network|cores|nix|snap)(?:\/|$))[\w/-]*$/;
+export const TS_ALIAS = /^\/(?!(?:Users|home|root|etc|opt|usr|var|tmp|srv|mnt|media|private|Volumes|workspaces?|proc|sys|dev|run|boot|bin|sbin|lib64|secrets|Library|System|Applications|Network|cores|nix|snap)(?:\/|$))[\w/-]*$/;
 
 /**
  * An @import Claude Code leaves as plain text because it sits in an HTML block: the line above it
@@ -1857,25 +1859,23 @@ async function checkKiroRefs(doc: Doc, sandbox: Sandbox, c: Collector): Promise<
   }
 }
 
-const TOOL_NAME = { claude: "Claude Code", gemini: "Gemini CLI" } as const;
-
 /** Markdown by a name Claude Code doesn't load through an import. */
 const OTHER_MARKDOWN = /\.(?:mdc|mdx|markdown)$/i;
 
 /** Why an import whose file exists still loads nothing, or null when it loads. */
-async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude" | "gemini", dir: string, sandbox: Sandbox, file = true): Promise<string | null> {
+async function notLoadedAsWritten(im: ImportRef, want: string, tool: "claude", dir: string, sandbox: Sandbox, file = true): Promise<string | null> {
   const read = importTarget(im, tool);
   if (read === null) {
-    return `${TOOL_NAME[tool]} only reads an @import that starts a line or follows a space, and this one comes right after "("${tool === "claude" ? " (checked in Claude Code 2.1.357)" : ""}. Take it out of the parentheses or put a space on both sides`;
+    return `Claude Code only reads an @import that starts a line or follows a space, and this one comes right after "(" (checked in Claude Code 2.1.357). Take it out of the parentheses or put a space on both sides`;
   }
   if (read === "") return null;
   if (read === want || (await sandbox.probe(read, dir)).state !== "missing") {
     // Only for markdown by another name: whoever imports a picture hardly expects text from it.
-    if (tool !== "claude" || !file || !OTHER_MARKDOWN.test(read)) return null;
-    return `${TOOL_NAME[tool]} doesn't load an import whose name ends in ${path.posix.extname(read)} (checked in Claude Code 2.1.357). Import a .md file instead. If the file has to keep its name, a link to it with a name ending in .md loads`;
+    if (!file || !OTHER_MARKDOWN.test(read)) return null;
+    return `Claude Code doesn't load an import whose name ends in ${path.posix.extname(read)} (checked in Claude Code 2.1.357). Import a .md file instead. If the file has to keep its name, a link to it with a name ending in .md loads`;
   }
   const extra = read.slice(want.length);
-  return `${TOOL_NAME[tool]} reads the path as ${q(read, 200)}, with the ${q(extra, 20)} on the end, and no file has that name. Put a space before the ${q(extra, 20)} or drop it`;
+  return `Claude Code reads the path as ${q(read, 200)}, with the ${q(extra, 20)} on the end, and no file has that name. Put a space before the ${q(extra, 20)} or drop it`;
 }
 
 /** Imported files opened per linted file when following import chains. */
@@ -1884,22 +1884,22 @@ const MAX_CHAIN_FILES = 100;
  * Extensions Claude Code loads through an import (2.1.312, and 48 of them tried again in 2.1.357); anything else ("@figures/plot.png") is
  * skipped as a non-text file, so whether it exists does not matter.
  */
-const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
+export const IMPORTED_TEXT = /\.(?:md|txt|text|json|ya?ml|toml|xml|csv|html?|css|scss|sass|less|[cm]?[jt]sx?|mts|cts|py[iw]?|rb|erb|rake|go|rs|java|kts?|scala|c|cpp|cc|cxx|h|hpp|hxx|cs|swift|sh|bash|zsh|fish|ps1|bat|cmd|env|ini|cfg|conf|config|properties|sql|graphql|gql|proto|vue|svelte|astro|ejs|hbs|pug|jade|php|pl|pm|lua|r|dart|exs?|erl|hrl|clj[sc]?|edn|l?hs|elm|mli?|f|f9[05]|for|cmake|make|makefile|gradle|sbt|rst|adoc|asciidoc|org|tex|latex|lock|log|diff|patch)$/i;
 /** Whether Claude Code loads an import written with this name. The name decides, not the file a link leads to (2.1.357, 30 December 2026). */
 export const loadsByImport = (name: string): boolean => path.posix.extname(name) === "" || IMPORTED_TEXT.test(name.replace(/\/{1,9}$/, ""));
 /** Template placeholders in an imported file: "@epics/[current-epic]/EPIC.md", "@docs/001-xxx.md", "@<file>.md". */
-const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
+export const IMPORT_PLACEHOLDER = /[[\]<>{}$]|\b(?:x{3,}|X{3,}|N{3,})\b|\.\.\./;
 
 /**
  * Imports inside imported files. Claude Code loads them depth first, each file once, and stops 4
- * hops from the file it started from (canary chain in 2.1.312: d1 to d4 loaded, d5 not); Gemini
- * CLI stops at 5. A problem is reported on this file's import that starts the chain, with the
+ * hops from the file it started from (canary chain in 2.1.312: d1 to d4 loaded, d5 not).
+ * GEMINI.md has its own check (checks/gemini-imports.ts). A problem is reported on this file's import that starts the chain, with the
  * chain spelled out. Files the linter checks on their own (another CLAUDE.md, GEMINI.md or rule)
  * are not followed, so a broken import is reported once. Only @paths that are surely files and
  * have an extension count in imported files, which are often plain docs that mention @people.
  */
-async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: string }>, tool: "claude" | "gemini", sandbox: Sandbox, c: Collector): Promise<void> {
-  const maxHops = tool === "gemini" ? VENDOR.geminiImportMaxDepth : VENDOR.importMaxHops;
+async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: string }>, tool: "claude", sandbox: Sandbox, c: Collector): Promise<void> {
+  const maxHops = VENDOR.importMaxHops;
   const seen = new Set<string>([doc.file.real]);
   const tooDeep: Array<{ real: string; line: number; message: string }> = [];
   let opened = 0;
@@ -1928,7 +1928,7 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
     if (IMPORT_KINDS.includes(child.kind.kind)) return;
     const childDir = path.dirname(child.file.real);
     for (const im of importsOf(child, tool)) {
-      const other = tool === "claude" && OTHER_MARKDOWN.test(importIntent(im, tool));
+      const other = OTHER_MARKDOWN.test(importIntent(im, tool));
       if (!importIsSurelyFile(im) || !(other || IMPORTED_TEXT.test(im.path)) || IMPORT_PLACEHOLDER.test(im.path) || im.path.startsWith("~")) continue;
       const want = await importMeant(im, tool, sandbox, childDir);
       if (!want) continue;
@@ -1944,7 +1944,7 @@ async function checkImportChains(doc: Doc, tops: Array<{ im: ImportRef; real: st
         const why = await notLoadedAsWritten(im, want, tool, childDir, sandbox);
         if (why) c.add("warning", "broken-import", `${label}: the import at ${where} is not loaded: ${why}`, topLine);
         else if (depth + 1 > maxHops) {
-          tooDeep.push({ real: probe.real, line: topLine, message: `${label}: the last file is ${depth + 1} hops from this one and ${TOOL_NAME[tool]} follows imports only ${maxHops} hops deep, so it is not loaded. Import it from a file closer to this one` });
+          tooDeep.push({ real: probe.real, line: topLine, message: `${label}: the last file is ${depth + 1} hops from this one and Claude Code follows imports only ${maxHops} hops deep, so it is not loaded. Import it from a file closer to this one` });
         } else await visit(probe.real, [...chain, `@${want}`], depth + 1, topLine);
       }
     }

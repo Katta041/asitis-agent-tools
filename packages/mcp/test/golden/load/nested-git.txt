@@ -7,8 +7,8 @@ launch file AGENTS.md [canary]
 skipped libs/x/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## gemini-cli from (root)
-launch file GEMINI.md [documented]
-on-read (not counted) file libs/x/GEMINI.md [documented]
+launch file GEMINI.md [canary]
+on-read (not counted) file libs/x/GEMINI.md [canary]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
@@ -33,8 +33,8 @@ launch file libs/x/AGENTS.md [canary]
 skipped AGENTS.md: above libs/x, the Git root where Codex starts its walk [canary]
 
 ## gemini-cli from libs/x
-launch file libs/x/GEMINI.md [documented]
-skipped GEMINI.md: above libs/x, the Git root where Gemini CLI stops looking [documented]
+launch file libs/x/GEMINI.md [canary]
+skipped GEMINI.md: above libs/x, the Git root where Gemini CLI stops looking [canary]
 
 ## cursor from libs/x
 launch (not counted) file libs/x/AGENTS.md [assumed]

@@ -7,6 +7,8 @@ Also a Kiro `#[[file:...]]` or `#[[folder:...]]` reference in a `.kiro/steering/
 
 A markdown file you share on purpose is a note: one under `~/.claude/`, or one in a folder next to the project or a level above that (`@../shared/ORG.md`). Anything else outside the project is a warning. That includes the rest of your home folder, `@/etc/...`, folders that start with a dot, other file types, and a link inside the project that leads out of it.
 
+For a GEMINI.md it's always a warning. Gemini CLI 0.74.1 has no approval step: it loads imports only from the Git repository the GEMINI.md is in, or from its own folder when there's no repository, and drops the rest without a word. A nested repository or a submodule counts as its own. When the repository starts above the folder asitis was given, it's a note.
+
 ## Bad
 ```markdown
 # CLAUDE.md

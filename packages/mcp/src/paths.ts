@@ -10,6 +10,7 @@ import { AGENT_CONFIG_POLICY } from "./policy/agent-config.js";
 import { ASITISRC_POLICY } from "./policy/asitisrc.js";
 import { CODEX_CONFIG_POLICY } from "./policy/codex-config.js";
 import { CODEX_SKILL_POLICY } from "./policy/codex-skill.js";
+import { GEMINI_SETTINGS_POLICY } from "./policy/gemini-settings.js";
 import { GITMODULES_POLICY } from "./policy/gitmodules.js";
 import { PLUGIN_FILES_POLICY } from "./policy/plugin-files.js";
 import { PROJECT_FILES_POLICY } from "./policy/project-files.js";
@@ -39,7 +40,7 @@ export const EXTENSIONLESS_STEERING = [".cursorrules", ".windsurfrules", ".cline
  * unless a call opts in with include. The other classes are decided by their policy in policy/*.ts,
  * after the refusals every class shares (.env, .git, node_modules, Windows streams and devices).
  */
-export type ReadClass = "markdown" | "asitisrc" | "skill-script" | "agent-config" | "gitmodules" | "project-files" | "plugin-files" | "sends" | "codex-skill" | "codex-config";
+export type ReadClass = "markdown" | "asitisrc" | "skill-script" | "agent-config" | "gemini-settings" | "gitmodules" | "project-files" | "plugin-files" | "sends" | "codex-skill" | "codex-config";
 
 export interface PolicyContext {
   sandbox: Sandbox;
@@ -66,6 +67,7 @@ export const READ_POLICIES: Readonly<Record<Exclude<ReadClass, "markdown">, Read
   asitisrc: ASITISRC_POLICY,
   "skill-script": SKILL_SCRIPT_POLICY,
   "agent-config": AGENT_CONFIG_POLICY,
+  "gemini-settings": GEMINI_SETTINGS_POLICY,
   gitmodules: GITMODULES_POLICY,
   "project-files": PROJECT_FILES_POLICY,
   "plugin-files": PLUGIN_FILES_POLICY,

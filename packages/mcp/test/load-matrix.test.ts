@@ -269,6 +269,7 @@ describe("context_budget is a view of plan(\"\")", () => {
     // Fixture folders whose budget changes on purpose since 0.3.0, and why.
     const changed: Record<string, string> = {
       "drift/variants": "Codex reads AGENTS.override.md instead of AGENTS.md",
+      "sends/demo-plugin": "its .gemini/settings.json has a trailing comma, which stops Gemini CLI 0.74.1, so there's a warning",
     };
     // Same numbers as 0.3.0, but a warning's wording changed on purpose.
     const reworded: Record<string, string> = { "drift/local-only": "0.4.1: the warning names CLAUDE.local.md instead of saying there is a CLAUDE.md" };

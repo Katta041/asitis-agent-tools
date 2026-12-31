@@ -72,6 +72,14 @@ export interface CanaryRun {
  */
 export const CANARY_RUNS: readonly CanaryRun[] = [
   {
+    // The real CLI against a scripted model on localhost, folder trust off, planted projects. What each one covers
+    // is at the top of gemini.ts and gemini-imports.ts. Not tried: interactive mode, Linux, Windows.
+    tool: "gemini-cli",
+    version: "0.74.1 (gemini -p, macOS)",
+    date: "2026-12-31",
+    confirmed: ["launch-chain", "jit", "imports", "settings", "system-md"],
+  },
+  {
     // 15 claude -p runs from five folders of two planted trees (scripts/canary).
     tool: "claude-code",
     version: "2.1.312",

@@ -40,7 +40,7 @@ import type { ClaudeFields } from "../claude-fields.js";
 import { chainTo, claudeOf, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
 import { pluginWords } from "./claude.js";
 import { codexRoot } from "./codex-chain.js";
-import { GEMINI_TRUST } from "./gemini.js";
+import { GEMINI_TRUST, geminiSettings } from "./gemini.js";
 import { patternList } from "./glob.js";
 import { claudePaths, deadWords } from "./claude-paths.js";
 import { countClaude, countMatches } from "./match.js";
@@ -297,16 +297,31 @@ const codexRow: SkillRow = async (ctx, cwd, it, p) => {
   return yes(detail, T, src);
 };
 
+/**
+ * The name Gemini CLI lists a skill under, or null when it skips the file (skillLoader.ts, and runs of 0.74.1): name
+ * and description from the YAML when both are text, else from lines that start with name: and description:, in any
+ * case and with nothing after them if need be. So broken YAML and an empty description are fine.
+ */
+function geminiSkillName(it: Item): string | null {
+  const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(it.doc.text)?.[1];
+  if (block === undefined) return null;
+  if (!it.broken && typeof it.data?.["name"] === "string" && typeof it.data["description"] === "string") return it.data["name"];
+  const name = /^[ \t]*name:(.*)$/im.exec(block);
+  return name && /^[ \t]*description:/im.test(block) ? name[1]!.trim() : null;
+}
+
 const geminiRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
   const src = skillTool("gemini-cli").source;
   if (p.holder !== cwd) return no(`${outsideStart(cwd, p.holder)}; Gemini CLI reads the start folder's skills only`, D, src);
   if (p.below.length > 1) return no("it's more than one folder down; Gemini CLI looks one folder deep", D, src);
-  if (it.broken) return unknown("its frontmatter doesn't parse, and Gemini CLI reads some of those but not all");
-  if (!it.data || !text(it.data["name"]) || !text(it.data["description"])) return no("it needs a name and a description in frontmatter on line 1, and Gemini CLI skips a skill without both", D, src);
+  if (p.below.some((x) => x.startsWith("."))) return no("it's in a hidden folder, and Gemini CLI skips those", "tested", src);
+  const name = geminiSkillName(it);
+  if (name === null) return no("it needs a name and a description in frontmatter on line 1, and Gemini CLI skips a skill without both", D, src);
+  if ((await geminiSettings(ctx.files, cwd)).disabled.includes(name.toLowerCase())) return no(`skills.disabled in ${dp(join(cwd, ".gemini/settings.json"))} names it`, "tested", src);
   const mine = GEMINI_ORDER.indexOf(p.folder);
   for (const r of rivals(ctx, it)) {
-    if (r.at.holder !== cwd || r.at.below.length > 1 || geminiName(r.name) !== geminiName(text(it.data["name"]))) continue;
+    if (r.at.holder !== cwd || r.at.below.length > 1 || geminiName(r.name) !== geminiName(name)) continue;
     const theirs = GEMINI_ORDER.indexOf(r.at.folder);
     if (theirs > mine) return no(`${dp(r.rel)} has the same name, and a skill in ${r.at.folder} replaces one in ${p.folder}`, D, DOC.geminiSkills);
     if (theirs === mine) return depends(`${dp(r.rel)} has the same name, and Gemini CLI keeps only the one it reads last`, D, DOC.geminiSkills);

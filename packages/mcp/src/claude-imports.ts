@@ -408,6 +408,6 @@ function scan(t: string, flag: Uint8Array | null, offset: (i: number) => number,
     const looksLikePath = path.includes("/") || /\.[A-Za-z0-9]{1,10}$/.test(path);
     // [@user](https://github.com/user) and "Thanks @user" are people. Said to be missing only when it's surely a file.
     const mention = quotes % 2 === 1 || ((cut || afterParen) && at > 0 && !isSpace(prev) && !/\.md(?:#|$)/i.test(path));
-    out.push({ line, raw, path, looksLikePath, afterParen, ...(mention ? { mention: true as const } : {}) });
+    out.push({ line, raw, path, looksLikePath, at: place, afterParen, ...(mention ? { mention: true as const } : {}) });
   }
 }

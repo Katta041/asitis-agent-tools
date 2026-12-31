@@ -145,7 +145,7 @@ describe("instruction files that link to a file that isn't markdown", () => {
   test("three links to one file: no name gets another name's No", async () => {
     const cwd = links(["AGENTS.md", "CLAUDE.md", "GEMINI.md"]);
     for (const f of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".rules"]) {
-      expect(answers(await report(cwd, f)), f).toMatchObject({ "claude-code": "yes", codex: "yes", "gemini-cli": "unknown" });
+      expect(answers(await report(cwd, f)), f).toMatchObject({ "claude-code": "yes", codex: "yes", "gemini-cli": "yes" });
       expect((await cli(cwd, ["why", f])).out, f).not.toMatch(/takes its instructions from|Gemini CLI reads GEMINI\.md/);
     }
     expect((await report(cwd, "AGENTS.md")).headline).toBeNull();

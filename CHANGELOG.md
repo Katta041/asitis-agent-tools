@@ -65,6 +65,27 @@ Copilot's `budget` total goes up where a repo has `.github/instructions` or `.cl
 - `excludeAgent: "coding-agent"` drops the file like `cloud-agent` does, in `.claude/rules` too. `applyTo` wins over `paths` in both folders, and `paths` works in a `.instructions.md`.
 - Imports are followed 8 files deep, not 5, up to 64 files and 524,288 bytes for one instruction file.
 
+I ran Gemini CLI 0.74.1 (`gemini -p`, macOS) on about 180 small test projects and a few thousand random ones and compared what it sent with what asitis said. These are the differences I fixed. I didn't try interactive mode, Linux or Windows.
+
+### Added
+- `loads`, `why` and `budget` read `.gemini/settings.json` in the start folder. `context.fileName` adds names to GEMINI.md, which still loads; `memoryBoundaryMarkers`, `includeDirectories` and `importFormat` count too, and `why` says No for a skill in `skills.disabled`. Nothing else in the file is used or shown. A settings file in a folder above isn't used, and `loads` says so.
+- A warning when that file stops Gemini CLI from starting: a trailing comma, a `fileName` that isn't text, or an `includeDirectories` folder that isn't there.
+- `loads` lists `.gemini/system.md` (only used when `GEMINI_SYSTEM_MD` is set) and says when a subfolder's GEMINI.md can get lost: Gemini CLI puts it at the end of a file read and cuts that at about 64 KiB. One that's over the limit by itself gets a warning.
+
+### Changed
+- An import counts every time Gemini CLI sends it. With `@a.md` in two places, `a.md` is in the total twice, so a Gemini CLI total can go up with no file changed. Counting stops at 1,000 imports for one GEMINI.md, with a warning.
+- Gemini CLI answers I tested say so, with the version, instead of citing the docs.
+
+### Fixed
+- A GEMINI.md that links to a file like `.rules`, or out of the project, was missing from `loads`, and `why` couldn't tell. Gemini CLI loads both. They're listed now, not opened and not counted.
+- Imports in a GEMINI.md are found the way Gemini CLI finds them. It reads an `@path` in an HTML comment, frontmatter, a `~~~` fence, an unclosed fence and quotes. It doesn't read one that starts with a digit, `_` or `~`, has a space in it, or sits between two stray backticks, and `broken-import` now warns about those when the file exists.
+- Those imports count from the folder of the GEMINI.md, also when it's a link to a file elsewhere, and stop at the Git repository it's in. `import-outside-root` no longer talks about Claude Code's approval dialog there.
+- Without a Git repository, Gemini CLI reads the start folder's GEMINI.md only. `loads` counted the ones above it too.
+- HTML comments in a file GEMINI.md imports are counted. Gemini CLI sends them.
+- `loads` lists a `gemini.md` in lower case, not counted, since only a Mac or Windows disk takes it for GEMINI.md.
+- `why` for Gemini CLI skills: Yes with broken YAML, an empty description or keys in capitals, No in a hidden folder. An agent in `.gemini/agents` depends on you acknowledging it.
+- `budget --base` left out imports of files asitis doesn't open on the side it read from Git.
+
 ## [0.5.1] - 2026-12-31
 
 Bug fixes. `why`, `loads` and `budget` got some Claude Code imports wrong, and five rules had false alarms in a few repos. Most projects will see the same findings as before: on 200 public repos I hadn't used, 2 of 1,179 went away and 2 were new. Several findings are notes now, so a job with `--fail-on warning` can pass where it failed before. It can also newly fail: `broken-import` and `agents-md-shadowed` warn about imports Claude Code doesn't load because of the file's name.

@@ -234,14 +234,14 @@ export class TreeSandbox extends Sandbox {
     return { rel: r.rel, entries, truncated: all.length > entries.length };
   }
 
-  override async probe(target: string, baseDir: string): Promise<{ state: "ok" | "missing" | "outside"; size?: number; real?: string; rel?: string }> {
+  override async probe(target: string, baseDir: string): Promise<{ state: "ok" | "missing" | "outside"; size?: number; file?: boolean; real?: string; rel?: string }> {
     const lex = this.lexical(target, baseDir);
     if (!lex) return { state: "outside" };
     const l = this.look(lex.rel);
     if (l.state === "missing") return { state: "missing" };
     if (l.state === "outside") return { state: "outside" };
     const size = l.state === "file" && l.sha ? this.repo.info(l.sha).size : 0;
-    return { state: "ok", size, real: this.abs(l.rel), rel: l.rel };
+    return { state: "ok", size, file: l.state === "file", real: this.abs(l.rel), rel: l.rel };
   }
 }
 
