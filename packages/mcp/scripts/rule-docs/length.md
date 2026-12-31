@@ -3,6 +3,8 @@ A steering file longer than the tool that reads it recommends or loads. The thre
 
 Claude Code's docs give the MEMORY.md limit as 25KB. On 2.1.357 I measured 25,000 characters (UTF-16 units, so an emoji is two), cut at the end of a line. Frontmatter and block HTML comments don't count.
 
+This rule looks at what a file costs when it loads. Claude Code also shortens some files that load after the session starts, and `asitis loads` warns about those. On 2.1.357 a subfolder CLAUDE.md or a rule was cut at 40,000 characters on Haiku 4.5 and Sonnet 4.6 and at 150,000 on Opus 5.6, with a note telling the model to read the rest. A subfolder AGENTS.md arrived whole up to about 99,800 characters on both Haiku and Opus. Past that only a 2 KB preview did. Files that load at launch weren't cut at all.
+
 A CLAUDE.md of 201 to 300 lines is a note; the warning starts above 300, since 200 is a soft target. A SKILL.md that is also over the token guideline is reported once, by [body-tokens](body-tokens.md), with both counts. A CLAUDE.md or AGENTS.md in a template, example, fixture or temp folder, or inside a skill, is skipped: it belongs to a sample project or to the skill's reference material, not to the project being linted.
 
 ## Bad

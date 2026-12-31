@@ -2,6 +2,14 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The warning about long files that load later says the limit depends on the model, and has a separate one for a subfolder AGENTS.md.
+
+### Fixed
+- `/asitis:md-loads` and `/asitis:md-budget` follow Claude Code 2.1.357 more closely on imports, on rules that import files with `paths`, and on load order.
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed

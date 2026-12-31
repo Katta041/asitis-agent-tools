@@ -95,18 +95,20 @@ asitis can't see your home folder, your settings or installed plugins, and those
   test("frontmatter with nothing under it is an empty CLAUDE.md too", async () => {
     expect((await claude(repo({ "CLAUDE.md": "---\na: b\n---\n<!-- x -->\n", "AGENTS.md": "a\n" }), "AGENTS.md")).answer).toBe("yes");
   });
-  test("an @ in bold or link text is can't tell, never no", async () => {
-    for (const [line, want] of [["**@AGENTS.md**", "unknown"], ["_@AGENTS.md_", "unknown"], ["[@AGENTS.md](x)", "unknown"], ["**first @AGENTS.md.**", "unknown"], ["@AGENTS.md!", "unknown"], ["~~@AGENTS.md~~", "no"], ["[@AGENTS.md]", "no"]] as const) {
+  test("an @ in bold or link text imports, and one in ~~ or bare brackets doesn't", async () => {
+    for (const [line, want] of [["**@AGENTS.md**", "yes"], ["_@AGENTS.md_", "yes"], ["[@AGENTS.md](x)", "yes"], ["**first @AGENTS.md.**", "yes"], ["@AGENTS.md!", "yes"], ["~~@AGENTS.md~~", "no"], ["[@AGENTS.md]", "no"]] as const) {
       const r = await ask(repo({ "CLAUDE.md": `Read ${line} first\n`, "AGENTS.md": "a\n" }), "AGENTS.md");
       expect(r.of("claude-code").answer, line).toBe(want);
-      expect(r.fix, line).toMatch(/^put @AGENTS\.md on a line of its own in CLAUDE\.md/);
+      if (want === "no") expect(r.fix, line).toMatch(/^put @AGENTS\.md on a line of its own in CLAUDE\.md/);
+      else expect(r.fix, line).toBeNull();
     }
     const doc = await cli(["why", "guide.md"], repo({ "CLAUDE.md": "**@guide.md**\n", "guide.md": "g\n" }));
-    expect(doc.out).toContain("guide.md isn't a file agents load by themselves, but CLAUDE.md names it.");
+    expect(doc.out).toContain("guide.md isn't a file agents load by themselves, but CLAUDE.md imports it.");
   });
-  test("an import on an indented line may be code", async () => {
-    expect((await claude(repo({ "CLAUDE.md": "c\n\n    @a.md\n", "a.md": "x\n" }), "a.md")).answer).toBe("unknown");
+  test("an import on a line indented like code isn't one", async () => {
+    expect((await cli(["why", "a.md", "--tool", "claude-code"], repo({ "CLAUDE.md": "c\n\n    @a.md\n", "a.md": "x\n" }))).out).toContain("nothing they load imports it");
     expect((await claude(repo({ "CLAUDE.md": "c\n\n    @a.md\n\n@a.md\n", "a.md": "x\n" }), "a.md")).answer).toBe("yes");
+    expect((await claude(repo({ "CLAUDE.md": "- c\n\n    @a.md\n", "a.md": "x\n" }), "a.md")).answer).toBe("yes");
   });
   test("a CLAUDE.md in a folder in between doesn't switch off a deeper AGENTS.md", async () => {
     const cwd = repo({ "AGENTS.md": "r\n", "a/CLAUDE.md": "c\n", "a/AGENTS.md": "x\n", "a/b/AGENTS.md": "x\n", "a/.claude/AGENTS.md": "x\n" });

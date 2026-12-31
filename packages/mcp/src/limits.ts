@@ -34,11 +34,19 @@ export const VENDOR = {
    */
   codexAgentsMdBytes: 32 * 1024,
   /**
-   * Claude Code memory docs, "Claude ignores the end of my subdirectory CLAUDE.md" (read 15 November
-   * 2026): from v2.1.309 a CLAUDE.md or rules file that loads on demand is cut at 40,000 characters
-   * on a 200K context window (150,000 to 200,000 on 1M). Files that load at launch are not cut.
+   * A CLAUDE.md, a rule or an import that loads after launch, per file and without its HTML comments. Claude Code
+   * memory docs (read 15 November 2026): cut at 40,000 characters on a 200K context window, 150,000 to 200,000 on 1M,
+   * from v2.1.309. Run with 2.1.357 on 31 December 2026: 40,000 on Haiku 4.5, Sonnet 4.5 and 4.6, Opus 4.5 and 4.6;
+   * 150,000 on Sonnet 5, Opus 4.1, 5, 5.5 and 5.6 and Fable 5; 200,000 whole on Sonnet 4.6 with [1m]. What loads at
+   * launch isn't cut.
    */
-  claudeOnDemandChars: 40000,
+  claudeOnDemandChars: 40_000,
+  claudeOnDemandCharsLarge: 150_000,
+  /**
+   * A subfolder AGENTS.md and what it imports, per file. 99,850 characters arrived whole and of 99,900 the first 2 KB
+   * did, on Haiku 4.5 and Opus 5.6 alike (2.1.357). In no doc. The same on all eight versions from 2.1.328.
+   */
+  claudeSubfolderAgentsChars: 99_800,
   /** Claude Code memory docs, "My CLAUDE.md is too large": "Claude Code skips a file over 4 MiB". */
   claudeMaxFileBytes: 4 * 1024 * 1024,
   /** Cursor rules docs: keep rules under 500 lines. */

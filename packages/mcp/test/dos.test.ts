@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { connect, PKG, tempDir, type Connected } from "./helpers.js";
 import { CommentCloser, commentClose, extractImports, fenceMask, scanComments } from "../src/scan.js";
+import { claudeImports } from "../src/claude-imports.js";
 import { LineIndex } from "../src/text.js";
 
 const CLI_BUNDLE = path.join(PKG, "dist/asitis.mjs");
@@ -148,6 +149,19 @@ describe("the CLI on a 10 MB single line", () => {
     // Process start and JSON output included, so a few times the per-call budget.
     expect(ms, `${name} took ${ms} ms`).toBeLessThan(BUDGET_MS * 4);
   }, 120_000);
+});
+
+describe("Claude Code's imports: 10 MB of one thing stays linear", () => {
+  // Each one is a place where a search could start over: "<!a" took 9.5 s before the next ">" was kept.
+  const UNITS = ["@", "@a.md ", "@a.md\n", "*", "*a ", "_a* **b_ ", "[", "[](a(b", "[a](<", "![a](b)", "<", "<!a", "<?", "<!--", "<!-- a -->@b.md\n", "<a b=c ", "<a b='", "<ab:cd", "- ", "- a\n\n", "> - ", "[a]: b\n", "\\", "`", "<b>\n", "(@a.md) ", "\n"];
+  test.each(UNITS)("%j", (unit) => {
+    const lines = new LineIndex(`[r]: x\n\n@a ${fill(unit)}\n@z.md`);
+    const fence = fenceMask(lines);
+    const t0 = performance.now();
+    claudeImports(lines, fence);
+    const ms = performance.now() - t0;
+    expect(ms, `${ms.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
+  });
 });
 
 describe("comment openers that are skipped stay linear (audit M1)", () => {

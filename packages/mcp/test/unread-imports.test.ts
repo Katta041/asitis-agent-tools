@@ -277,11 +277,12 @@ describe("the name in the import counts in every place that follows imports", ()
     expect((await why(cwd, "AGENTS.md")).agents[0]!.answer).toBe("yes");
     expect((await rules(cwd)).filter((f) => f.ruleId === "agents-md-shadowed")).toEqual([]);
   });
-  test("bold around a name that doesn't load is no maybe", async () => {
+  test("bold around a name that doesn't load is a no", async () => {
     const cwd = repo({ "CLAUDE.md": "# C\n\n**@x.mdc** has the rules.\n", "x.mdc": "Text.\n" });
     const w = await why(cwd, "x.mdc");
-    expect(w.headline).toContain("nothing they load imports it");
-    expect(w.agents).toEqual([]);
+    expect(w.headline).toContain("CLAUDE.md names it");
+    expect(w.agents[0]).toMatchObject({ answer: "no" });
+    expect(w.agents[0]!.detail).toContain("whose name ends in .mdc");
   });
   test("duplicate lines: a rule that CLAUDE.md names as .mdc isn't loaded with it", async () => {
     const line = "- Always run the full test suite before you push a branch to origin.\n";

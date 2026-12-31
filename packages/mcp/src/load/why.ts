@@ -18,11 +18,10 @@ import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, PUNCTUATION_SINCE, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
 import { COPILOT_LIST, COPILOT_UNSURE } from "./copilot.js";
 import { GEMINI_TRUST } from "./gemini.js";
-import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
-import { htmlBlockMask } from "../scan.js";
+import { HELD_UNSEEN, LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
 import { countMatches } from "./match.js";
 import { ifImported, unreadBy, unreadNames } from "./unread.js";
 import { loadsByImport } from "../lint.js";
@@ -31,6 +30,7 @@ import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
 import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyReport, type WhyRow } from "./why-types.js";
 import { plan } from "./index.js";
+import { isRule } from "./rule-imports.js";
 import { linkSkill, notYours, whyNotMove, type SkillFix } from "./why-fix-skill.js";
 import { lineContainment } from "../checks/drift.js";
 import { gitignored } from "../refs.js";
@@ -66,6 +66,9 @@ const GITHUB_KINDS: ReadonlySet<Kind> = new Set<Kind>(["prompt-file", "custom-ag
 const COPILOT_NOT: ReadonlySet<Kind> = new Set<Kind>(["cursor-rule", "cursor-legacy", "grok-rule", "windsurf-rule", "cline-rule", "kiro-steering", "agents-override"]);
 /** Instruction and rule files that are not in the fixed list of names Codex and Gemini CLI look for. */
 const RULE_KINDS: ReadonlySet<Kind> = new Set<Kind>(["claude-md", "agents-md", "gemini-md", "claude-rule", "cursor-rule", "cursor-legacy", "grok-rule", "windsurf-rule", "cline-rule", "kiro-steering", "copilot-instructions", "copilot-scoped"]);
+
+/** Whether an agent looks at this path whatever is behind it: an instruction file by its name, or a Claude Code rule. */
+const looked = (rel: string): boolean => BY_NAME[baseOf(rel).toLowerCase()] === baseOf(rel) || isRule(rel);
 
 /** The wrong-case spelling of a name agents look up exactly, or null. */
 function wantedName(rel: string): string | null {
@@ -106,11 +109,13 @@ function fromStep(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Verdic
 function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Verdict {
   const g = ground(s.basis);
   const importer = s.via?.[s.via.length - 1];
-  const importedBy = importer ? `imported by ${dp(importer.replace(link, ""))}` : "";
+  const since = s.kind === "import" && s.note?.includes(PUNCTUATION_SINCE) ? ` (${s.note.slice(s.note.indexOf(PUNCTUATION_SINCE))})` : "";
+  const importedBy = importer ? `imported by ${dp(importer.replace(link, ""))}${since}` : "";
   const shown = s.path.replace(link, "");
   // A link to the file, or the file a link points to: say which path the agent goes through.
   const through = !importer && shown !== t.rel ? `, through ${dp(shown)}, the same file` : "";
-  const tail = `${cutWords(s, t.doc)}${importedBy ? `, ${importedBy}` : ""}${through}`;
+  const held = s.note?.includes(HELD_UNSEEN) ? `; ${HELD_UNSEEN}` : "";
+  const tail = `${cutWords(s, t.doc)}${importedBy ? `, ${importedBy}` : ""}${through}${held}`;
   if (s.trigger === "launch") {
     if (p.tool === "kiro" && /frontmatter does not parse|inclusion is not/.test(s.note ?? "")) return unknown(esc(s.note!, 200).replace(/, so .*$/, ""));
     if (p.tool === "grok-tui" && baseOf(t.rel) === "CLAUDE.local.md") return depends(`${START}, unless .gitignore covers it, which is the usual setup`, "documented", s.source);
@@ -121,7 +126,7 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
   }
   if (s.trigger === "on-match") {
     const patterns = s.patterns ?? [];
-    if (p.tool === "claude-code") return { ...claudePathsVerdict(ctx, patterns, s.scope, p.cwd, g, s.source, through) };
+    if (p.tool === "claude-code") return { ...claudePathsVerdict(ctx, patterns, s.scope, p.cwd, g, s.source, importedBy ? `, ${importedBy}` : through) };
     const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd], p.tool === "cursor" || p.tool === "copilot" ? "root" : "any");
     // "matches nothing" only when every file that could match was listed.
     const matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
@@ -165,36 +170,6 @@ async function shadowed(ctx: LoadContext, p: LoadPlan, t: Target, by: string, sk
   return no(`${dp(by)} is ${beside(by, t.rel) ? "here" : "above it"} and ${how}`, ground(skip.basis), skip.source);
 }
 
-/**
- * A loaded CLAUDE.md or rule that names this file as **@x.md** or [@x.md](y). Claude Code 2.1.357 follows
- * those, and "@x.md!" (not ~~@x.md~~ or a bare [@x.md]); the import parser lint and loads share doesn't, so it's no "no".
- */
-function inMarkup(ctx: LoadContext, p: LoadPlan, t: Target): string | null {
-  const targets = [t.rel, t.doc?.file.linkTarget ?? t.rel];
-  const loaded = new Set(p.steps.filter((s) => s.kind === "file" || s.kind === "import").map((s) => s.path.replace(link, "")));
-  for (const d of ctx.docs) {
-    if (!loaded.has(d.file.rel) || d.file.real === t.real) continue;
-    let n = 0;
-    let html: Uint8Array | null = null;
-    for (const m of d.text.matchAll(/(?:^|\s)(?:[*_]{1,3}@([\w./-]{1,400})|\[@([\w./-]{1,400})\][([]|@([\w./-]{1,400})(?=[*!?\]<]))|(?<=[>\\]\s?)@([\w./-]{1,400})/gm)) {
-      if (++n > 2000) break;
-      const li = d.lines.lineOf(m.index + m[0].indexOf("@"));
-      // Inside a block such as <div> or <p> nothing is followed, except after a comment that ends on the line.
-      html ??= htmlBlockMask(d.lines, d.fence);
-      if (d.fence[li] || (html[li] && !/^ {0,3}<!--/.test(d.lines.line(li)))) continue;
-      const named = (m[1] ?? m[2] ?? m[3] ?? m[4])!.replace(/[._]+$/, "");
-      if (loadsByImport(named) && targets.includes(path.posix.normalize(join(dirOf(d.file.linkTarget ?? d.file.rel), named)))) return d.file.rel;
-    }
-  }
-  return null;
-}
-
-/** Whether every @ that names this file sits on a line indented like a code block, which the shared import parser doesn't treat as code. */
-function onlyIndented(d: Doc, t: Target): boolean {
-  const lines = d.text.split("\n").filter((l) => l.includes("@") && l.includes(baseOf(t.rel)));
-  return lines.length > 0 && lines.every((l) => /^(?: {4}| {0,3}\t)/.test(l));
-}
-
 /** Wrong-case CLAUDE.md beside or above a file Claude Code reads only when there is none. */
 async function wrongCaseClaude(ctx: LoadContext, dir: string): Promise<string | null> {
   for (let d: string | null = dir; d !== null; d = parentOf(d)) for (const n of (await ctx.files.list(d))?.keys() ?? []) if (/^claude(?:\.local)?\.md$/i.test(n) && n !== "CLAUDE.md" && n !== "CLAUDE.local.md") {
@@ -213,14 +188,10 @@ async function linkedClaudeFolder(ctx: LoadContext, dir: string): Promise<string
 
 /** An instruction file Claude Code loads in this session and asitis doesn't open: what it imports is unknown. */
 async function unopenedLoaded(ctx: LoadContext, p: LoadPlan): Promise<{ rel: string; to: string } | null> {
-  const rels = p.steps.filter((s) => s.kind === "missing" && s.note?.includes(UNOPENED)).map((s) => s.path);
-  for (const u of ctx.walk.unlinted ?? []) if (/(?:^|\/)(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(u.path) && !namedInRules(u.path) && scopeOf(u.path) !== p.cwd && within(scopeOf(u.path), p.cwd)) rels.push(u.path);
-  for (const rel of rels) {
-    const to = await ctx.files.unopened(rel);
-    if (to === null) continue;
-    // Below the start folder an AGENTS.md is read only where no CLAUDE.md is.
-    if (baseOf(rel) === "AGENTS.md" && ((await claudeFilesIn(ctx.files, scopeOf(rel))).length || (await countingFiles(ctx.files, p.cwd)).length)) continue;
-    return { rel, to };
+  for (const s of p.steps) {
+    if (s.kind !== "missing" || !s.note?.includes(UNOPENED)) continue;
+    const to = await ctx.files.unopened(s.path);
+    if (to !== null) return { rel: s.path, to };
   }
   return null;
 }
@@ -254,7 +225,7 @@ async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind,
   }
   const paths = pathsOf(ctx, t.rel, t.real);
   const inRules = paths.filter((x) => /(?:^|\/)\.claude\/rules\//.test(x));
-  if (inRules.length && !inRules.some((x) => x.endsWith(".md")) && !/imported by/.test(v?.detail ?? "")) return no(RULE_ENDING, "tested", TESTED);
+  if (inRules.length && !inRules.some((x) => x.endsWith(".md")) && !/imported by|, through /.test(v?.detail ?? "")) return no(RULE_ENDING, "tested", TESTED);
   if (inRules.length && t.doc && v?.answer === "yes") {
     const { how } = claudeOf(t.doc);
     if (how === "unsure") return unknown("its frontmatter isn't valid YAML, and asitis can't say whether Claude Code reads paths from it");
@@ -347,18 +318,23 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
   const kind = t.doc?.kind.kind ?? classify(t.rel).kind;
   const is = matcher(ctx, t);
   let v: Verdict | null = null;
+  // Claude Code reads a file once, by whichever way comes first, so every way in counts there.
+  const ways: Verdict[] = [];
+  const rank = (x: Verdict): number => (x.answer === "later" && x.matches === 0 ? RANK["not-now"] : RANK[x.answer]);
   for (const s of p.steps) {
-    if (s.kind === "listing" || s.kind === "overflow" || s.missingFrom || (s.kind === "missing" && s.depth === undefined) || p.repeats?.has(s) || !is(s.path)) continue;
+    if (s.kind === "listing" || s.kind === "overflow" || s.missingFrom || (s.kind === "missing" && s.depth === undefined) || !is(s.path)) continue;
+    if (p.repeats?.has(s) && (p.tool !== "claude-code" || s.trigger === "launch")) continue;
     const x = fromStep(ctx, p, s, t);
-    if (!v || RANK[x.answer] < RANK[v.answer]) v = x;
+    ways.push(x);
+    if (!v || rank(x) < rank(v)) v = x;
+  }
+  if (v?.answer === "later") {
+    const more = [...new Set(ways.filter((x) => x.answer === "later" && rank(x) === rank(v!) && !/, through /.test(x.detail)).map((x) => x.detail))].filter((d) => d !== v!.detail);
+    if (more.length) v = { ...v, detail: `${v.detail}, or ${more[0]!}${more.length > 1 ? `, or ${more.length === 2 ? "one more way" : `${more.length - 1} more ways`} (asitis loads lists them)` : ""}` };
   }
   // Also read under its own name: no need to say it goes through a link.
   const direct = v && p.steps.find((s) => p.repeats?.has(s) && s.path === t.rel && !s.via);
   if (v && direct) v = { ...v, detail: v.detail.replace(/, through [^\n]*, the same file$/, "") };
-  if (p.tool === "claude-code" && v?.importer && (v.answer === "yes" || v.answer === "later")) {
-    const by = await ctx.files.doc(v.importer);
-    if (by && onlyIndented(by, t)) return { ...unknown(`${dp(v.importer)} names it on an indented line only, and Claude Code reads that as code unless it's part of a list or paragraph`), importer: v.importer };
-  }
   // A command or skill that a CLAUDE.md imports loads as text whatever the listing does with it.
   if (v?.answer === "yes") return p.tool === "claude-code" ? (await claudeExtra(ctx, p, t, kind, v))! : v;
   if (t.doc && ITEMS.has(kind)) {
@@ -375,10 +351,6 @@ async function verdict(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Verdic
   if (p.tool === "claude-code") v = await claudeExtra(ctx, p, t, kind, v);
   const named = p.refused?.get(t.real);
   if (named && (!v || v.answer === "no") && !v?.importer) return { ...no(`${dp(named.by)} imports it, but ${NAME_REFUSED} ${dp(named.ending)}`, "tested", TESTED), importer: named.by };
-  if (p.tool === "claude-code" && (!v || v.answer === "no")) {
-    const by = inMarkup(ctx, p, t);
-    if (by) return { ...unknown(`${dp(by)} names it with other characters against the @path (bold, a tag, a link, ! or ?). Claude Code followed most of those in our runs, so put it on a line of its own to be sure`), importer: by };
-  }
   return v ?? (await byKind(ctx, p, t, kind));
 }
 
@@ -427,7 +399,7 @@ async function rowsFor(ctx: LoadContext, t: Target, from: string, tools: readonl
       const x = await verdict(ctx, p, t);
       v = x.answer === "yes" || x.answer === "later" || x.answer === "depends" ? x : no("a skill has to be a folder with a SKILL.md in it", tool === "claude-code" ? "tested" : "documented", tool === "claude-code" ? TESTED : "https://agentskills.io/specification");
     } else v = await verdict(ctx, p, t);
-    if (v.answer === "unknown" && !t.doc && BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel)) v = (await unreadLink(ctx, p, t)) ?? v;
+    if (v.answer === "unknown" && !t.doc && looked(t.rel)) v = (await unreadLink(ctx, p, t)) ?? v;
     v = await orImported(ctx, p, t, v);
     if (v.answer === "unknown" && /(?:^|\/)node_modules\//.test(t.rel)) v = unknown("asitis doesn't look inside node_modules");
     // A pattern with no matching file: it can load, but nothing here makes it.
@@ -442,6 +414,10 @@ async function unreadLink(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Ver
   const to = path.posix.basename(t.real);
   if (to === baseOf(t.rel)) return null;
   const why = `it's a link to ${dp(to)}, and asitis reads only markdown`;
+  if (p.tool === "claude-code" && isRule(t.rel)) {
+    const s = p.steps.find((x) => x.kind === "missing" && x.path === t.rel && x.note?.includes(UNOPENED));
+    return s ? { ...(s.trigger === "launch" ? yes : later)(`${s.trigger === "launch" ? START : esc(s.when, 300)}, or once a file matches if it has paths; ${why}`, "tested", TESTED) } : null;
+  }
   if (p.tool !== "claude-code" || !/^(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(baseOf(t.rel))) return unknown(why);
   const dir = scopeOf(t.rel);
   if (baseOf(t.rel) === "AGENTS.md") {
@@ -649,7 +625,7 @@ function problemsOf(t: Target): string[] {
 async function unreadLinks(ctx: LoadContext, t: Target): Promise<Target[]> {
   if (t.doc) return [];
   const out: Target[] = [];
-  const rels = (ctx.walk.unlinted ?? []).map((u) => u.path).filter((rel) => rel !== t.rel && BY_NAME[baseOf(rel).toLowerCase()] === baseOf(rel));
+  const rels = (ctx.walk.unlinted ?? []).map((u) => u.path).filter((rel) => rel !== t.rel && looked(rel));
   for (const rel of rels.sort((a, b) => Number(baseOf(b) === "CLAUDE.md") - Number(baseOf(a) === "CLAUDE.md"))) if ((await ctx.files.real(rel)) === t.real) out.push({ rel, real: t.real, doc: null });
   return out;
 }
@@ -661,7 +637,7 @@ async function unreadLinks(ctx: LoadContext, t: Target): Promise<Target[]> {
 async function reachedAs(ctx: LoadContext, t: Target): Promise<Target | null> {
   if (t.doc && t.doc.kind.kind !== "markdown") return null;
   // A link to .rules, which isn't markdown, so there's no parsed doc to find the others by.
-  if (!t.doc) return BY_NAME[baseOf(t.rel).toLowerCase()] === baseOf(t.rel) ? null : ((await unreadLinks(ctx, t))[0] ?? null);
+  if (!t.doc) return looked(t.rel) ? null : ((await unreadLinks(ctx, t))[0] ?? null);
   const d = ctx.docs.find((x) => x.file.real === t.real && x.file.rel !== t.rel && x.file.root === ctx.sandbox.primary && x.kind.kind !== "markdown");
   return d ? { rel: d.file.rel, real: t.real, doc: d } : null;
 }
