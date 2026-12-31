@@ -6,8 +6,8 @@ skipped .agents/notes.md: Claude Code never reads files under .agents/ [canary]
 skipped .agents/rules/r.md: .agents/rules is Antigravity's rules folder; Claude Code never reads files under .agents/ [canary]
 
 ## codex from (root)
-launch file AGENTS.override.md [documented]
-skipped AGENTS.md: Codex reads AGENTS.override.md in this folder instead [documented]
+launch file AGENTS.override.md [canary]
+skipped AGENTS.md: Codex reads AGENTS.override.md in this folder instead [canary]
 skipped AGENTS.local.md: Codex does not read AGENTS.local.md [documented]
 
 ## cursor from (root)

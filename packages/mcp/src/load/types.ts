@@ -63,6 +63,8 @@ export interface LoadStep {
   source: string;
   /** Short note, the same wording context_budget uses for this entry. */
   note?: string;
+  /** Codex: what the project's own .codex/config.toml changes for this file once the project is trusted. */
+  trusted?: string;
   /** For a missing import: the file that imports it and the line. */
   missingFrom?: { path: string; line: number };
 }
@@ -84,6 +86,8 @@ export interface LoadPlan {
   warnings: string[];
   /** Limits of the model for this tool: settings we cannot read, folders above the root. */
   notes: string[];
+  /** Codex: what loads instead where the disk ignores case, or once the project is trusted. Only the cases that differ from the counted steps. */
+  alternatives?: Alternative[];
   /** Steps for a file an earlier step already stands for (another path to it), left out of the totals. */
   repeats?: ReadonlySet<LoadStep>;
   // For asitis why (load/why.ts), which asks about one file. Never part of the loads output.
@@ -95,6 +99,16 @@ export interface LoadPlan {
   unread?: readonly UnreadImport[];
   /** Claude Code: files imported by a name it doesn't load, such as x.mdc (real path), and the file that imports them. */
   refused?: ReadonlyMap<string, { by: string; ending: string }>;
+  /** Codex: a .codex/config.toml on the way that asitis couldn't read, which may name more files. */
+  configUnread?: string;
+}
+
+export interface Alternative {
+  /** "ignore-case": a Mac or Windows disk. "trusted": the project is trusted, so its .codex/config.toml counts. */
+  if: ReadonlyArray<"ignore-case" | "trusted">;
+  maxBytes: number;
+  /** In load order, with the bytes that load. */
+  files: Array<{ path: string; bytes: number }>;
 }
 
 export interface UnreadImport {

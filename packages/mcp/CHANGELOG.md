@@ -2,6 +2,26 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+I ran Codex CLI 0.179.0 (`codex exec`, macOS) on 2,000 made-up repos and 59 public ones and compared what it sent with what asitis said. These are the differences I fixed. Interactive mode and Linux weren't part of it.
+
+### Added
+- `loads`, `why` and `budget` read `project_doc_fallback_filenames` and `project_doc_max_bytes` from the project's own `.codex/config.toml`. Codex uses them only once you trust the project, so the default is still what's counted and the difference is listed next to it. `loads --format json` has it as `alternatives`.
+- A warning when one of those two values has the wrong type (Codex stops with an error on it), or when a fallback name has a folder in it (it never loads).
+
+### Changed
+- `length` and `codex-chain-over-budget` are notes when the project's `.codex/config.toml` raises Codex's limit far enough.
+- Codex answers I tested say so, with the version, instead of citing the docs.
+
+### Fixed
+- `loads` lists an `agents.md` in lower case, which Codex reads on a Mac. It isn't counted, since on Linux the name has to be `AGENTS.md`. That includes an ordinary `docs/agents.md` when you start in `docs`. `why` already said it depends on the disk.
+- Without a Git repository, Codex reads the start folder only. `loads` counted the AGENTS.md files above it too, and `why` said skills up there were listed.
+- An AGENTS.md that links out of the project, or to a file such as `.rules`, was missing from `loads`. It's listed now as loaded by Codex, not opened and not counted.
+- `why` says No for skills Codex skips: a SKILL.md that is itself a link, more than six folders down, not UTF-8, `metadata` that isn't a mapping, or frontmatter closed with `...`.
+- An AGENTS.md whose first 32 KiB is blank no longer counts, and one asitis can't read is named instead of left out.
+- `why` in the Claude Code plugin failed in a project that isn't a Git repository, because it looked for a `.git` above a folder it may not read.
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed

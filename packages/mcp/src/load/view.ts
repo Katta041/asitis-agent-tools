@@ -175,6 +175,7 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
     skippedCount: p.skipped.length,
     warnings: p.warnings,
     notes: p.notes,
+    ...(p.alternatives?.length ? { alternatives: p.alternatives } : {}),
   };
   return { lines, json, next };
 }

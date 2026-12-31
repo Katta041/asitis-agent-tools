@@ -12,13 +12,14 @@
 // - .claude/rules takes *.md only: .MD, .mdc, .txt and .markdown files don't load;
 // - a rule whose paths needs quotes still loads by path, after a second try at the YAML.
 
-import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Doc } from "../doc.js";
 import { dp, esc, pasteable } from "../escape.js";
 import { classify, type Kind } from "../kinds.js";
 import type { LoadContext } from "./context.js";
-import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, hangsOn, join, parentOf, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
+import { bringsIn, chainTo, claudeOf, namedInRules, claudeFilesIn, countingFiles, countingRules, dirOf, gitAbove, hangsOn, join, parentOf, nothingToLoad, nothingWords, NAME_REFUSED, scopeOf, stripBlockComments, within } from "./files.js";
+import { codexRoot } from "./codex-chain.js";
+import { codexOffPath } from "./codex.js";
 import { COPILOT_LIST, COPILOT_UNSURE } from "./copilot.js";
 import { GEMINI_TRUST } from "./gemini.js";
 import { LINKED_OUTSIDE, RULE_ENDING, UNOPENED } from "./claude.js";
@@ -28,7 +29,7 @@ import { ifImported, unreadBy, unreadNames } from "./unread.js";
 import { loadsByImport } from "../lint.js";
 import { DOC } from "./sources.js";
 import type { LoadPlan, LoadStep, SkippedFile, ToolId } from "./types.js";
-import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, skillPath, TESTED } from "./why-items.js";
+import { copilotAgent, geminiCommand, itemVerdict, ONLY_READS, pathsOf, patternWords, claudePathsVerdict, CODEX_RAN, skillPath, TESTED } from "./why-items.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyReport, type WhyRow } from "./why-types.js";
 import { plan } from "./index.js";
 import { linkSkill, notYours, whyNotMove, type SkillFix } from "./why-fix-skill.js";
@@ -117,6 +118,7 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
     if (p.tool === "kiro" && !s.counted) return { ...yes(`Kiro loads it, but its docs don't say if that's ${START} or later`, "assumed", s.source) };
     if (t.doc && t.doc.text.trim() === "" && !importer) return yes(`but the file is empty, so there's nothing in it to load`, g, s.source);
     if (p.tool === "copilot" && s.note?.startsWith(COPILOT_UNSURE)) return unknown(s.note.slice(COPILOT_UNSURE.length));
+    if (s.trusted) return yes(`${START}${tail}; ${s.trusted}`, g, s.source);
     return yes(`${START}${tail}${p.tool === "gemini-cli" ? `, ${GEMINI_TRUST}` : ""}`, g, s.source);
   }
   if (s.trigger === "on-match") {
@@ -308,7 +310,7 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Prom
     case "codex":
       if (GITHUB_KINDS.has(kind)) return ONLY_READS.codex!;
       if (!RULE_KINDS.has(kind) && !plain) break;
-      if (plain && (await has(ctx, p.cwd, ".codex", "config.toml"))) return depends("only if project_doc_fallback_filenames in .codex/config.toml names it; asitis doesn't read that file", D, DOC.codexAgentsMd);
+      if (plain && p.configUnread !== undefined) return depends(`only if project_doc_fallback_filenames in ${dp(p.configUnread)} names it and you trust the project; asitis couldn't read that file`, "tested", CODEX_RAN);
       if (base === "AGENTS.md") break;
       return no("Codex takes its instructions from AGENTS.md files", D, DOC.codexSource);
     case "gemini-cli":
@@ -405,8 +407,13 @@ async function wrongCase(ctx: LoadContext, p: LoadPlan, t: Target, want: string)
   if ((p.tool === "codex" && want.startsWith("AGENTS")) || (p.tool === "gemini-cli" && want === "GEMINI.md")) {
     // .claude/agents.md isn't in a folder they look in, in any spelling.
     if (onPath && !within(p.cwd, dirOf(t.rel))) return no(`${p.tool === "codex" ? "Codex" : "Gemini CLI"} doesn't look in ${place(dirOf(t.rel))}`, "documented", p.tool === "codex" ? DOC.codexAgentsMd : DOC.geminiDiscovery);
-    if (onPath) return depends(linux, "documented", p.tool === "codex" ? DOC.codexSource : DOC.geminiDiscovery);
-    if (p.tool === "codex" && !onPath) return no(within(dir, p.cwd) ? "below the start folder; Codex stops at the folder it starts in" : "it isn't on the path from the project root to the start folder", "documented", DOC.codexAgentsMd);
+    if (p.tool === "codex") {
+      const is = matcher(ctx, t);
+      const s = p.steps.find((x) => is(x.path));
+      if (s) return depends(s.trigger === "setting" ? s.when : `${linux}${cutWords(s, t.doc)}`, "tested", CODEX_RAN);
+      const skip: Pick<SkippedFile, "reason" | "basis" | "source"> | null = p.skipped.find((x) => is(x.path)) ?? codexOffPath(dirOf(t.rel), p.cwd, await codexRoot(ctx.files, p.cwd));
+      if (skip) return no(esc(skip.reason, 300), ground(skip.basis), skip.source);
+    } else if (onPath) return depends(linux, "documented", DOC.geminiDiscovery);
   }
   const never = await byKind(ctx, p, { ...t, rel: join(dirOf(t.rel), want) }, kind);
   return never.answer === "no" || never.answer === "depends" ? never : unknown(`agents look for ${want}, and whether another spelling works depends on the disk`);
@@ -442,6 +449,7 @@ async function unreadLink(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Ver
   const to = path.posix.basename(t.real);
   if (to === baseOf(t.rel)) return null;
   const why = `it's a link to ${dp(to)}, and asitis reads only markdown`;
+  if (p.tool === "codex" && p.steps.some((s) => s.path === t.rel && s.kind === "missing")) return yes(`${START}, unless there's nothing in it; ${why}`, "tested", CODEX_RAN);
   if (p.tool !== "claude-code" || !/^(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(baseOf(t.rel))) return unknown(why);
   const dir = scopeOf(t.rel);
   if (baseOf(t.rel) === "AGENTS.md") {
@@ -668,17 +676,8 @@ async function reachedAs(ctx: LoadContext, t: Target): Promise<Target | null> {
 
 const ABOVE_NOTE = "This folder is part of a bigger Git repository, and asitis read only this folder. Pass --root <repository root> so the files above it count.";
 
-/** Whether the folder asitis was given sits below a repository's root. Looks for .git by name only. */
-function insideRepository(ctx: LoadContext): boolean {
-  let d = ctx.sandbox.primary.real;
-  for (let i = 0; i < 64; i++) {
-    if (existsSync(path.join(d, ".git"))) return i > 0;
-    const up = path.dirname(d);
-    if (up === d) return false;
-    d = up;
-  }
-  return false;
-}
+/** Whether the folder asitis was given sits below a repository's root. */
+const insideRepository = (ctx: LoadContext): boolean => gitAbove(ctx.sandbox.primary.real) === "above";
 
 export async function why(ctx: LoadContext, asked: Target, from: string, tools: readonly ToolId[]): Promise<WhyReport> {
   const command = geminiCommand(asked.rel, from);
@@ -732,6 +731,8 @@ export async function why(ctx: LoadContext, asked: Target, from: string, tools: 
     const link = !rows.length && !skill && all.some((r) => r.maybe) ? await couldImport(ctx, await plans(from, "claude-code")) : null;
     if (link) report.headline = `${start}, and nothing asitis read imports it. ${link.link !== undefined ? `${link.names} is ${link.because}, so it can't tell whether that file does` : `${link.names} could: ${link.because}, so it can't tell`}.`;
   }
+  // The project's own .codex/config.toml can name any file.
+  if (!itself && rows.length && !rows.some((r) => r.importer) && rows.every((r) => r.tool === "codex")) report.headline = `${dp(t.rel)} isn't a file agents load by themselves, but the project's .codex/config.toml names it for Codex.`;
   if (as) report.headline = `Agents reach ${dp(asked.rel)} through ${links.length > 1 ? `${links.slice(0, -1).map((l) => dp(l.rel)).join(", ")} and ${dp(links[links.length - 1]!.rel)}, links` : `${dp(as.rel)}, a link`} to it.`;
   const dead = rows.filter((r) => r.matches === 0);
   if (dead.length && rows.every((r) => r.matches === 0 || !loadsAs(r))) {

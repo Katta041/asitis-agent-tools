@@ -145,7 +145,7 @@ describe("instruction files that link to a file that isn't markdown", () => {
   test("three links to one file: no name gets another name's No", async () => {
     const cwd = links(["AGENTS.md", "CLAUDE.md", "GEMINI.md"]);
     for (const f of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".rules"]) {
-      expect(answers(await report(cwd, f)), f).toMatchObject({ "claude-code": "yes", codex: "unknown", "gemini-cli": "unknown" });
+      expect(answers(await report(cwd, f)), f).toMatchObject({ "claude-code": "yes", codex: "yes", "gemini-cli": "unknown" });
       expect((await cli(cwd, ["why", f])).out, f).not.toMatch(/takes its instructions from|Gemini CLI reads GEMINI\.md/);
     }
     expect((await report(cwd, "AGENTS.md")).headline).toBeNull();
@@ -153,7 +153,7 @@ describe("instruction files that link to a file that isn't markdown", () => {
   });
   test("a No stays when no link has that agent's name", async () => {
     expect(answers(await report(links(["CLAUDE.md"]), "CLAUDE.md"))).toMatchObject({ "claude-code": "yes", codex: "no", "gemini-cli": "no" });
-    expect(answers(await report(links(["AGENTS.md", "CLAUDE.md"]), "AGENTS.md"))).toMatchObject({ codex: "unknown", "gemini-cli": "no" });
+    expect(answers(await report(links(["AGENTS.md", "CLAUDE.md"]), "AGENTS.md"))).toMatchObject({ codex: "yes", "gemini-cli": "no" });
   });
   test.each(["RULES", "rules.txt", "conf.json", "rules.yaml"])("a link to %s", async (to) => {
     for (const f of ["CLAUDE.md", "AGENTS.md", ".claude/AGENTS.md"]) expect(row(await report(links([f], to), f)).answer, f).toBe("yes");

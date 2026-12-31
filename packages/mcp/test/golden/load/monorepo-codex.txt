@@ -7,12 +7,12 @@ skipped packages/empty/AGENTS.md: the file is empty [canary]
 skipped packages/web/AGENTS.override.md: Claude Code never reads AGENTS.override.md (Codex reads it in place of AGENTS.md) [canary]
 
 ## codex from (root)
-launch file AGENTS.md [documented]
-skipped packages/api/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
-skipped packages/empty/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
-skipped packages/web/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
-skipped packages/web/AGENTS.override.md: below the start folder; Codex stops at the folder it starts in [documented]
-skipped packages/api/sub/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
+launch file AGENTS.md [canary]
+skipped packages/api/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
+skipped packages/empty/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
+skipped packages/web/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
+skipped packages/web/AGENTS.override.md: below the start folder; Codex stops at the folder it starts in [canary]
+skipped packages/api/sub/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
@@ -44,12 +44,12 @@ skipped packages/web/AGENTS.md: in packages/web, which is not the start folder, 
 skipped packages/web/AGENTS.override.md: Claude Code never reads AGENTS.override.md (Codex reads it in place of AGENTS.md) [canary]
 
 ## codex from packages/api
-launch file AGENTS.md [documented]
-launch file packages/api/AGENTS.md [documented]
-skipped packages/empty/AGENTS.md: in packages/empty, which is not on the path from the project root to the start folder [documented]
-skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [documented]
-skipped packages/web/AGENTS.override.md: in packages/web, which is not on the path from the project root to the start folder [documented]
-skipped packages/api/sub/AGENTS.md: below the start folder (packages/api); Codex stops at the folder it starts in [documented]
+launch file AGENTS.md [canary]
+launch file packages/api/AGENTS.md [canary]
+skipped packages/empty/AGENTS.md: in packages/empty, which is not on the path from the project root to the start folder [canary]
+skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [canary]
+skipped packages/web/AGENTS.override.md: in packages/web, which is not on the path from the project root to the start folder [canary]
+skipped packages/api/sub/AGENTS.md: below the start folder (packages/api); Codex stops at the folder it starts in [canary]
 
 ## cursor from packages/api
 launch (not counted) file packages/api/AGENTS.md [assumed]
@@ -81,12 +81,12 @@ skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the start 
 skipped packages/web/AGENTS.override.md: Claude Code never reads AGENTS.override.md (Codex reads it in place of AGENTS.md) [canary]
 
 ## codex from packages/web
-launch file AGENTS.md [documented]
-launch file packages/web/AGENTS.override.md [documented]
-skipped packages/web/AGENTS.md: Codex reads AGENTS.override.md in this folder instead [documented]
-skipped packages/api/AGENTS.md: in packages/api, which is not on the path from the project root to the start folder [documented]
-skipped packages/empty/AGENTS.md: in packages/empty, which is not on the path from the project root to the start folder [documented]
-skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not on the path from the project root to the start folder [documented]
+launch file AGENTS.md [canary]
+launch file packages/web/AGENTS.override.md [canary]
+skipped packages/web/AGENTS.md: Codex reads AGENTS.override.md in this folder instead [canary]
+skipped packages/api/AGENTS.md: in packages/api, which is not on the path from the project root to the start folder [canary]
+skipped packages/empty/AGENTS.md: in packages/empty, which is not on the path from the project root to the start folder [canary]
+skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not on the path from the project root to the start folder [canary]
 
 ## cursor from packages/web
 launch (not counted) file packages/web/AGENTS.md [assumed]
@@ -118,12 +118,12 @@ skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not the start 
 skipped packages/web/AGENTS.override.md: Claude Code never reads AGENTS.override.md (Codex reads it in place of AGENTS.md) [canary]
 
 ## codex from packages/empty
-launch file AGENTS.md [documented]
-skipped packages/empty/AGENTS.md: empty; Codex skips empty files [documented]
-skipped packages/api/AGENTS.md: in packages/api, which is not on the path from the project root to the start folder [documented]
-skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [documented]
-skipped packages/web/AGENTS.override.md: in packages/web, which is not on the path from the project root to the start folder [documented]
-skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not on the path from the project root to the start folder [documented]
+launch file AGENTS.md [canary]
+skipped packages/empty/AGENTS.md: empty; Codex skips empty files [canary]
+skipped packages/api/AGENTS.md: in packages/api, which is not on the path from the project root to the start folder [canary]
+skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [canary]
+skipped packages/web/AGENTS.override.md: in packages/web, which is not on the path from the project root to the start folder [canary]
+skipped packages/api/sub/AGENTS.md: in packages/api/sub, which is not on the path from the project root to the start folder [canary]
 
 ## cursor from packages/empty
 launch (not counted) file packages/empty/AGENTS.md [assumed]

@@ -3,6 +3,7 @@
 // the folder-chain helpers (which CLAUDE.md files switch off the AGENTS.md fallback, which file
 // Codex reads in a folder, whether a CLAUDE.md brings an AGENTS.md in).
 
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
@@ -588,6 +589,25 @@ export class CodexChain {
 export async function gitRootOf(files: FileIndex, dir: string): Promise<string | null> {
   for (let d: string | null = dir; d !== null; d = parentOf(d)) if (await files.hasEntry(d, ".git")) return d;
   return null;
+}
+
+/**
+ * Where a .git sits at or above a root folder, by name only: in the folder itself, above it, or nowhere.
+ * "unseen" when Node's permission model won't let asitis look up there, as in the Claude Code plugin.
+ */
+export function gitAbove(real: string): "here" | "above" | "none" | "unseen" {
+  let d = real;
+  try {
+    for (let i = 0; i < 64; i++) {
+      if (existsSync(path.join(d, ".git"))) return i ? "above" : "here";
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+  } catch {
+    return "unseen";
+  }
+  return "none";
 }
 
 /** Tokens a skill, command or subagent adds to the listing Claude Code shows the model every session. */

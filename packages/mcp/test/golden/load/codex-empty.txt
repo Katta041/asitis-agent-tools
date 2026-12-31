@@ -2,7 +2,7 @@
 skipped AGENTS.md: the file is empty [canary]
 
 ## codex from (root)
-skipped AGENTS.md: empty; Codex skips empty files [documented]
+skipped AGENTS.md: empty; Codex skips empty files [canary]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
