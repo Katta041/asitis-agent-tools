@@ -30,7 +30,7 @@ async function cli(cwd: string, args: string[]): Promise<{ code: number; out: st
   const code = await run(args, io);
   return { code, out, err };
 }
-interface Row { tool: string; answer: string; detail: string; basis: string | null; source: string | null; matches?: number | null }
+interface Row { tool: string; answer: string; detail: string; basis: string | null; source: string | null; matches?: number | null; surface?: string; otherSurfaces?: Array<{ surfaces: string[]; answer: string; detail: string; basis: string; matches?: number | null }> }
 interface Report { agents: Row[]; ownFolder: { agents: Row[] } | null; headline: string | null; fix: string | null; notes: string[] }
 const report = async (cwd: string, file: string, ...args: string[]): Promise<Report> => {
   const r = await cli(cwd, ["why", file, "--format", "json", ...args]);
@@ -38,18 +38,20 @@ const report = async (cwd: string, file: string, ...args: string[]): Promise<Rep
   return JSON.parse(r.out) as Report;
 };
 const ask = async (cwd: string, tool: string, file: string, ...args: string[]): Promise<Row> => (await report(cwd, file, "--tool", tool, ...args)).agents[0]!;
-interface Step { path: string; trigger: string; counted: boolean; tokens: number; note?: string; when: string; basis: string }
+interface Step { path: string; kind: string; trigger: string; counted: boolean; tokens: number; note?: string; when: string; basis: string }
 interface Loads { tools: Array<{ tool: string; totals: { launchTokens: number }; steps: Step[]; skipped: Array<{ path: string; reason: string }>; notes: string[] }> }
 const loads = async (cwd: string, tool: string, dir = "."): Promise<Loads["tools"][number]> => (JSON.parse((await cli(cwd, ["loads", dir, "--tool", tool, "--format", "json"])).out) as Loads).tools[0]!;
 const skill = (name: string, extra = "", body = "Body\n"): string => `---\nname: ${name}\ndescription: Does a thing\n${extra}---\n\n${body}`;
 const AG = "Use pnpm for every install, never npm.\n";
 const NESTED = { "pkg/x.ts": "", "pkg/deep/y.ts": "" };
 
+// The answers are Copilot CLI's, from the runs of 1.0.129 on 31 December 2026 (copilot-lab-1231.test.ts has one test per difference).
 describe("Copilot: VS Code's default harness and Copilot CLI are one runtime", () => {
   test.each([["CLAUDE.md"], [".claude/CLAUDE.md"], ["GEMINI.md"], ["AGENTS.md"], [".github/copilot-instructions.md"], [".claude/rules/a.md"], [".claude/rules/api/b.md"]])("%s loads at the start", async (f) => {
     const cwd = repo({ [f]: AG });
     const r = await ask(cwd, "copilot", f);
-    expect(r).toMatchObject({ answer: "yes", basis: /AGENTS|copilot-instructions/.test(f) ? "documented" : "assumed", detail: "when a session starts" });
+    expect(r).toMatchObject({ answer: "yes", basis: "tested", detail: "when a session starts" });
+    expect(r.source).toContain("copilot CLI 1.0.129 (headless, macOS)");
     expect(r.source).toContain("docs.github.com/en/copilot");
     const p = await loads(cwd, "copilot");
     expect(p.steps).toHaveLength(1);
@@ -57,7 +59,7 @@ describe("Copilot: VS Code's default harness and Copilot CLI are one runtime", (
   });
   test.each([["pkg/CLAUDE.md"], ["pkg/GEMINI.md"], ["pkg/AGENTS.md"], ["pkg/.github/copilot-instructions.md"]])("%s: later from the root, at the start from pkg and below", async (f) => {
     const cwd = repo({ [f]: AG, ...NESTED });
-    expect(await ask(cwd, "copilot", f)).toMatchObject({ answer: "later", detail: "when the agent works with a file in pkg" });
+    expect(await ask(cwd, "copilot", f)).toMatchObject({ answer: "later", detail: "when the agent views a file in pkg" });
     for (const from of ["pkg", "pkg/deep"]) expect((await ask(cwd, "copilot", f, "--from", from)).answer, from).toBe("yes");
     expect((await report(cwd, f)).headline).toBeNull();
   });
@@ -70,34 +72,41 @@ describe("Copilot: VS Code's default harness and Copilot CLI are one runtime", (
     expect(r.answer).toBe("no");
     expect(r.detail).toContain("above pkg, the Git root");
   });
-  test("a folder that is neither above nor below the start folder is a no", async () => {
-    expect((await ask(repo({ "other/CLAUDE.md": AG, ...NESTED }), "copilot", "other/CLAUDE.md", "--from", "pkg")).answer).toBe("no");
+  test("a folder beside the start folder loads once the agent views a file there", async () => {
+    expect(await ask(repo({ "other/CLAUDE.md": AG, ...NESTED }), "copilot", "other/CLAUDE.md", "--from", "pkg")).toMatchObject({ answer: "later", detail: "when the agent views a file in other", basis: "tested" });
   });
   test(".claude/rules with paths or applyTo wait for a matching file", async () => {
     for (const key of ["paths", "applyTo"]) {
       const cwd = repo({ ".claude/rules/a.md": `---\n${key}: "pkg/**/*.ts"\n---\n${AG}`, ".claude/rules/b.md": `---\n${key}: "nope/**"\n---\n${AG}`, ...NESTED });
       expect(await ask(cwd, "copilot", ".claude/rules/a.md"), key).toMatchObject({ answer: "later", matches: 2 });
       expect((await ask(cwd, "copilot", ".claude/rules/b.md")).answer, key).toBe("not-now");
-      expect((await loads(cwd, "copilot")).totals.launchTokens).toBe(0);
+      // Nothing but the table that lists the two rules.
+      expect((await loads(cwd, "copilot")).steps.filter((s) => s.trigger === "launch" && s.counted).map((s) => s.kind)).toEqual(["listing"]);
     }
   });
-  test("a pattern without a slash matches at the root only, by VS Code's and GitHub's pattern tables", async () => {
+  test("a pattern without a slash matches at any depth in Copilot CLI, and at the root only by VS Code's and GitHub's pattern tables", async () => {
     const cwd = repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "*.ts"\n---\n${AG}`, ...NESTED });
-    expect(await ask(cwd, "copilot", ".github/instructions/a.instructions.md")).toMatchObject({ answer: "not-now", matches: 0 });
-    expect(await ask(repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "*.ts"\n---\n${AG}`, "x.ts": "" }), "copilot", ".github/instructions/a.instructions.md")).toMatchObject({ answer: "later", matches: 1 });
+    const deep = await ask(cwd, "copilot", ".github/instructions/a.instructions.md");
+    expect(deep).toMatchObject({ answer: "later", matches: 2, basis: "tested", surface: "cli" });
+    expect(deep.otherSurfaces).toEqual([expect.objectContaining({ surfaces: ["vscode", "cloud-agent"], answer: "not-now", matches: 0, basis: "documented" })]);
+    const flat = await ask(repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "*.ts"\n---\n${AG}`, "x.ts": "" }), "copilot", ".github/instructions/a.instructions.md");
+    expect(flat).toMatchObject({ answer: "later", matches: 1 });
+    expect(flat.otherSurfaces).toBeUndefined();
   });
-  test("an instructions file with no applyTo: its docs don't say, and asitis says so", async () => {
+  test("an instructions file with no applyTo: Copilot CLI sends it at launch, and VS Code's docs don't say it loads", async () => {
     const cwd = repo({ ".github/instructions/a.instructions.md": AG });
-    expect(await ask(cwd, "copilot", ".github/instructions/a.instructions.md")).toMatchObject({ answer: "unknown" });
-    expect((await loads(cwd, "copilot")).totals.launchTokens).toBe(0);
+    const r = await ask(cwd, "copilot", ".github/instructions/a.instructions.md");
+    expect(r).toMatchObject({ answer: "yes", basis: "tested", surface: "cli" });
+    expect(r.otherSurfaces).toEqual([expect.objectContaining({ answer: "unknown", basis: "documented" })]);
+    expect((await loads(cwd, "copilot")).totals.launchTokens).toBeGreaterThan(0);
   });
-  test("excludeAgent: cloud-agent keeps a file out of Copilot CLI too", async () => {
+  test("excludeAgent: cloud-agent keeps a file out of Copilot CLI too, and code-review doesn't", async () => {
     for (const v of ['"cloud-agent"', '"code-review, cloud-agent"', "[cloud-agent]"]) {
       const r = await ask(repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "**"\nexcludeAgent: ${v}\n---\n${AG}`, ...NESTED }), "copilot", ".github/instructions/a.instructions.md");
       expect(r.answer, v).toBe("no");
       expect(r.detail).toContain("excludeAgent");
     }
-    expect((await ask(repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "**"\nexcludeAgent: "code-review"\n---\n${AG}`, ...NESTED }), "copilot", ".github/instructions/a.instructions.md")).answer).toBe("later");
+    expect((await ask(repo({ ".github/instructions/a.instructions.md": `---\napplyTo: "**"\nexcludeAgent: "code-review"\n---\n${AG}`, ...NESTED }), "copilot", ".github/instructions/a.instructions.md")).answer).toBe("yes");
   });
   test("imports of AGENTS.md, CLAUDE.md and copilot-instructions.md load; GEMINI.md's and a rule's don't", async () => {
     for (const by of [".github/copilot-instructions.md", "AGENTS.md", "CLAUDE.md"]) {
@@ -272,6 +281,8 @@ describe("why, loads, budget and load_plan agree", () => {
     const p = await loads(cwd, tool, from || ".");
     expect(p.steps.length).toBeGreaterThan(0);
     for (const s of p.steps) {
+      // Copilot's table of scoped files is a line of the plan, not a file to ask about.
+      if (s.kind === "listing") continue;
       const v = await ask(cwd, tool, s.path, ...(from ? ["--from", from] : []));
       const want = s.trigger === "launch" ? ["yes"] : s.trigger === "on-match" ? ["later", "not-now"] : ["later"];
       expect(want, `${s.path}: ${v.detail}`).toContain(v.answer);
@@ -380,17 +391,17 @@ describe("found while trying to break it", () => {
 });
 
 describe("after the third pass", () => {
-  test("Copilot: what only Copilot CLI's docs list is assumed, in why, loads and budget", async () => {
+  test("Copilot: what the runs of Copilot CLI 1.0.129 covered is tested, in why, loads and budget", async () => {
     const cwd = repo({ "CLAUDE.md": "# C\n\n@docs/a.md\n", "docs/a.md": "A.\n", "GEMINI.md": "# G\n", "AGENTS.md": AG, ".claude/rules/r.md": "R.\n", ".claude/rules/p.md": "---\npaths: \"**/*.md\"\n---\nP.\n", ".github/copilot-instructions.md": "# I\n" });
     const steps = (await loads(cwd, "copilot")).steps;
     const b = JSON.parse((await cli(cwd, ["budget", "--format", "json"])).out) as { tools: Array<{ tool: string; entries: Array<{ path: string; note?: string }> }> };
     const entries = b.tools.find((t) => t.tool === "copilot")!.entries;
-    for (const [f, basis] of [["CLAUDE.md", "assumed"], ["GEMINI.md", "assumed"], [".claude/rules/r.md", "assumed"], [".claude/rules/p.md", "assumed"], ["docs/a.md", "assumed"], ["AGENTS.md", "documented"], [".github/copilot-instructions.md", "documented"]] as const) {
-      expect((await ask(cwd, "copilot", f)).basis, f).toBe(basis);
-      expect(steps.find((s) => s.path === f)!.basis, f).toBe(basis);
-      if (!f.endsWith("p.md")) expect(entries.find((e) => e.path === f)!.note!.endsWith("(assumed)"), f).toBe(basis === "assumed");
+    for (const f of ["CLAUDE.md", "GEMINI.md", ".claude/rules/r.md", ".claude/rules/p.md", "docs/a.md", "AGENTS.md", ".github/copilot-instructions.md"]) {
+      expect((await ask(cwd, "copilot", f)).basis, f).toBe("tested");
+      expect(steps.find((s) => s.path === f)!.basis, f).toBe("canary");
+      if (!f.endsWith("p.md")) expect(entries.find((e) => e.path === f)!.note!.endsWith("(assumed)"), f).toBe(false);
     }
-    expect((await cli(cwd, ["why", ".claude/rules/r.md", "--tool", "copilot"])).out).toContain("when a session starts (assumed)");
+    expect((await cli(cwd, ["why", ".claude/rules/r.md", "--tool", "copilot"])).out).not.toContain("(assumed)");
   });
   test("Cursor: a glob without a slash is root only per Cursor's docs, and the answer says whose word that is", async () => {
     const cwd = repo({ ".cursor/rules/py.mdc": "---\nglobs: \"*.py\"\n---\nx\n", ".cursor/rules/deep.mdc": "---\nglobs: \"**/*.py\"\n---\nx\n", "src/app.py": "" });

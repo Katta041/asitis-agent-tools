@@ -2,6 +2,32 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Copilot CLI 1.0.129 was run against a scripted model (134 cases, 1,000 generated repos, headless, macOS). `load/copilot.ts` now follows those runs. 0.5.1 agreed on 74 cases and 572 repos, this build on 127 and 1,000. VS Code and the cloud agent weren't run.
+
+### Added
+- `load/copilot-fields.ts`: how Copilot CLI reads frontmatter (YAML when it parses, otherwise `applyTo`, `paths` and `excludeAgent` line by line) and matches patterns (`compileCopilot`, `copilotHit`). `countCopilot` in `load/match.ts` counts from the Git root, for one holder folder.
+- `LoadStep.elsewhere` and `Verdict.other`: the answer from VS Code's and GitHub's docs on a step where it differs from Copilot CLI's. `why --format json` shows it as `surface` and `otherSurfaces`, `loads --format json` as `elsewhere`. Both are left out when there is one answer.
+- A `listing` step for the table of path-scoped files Copilot CLI sends at launch. It's counted with the path inside the project, so two checkouts of one tree give the same number.
+- `CANARY_RUNS` has an entry for Copilot CLI 1.0.129. `compileGlob` takes `exact` for case-sensitive matching.
+
+### Changed
+- Copilot steps the runs covered have basis `canary`. The plan's notes say which product and version, and that only the view tool loads later files.
+- `missing-applyTo`, the slashless note of `path-rule-matches-nothing` (for `applyTo`) and `frontmatter-yaml` (for a `.instructions.md` whose `applyTo` Copilot CLI still reads, now a warning) have new messages. Fingerprints don't change.
+- Copilot's launch total counts files with no `applyTo`, files whose only pattern is `**`, `**/*` or `*`, and the table. On 1,065 public repos it rose in 60 (median +146 tokens) and fell in none.
+
+### Fixed
+- No `applyTo`: launch, counted. `**`, `**/*`, `*`: launch. Slashless patterns: any depth. Case-sensitive. `./x`, a leading `/`, `!x`, `..`, `~` and `${` as Copilot CLI treats them.
+- Sibling folders are on-read from a subfolder start. Rules and instructions of a folder between the Git root and the start folder are skipped. Nested patterns count from the Git root. No Git: start folder only.
+- `folderOf` took `pkg/.claude/CLAUDE.md` for a file of `pkg/.claude` and dropped it.
+- De-duplication compares bytes after imports are expanded, a BOM aside.
+- `excludeAgent` accepts `coding-agent` and applies in `.claude/rules`. `applyTo` wins over `paths`; `paths` works in `.instructions.md`.
+- Imports: 8 hops, 64 files and 524,288 bytes for one instruction file. What's left out is listed.
+- Copilot's launch order when started in a subfolder: both `copilot-instructions.md` files first.
+
+Not done: instruction files in folders the walk skips (`node_modules`, build output) load in Copilot CLI when the agent views a file next to them, and asitis doesn't list them. Skills, custom agents and `~/.copilot` aren't in the Copilot plan.
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed

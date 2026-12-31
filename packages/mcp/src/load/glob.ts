@@ -10,6 +10,9 @@
 // - "**" spans folders, "*" and "?" stay inside one name, [abc] and [!a-z] are classes, {a,b} expands
 //   (at most MAX_EXPANSIONS alternatives), a backslash escapes the next character;
 // - case-insensitive, and "*" matches names that start with a dot.
+//
+// Copilot CLI is the one reader that was run (copilot-fields.ts): it compares case as written, so its
+// patterns are compiled with `exact`.
 
 /** Longest pattern considered; longer ones are "unknown". */
 export const MAX_PATTERN_CHARS = 512;
@@ -23,8 +26,10 @@ export interface CompiledGlob {
   source: string;
   /** Segment lists, one per brace alternative. A segment is null for "**". */
   alts: Array<Array<Tok[] | null>>;
-  /** Literal leading folders shared by every alternative ("src/api" for "src/api/**"), lower case. */
+  /** Literal leading folders shared by every alternative ("src/api" for "src/api/**"), lower case unless exact. */
   prefix: string;
+  /** Upper and lower case differ. */
+  exact?: true;
 }
 
 export type CompileResult = { ok: true; glob: CompiledGlob } | { ok: false; reason: string };
@@ -74,12 +79,13 @@ export function expandBraces(p: string, cap = MAX_EXPANSIONS): string[] | null {
   return [p];
 }
 
-export function tokens(seg: string): Tok[] | null {
+export function tokens(seg: string, exact = false): Tok[] | null {
+  const low = (c: string): string => (exact ? c : c.toLowerCase());
   const out: Tok[] = [];
   for (let i = 0; i < seg.length; i++) {
     const c = seg[i]!;
     if (c === "\\") {
-      if (i + 1 < seg.length) out.push({ t: "lit", c: seg[++i]!.toLowerCase() });
+      if (i + 1 < seg.length) out.push({ t: "lit", c: low(seg[++i]!) });
       continue;
     }
     if (c === "*") {
@@ -101,8 +107,8 @@ export function tokens(seg: string): Tok[] | null {
           let b = seg[j + 2]!;
           j += 2;
           if (b === "\\" && j + 1 < seg.length) b = seg[++j]!;
-          items.push([a.toLowerCase(), b.toLowerCase()]);
-        } else items.push([a.toLowerCase(), a.toLowerCase()]);
+          items.push([low(a), low(b)]);
+        } else items.push([low(a), low(a)]);
       }
       // "[" with no closing "]".
       if (j >= seg.length) return null;
@@ -110,7 +116,7 @@ export function tokens(seg: string): Tok[] | null {
       i = j;
       continue;
     }
-    out.push({ t: "lit", c: c.toLowerCase() });
+    out.push({ t: "lit", c: low(c) });
   }
   return out;
 }
@@ -122,7 +128,7 @@ export type Slashless = "any" | "root";
 export const rootOnly = (raw: string): boolean => !raw.trim().includes("/");
 
 /** Compiles one pattern. Negations, absolute paths, variables and parent folders are "unknown". */
-export function compileGlob(raw: string, slashless: Slashless = "any"): CompileResult {
+export function compileGlob(raw: string, slashless: Slashless = "any", exact = false): CompileResult {
   let p = raw.trim();
   if (!p) return { ok: false, reason: "empty" };
   if (p.length > MAX_PATTERN_CHARS) return { ok: false, reason: "too long" };
@@ -144,7 +150,7 @@ export function compileGlob(raw: string, slashless: Slashless = "any"): CompileR
     for (const s of segsRaw) {
       if (s === ".") continue;
       if (s === "**") { if (segs.at(-1) !== null || !segs.length) segs.push(null); continue; }
-      const t = tokens(s);
+      const t = tokens(s, exact);
       if (!t) return { ok: false, reason: "invalid bracket expression" };
       segs.push(t);
     }
@@ -163,7 +169,7 @@ export function compileGlob(raw: string, slashless: Slashless = "any"): CompileR
   for (const x of prefixes) {
     while (prefix && !(x === prefix || x.startsWith(`${prefix}/`))) prefix = prefix.includes("/") ? prefix.slice(0, prefix.lastIndexOf("/")) : "";
   }
-  return { ok: true, glob: { source: raw, alts, prefix } };
+  return { ok: true, glob: { source: raw, alts, prefix, ...(exact ? { exact: true as const } : {}) } };
 }
 
 /** Step counter shared by a batch of matches; when it runs out, matching reports "unknown". */
@@ -230,7 +236,7 @@ export function globMatches(g: CompiledGlob, base: string, rel: string, budget: 
     if (!rel.startsWith(`${base}/`)) return false;
     p = rel.slice(base.length + 1);
   }
-  const lower = p.toLowerCase();
+  const lower = g.exact ? p : p.toLowerCase();
   if (g.prefix && !(lower.startsWith(`${g.prefix}/`))) return false;
   const parts = lower.split("/");
   try {

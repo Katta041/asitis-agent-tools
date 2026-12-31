@@ -63,8 +63,26 @@ export interface LoadStep {
   source: string;
   /** Short note, the same wording context_budget uses for this entry. */
   note?: string;
+  /** Copilot: what its other products do with this file by their docs, where that differs from this step. */
+  elsewhere?: Elsewhere;
   /** For a missing import: the file that imports it and the line. */
   missingFrom?: { path: string; line: number };
+}
+
+/**
+ * A Copilot step is what Copilot CLI did in a run. VS Code and the cloud agent were not run, and this is
+ * their answer from their docs, only on a step where it is another one.
+ */
+export interface Elsewhere {
+  surfaces: readonly string[];
+  /** In the words of asitis why: can't tell, later, or not now (a pattern that matches nothing there). */
+  answer: "unknown" | "later" | "not-now";
+  /** One sentence part, no final period. */
+  detail: string;
+  basis: Basis;
+  source: string;
+  /** Files the patterns match by that reading. */
+  matches?: number | null;
 }
 
 export interface SkippedFile {

@@ -12,9 +12,9 @@ launch (not counted) file AGENTS.md [assumed]
 on-read (not counted) file svc/AGENTS.md [documented]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
-launch import notes.md depth 1 [documented]
-on-read (not counted) file svc/AGENTS.md [documented]
+launch file AGENTS.md [canary]
+launch import notes.md depth 1 [canary]
+on-read (not counted) file svc/AGENTS.md [canary]
 
 ## grok-tui from (root)
 launch file AGENTS.md [documented]
@@ -35,9 +35,9 @@ launch (not counted) file svc/AGENTS.md [assumed]
 skipped AGENTS.md: in the project root, outside the opened folder [assumed]
 
 ## copilot from svc
-launch file AGENTS.md [documented]
-launch import notes.md depth 1 [documented]
-launch file svc/AGENTS.md [documented]
+launch file AGENTS.md [canary]
+launch import notes.md depth 1 [canary]
+launch file svc/AGENTS.md [canary]
 
 ## grok-tui from svc
 launch file AGENTS.md [documented]

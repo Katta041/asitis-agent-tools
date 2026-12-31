@@ -309,7 +309,8 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const soft = p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" || (p.rule === "frontmatter-yaml" && p.recovered);
     // Other tools read skills, some with a strict parser. Commands, subagents and rules under .claude/
     // are Claude Code's own, and it reads this one, so there it is a note.
-    const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill";
+    // Copilot CLI reads applyTo from a block that isn't YAML, and nobody has checked VS Code: a warning.
+    const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill" && doc.kind.kind !== "copilot-scoped";
     // Claude Code reads past a BOM in a rule, skill, command and subagent (run on 2.1.357), so in its own folders there's nothing broken.
     if (p.rule === "frontmatter-bom" && CLAUDE_OWN.test(doc.file.rel)) {
       c.add("info", p.rule, "A byte order mark (BOM) comes before the opening ---. Claude Code reads this file anyway; another tool may not, so save it as UTF-8 without BOM if one ignores it", p.line);
@@ -453,7 +454,8 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     if (data && data["paths"] !== undefined && !isStrOrList(data["paths"])) c.add("error", "field-type", "paths must be a glob string or a list of globs", line("paths"));
   } else if (kind === "copilot-scoped") {
     // VS Code custom instructions docs: without applyTo the file is still found on demand through its
-    // description; only with neither is it used just when attached manually. VS Code reads them from
+    // description; only with neither is it used just when attached manually. Copilot CLI 1.0.129 sends such
+    // a file whole at launch either way (run 31 December 2026, load/copilot.ts). VS Code reads them from
     // .github/instructions (load/copilot.ts), and collections such as awesome-copilot keep them in an
     // instructions/ folder to copy there. Elsewhere a name ending in .instructions.md is often an
     // app's prompt fragment, a workflow include or a docs page: 5 of the 6 missing-applyTo findings
@@ -465,7 +467,7 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const inDefaultFolder = own || (/(?:^|\/)instructions\//.test(doc.file.rel) && !notProjectInstructions(doc.file.rel));
     // Frontmatter that can't be read has its own error. When a key is there, this would name the wrong problem.
     const unread = !data && fm.problems.length > 0 && hasKeyLine(doc, /^(?:applyTo|description)\s*:/);
-    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter, so nothing says when to use this file. Copilot's docs don't say what happens then, and VS Code's older Local harness waits for you to attach it by hand. Add applyTo with a glob, such as '**' for every file");
+    if (inDefaultFolder && !unread && (!data || (!data["applyTo"] && !data["description"]))) c.add("warning", "missing-applyTo", "No applyTo and no description in frontmatter. Copilot CLI 1.0.129 sends the whole file in every session (tested), while VS Code's docs say there is no default pattern, so it isn't applied by itself there. Add applyTo with a glob, such as '**' for every file, so both do the same");
   } else if (kind === "kiro-steering") {
     // Kiro steering docs, "Inclusion modes" (read 2 December 2026). No frontmatter means always.
     if (data) {

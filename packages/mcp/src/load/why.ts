@@ -99,7 +99,10 @@ function cutWords(s: LoadStep, doc: Doc | null): string {
 }
 
 function fromStep(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Verdict {
-  const v = stepVerdict(ctx, p, s, t);
+  const x = stepVerdict(ctx, p, s, t);
+  // Copilot: the step is the CLI's answer, and this is what the docs of its other products say instead.
+  const e = s.elsewhere;
+  const v: Verdict = e ? { ...x, other: { surfaces: e.surfaces, answer: e.answer, detail: e.answer === "later" ? `when it works with a file matching ${patternWords(s.patterns ?? [])}; ${e.detail}` : e.answer === "not-now" ? `no file matches there; ${e.detail}` : e.detail, basis: ground(e.basis), source: e.source, ...(e.matches !== undefined ? { matches: e.matches } : {}) } } : x;
   return s.via?.length ? { ...v, importer: s.via[s.via.length - 1]!.replace(link, "") } : v;
 }
 
@@ -122,7 +125,9 @@ function stepVerdict(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Ver
   if (s.trigger === "on-match") {
     const patterns = s.patterns ?? [];
     if (p.tool === "claude-code") return { ...claudePathsVerdict(ctx, patterns, s.scope, p.cwd, g, s.source, through) };
-    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd], p.tool === "cursor" || p.tool === "copilot" ? "root" : "any");
+    // Copilot's count is the CLI's own reading (copilot.ts), already left open when a skipped folder could hold a match.
+    if (p.tool === "copilot") return { ...later(`when it views a file${s.when.startsWith("when the agent views a file in ") ? ` in ${place(s.scope)}` : ""} matching ${patternWords(patterns)}${through}`, g, s.source), patterns, matches: s.matches ?? null };
+    const m = countMatches(ctx, patterns, [s.scope, scopeOf(t.rel), p.cwd], p.tool === "cursor" ? "root" : "any");
     // "matches nothing" only when every file that could match was listed.
     const matches = s.matches === 0 && !m.complete ? null : (s.matches ?? null);
     return { ...later(`when it works with a file matching ${patternWords(patterns)}${p.tool === "cursor" && patterns.some(rootOnly) ? ` (${patterns.every(rootOnly) ? "" : "without a slash, "}${CURSOR_ROOT_ONLY})` : ""}${s.scope ? ` (inside ${place(s.scope)})` : ""}${through}`, g, s.source), patterns, matches };

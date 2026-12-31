@@ -12,7 +12,7 @@ A Copilot `*.instructions.md` file with neither `applyTo` nor `description` in i
 
 ## Why it matters
 
-Copilot's docs don't say when such a file loads. VS Code's older Local harness uses it only when you attach it by hand.
+Copilot CLI 1.0.129 sends such a file whole in every session (tested). VS Code's docs say there is no default pattern, so it isn't applied by itself there, and its older Local harness uses it only when you attach it by hand.
 
 ## Bad example
 
@@ -22,7 +22,7 @@ Copilot's docs don't say when such a file loads. VS Code's older Local harness u
 - Use Vitest, not Jest.
 - One `describe` per exported function.
 ```
-Saved as `.github/instructions/testing.instructions.md`. Copilot's docs don't say when a file like this loads, and VS Code's older Local harness only uses it when a person attaches it to a chat by hand, so don't count on the conventions being applied.
+Saved as `.github/instructions/testing.instructions.md`. Copilot CLI 1.0.129 sends a file like this whole in every session (I ran it on 31 December 2026). VS Code's docs say there is no default pattern, and its older Local harness only uses the file when a person attaches it to a chat by hand. So the same file is always on in one Copilot product and may never apply in another.
 
 ## Good example
 
@@ -40,7 +40,7 @@ description: Testing conventions for the Vitest suites
 
 ## How to fix
 
-Add `applyTo` with a glob relative to the workspace root (`**` for every file) so the instructions attach when matching files are edited, and a `description` so the older Local harness in VS Code can pick the file up when the task matches. A `description` alone passes this check, but Copilot's docs only describe matching by `applyTo`.
+Add `applyTo` with a glob relative to the workspace root (`**` for every file) so every Copilot product does the same thing with it, and a `description` so the older Local harness in VS Code can pick the file up when the task matches. A `description` alone passes this check, but Copilot's docs only describe matching by `applyTo`, and Copilot CLI still sends such a file in every session.
 
 ## Suppress or configure
 
