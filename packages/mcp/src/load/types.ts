@@ -65,8 +65,12 @@ export interface LoadStep {
   note?: string;
   /** Codex: what the project's own .codex/config.toml changes for this file once the project is trusted. */
   trusted?: string;
-  /** Copilot: what its other products do with this file by their docs, where that differs from this step. */
-  elsewhere?: Elsewhere;
+  /**
+   * Copilot, and only where the answers differ: the product this step was run on, and what the docs of its
+   * other products say about the file. The same two keys and the same entry shape as a row of `why --format json`.
+   */
+  surface?: "cli";
+  otherSurfaces?: OtherSurface[];
   /** For a missing import: the file that imports it and the line. */
   missingFrom?: { path: string; line: number };
 }
@@ -75,7 +79,7 @@ export interface LoadStep {
  * A Copilot step is what Copilot CLI did in a run. VS Code and the cloud agent were not run, and this is
  * their answer from their docs, only on a step where it is another one.
  */
-export interface Elsewhere {
+export interface OtherSurface {
   surfaces: readonly string[];
   /** In the words of asitis why: can't tell, later, or not now (a pattern that matches nothing there). */
   answer: "unknown" | "later" | "not-now";

@@ -6,7 +6,7 @@
 //   step this file makes follows those runs, and behaviours they covered are listed in CANARY_RUNS
 //   (sources.ts), so the step says "canary" with that version.
 // - VS Code and the cloud agent were not run. DOC.vscodeHarness says the three share a runtime, which is why
-//   there is one plan. Where their docs say something else than the CLI did, the step carries `elsewhere`
+//   there is one plan. Where their docs say something else than the CLI did, the step carries `otherSurfaces`
 //   with the docs' answer, and only there:
 //   - a .github/instructions file with no applyTo: DOC.vscodeInstructionsRef says "There is no default
 //     pattern" and describes only the Local harness (attach it by hand, or by its description); GitHub's
@@ -44,7 +44,7 @@ import { chainTo, docTokens, expandImports, gitAbove, gitRootOf, join, within, t
 import { importSteps } from "./import-steps.js";
 import { countCopilot } from "./match.js";
 import { behaviour, DOC } from "./sources.js";
-import type { Elsewhere, LoadPlan, LoadStep, SkippedFile } from "./types.js";
+import type { OtherSurface as Elsewhere, LoadPlan, LoadStep, SkippedFile } from "./types.js";
 
 const TOOL = "copilot";
 const HOPS = 8;
@@ -202,8 +202,8 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
       const how = none ? `no ${rule ? "paths" : "applyTo"}, so Copilot CLI sends the whole file` : `${scope.key} ${scope.patterns[0]} stands for every file, so Copilot CLI sends it at launch`;
       const docs: Elsewhere | null = rule || !none ? null : { surfaces: OTHERS, answer: "unknown", detail: `VS Code's reference says "There is no default pattern", ${described ? "and offers a file like this one by its description" : "so the file isn't applied by itself there"}; GitHub's page for the cloud agent doesn't say`, basis: "documented", source: DOC.vscodeInstructionsRef };
       const elsewhere = unread ?? docs;
-      if (first) (rule ? atLaunch.rules : atLaunch.instructions).push({ ...step, trigger: "launch", when: "at launch", counted: true, ...behaviour(TOOL, rule ? "rule" : "no-applyTo", "documented", src), note: how, ...(elsewhere ? { elsewhere } : {}) });
-      else later.push({ ...step, trigger: "on-read", when: `when the agent views a file in ${h}`, ...behaviour(TOOL, "rule-nested", "documented", src), note: `${kindOf} with ${none ? "no pattern" : `${scope.key} ${scope.patterns[0]}`}`, ...(elsewhere ? { elsewhere } : {}) });
+      if (first) (rule ? atLaunch.rules : atLaunch.instructions).push({ ...step, trigger: "launch", when: "at launch", counted: true, ...behaviour(TOOL, rule ? "rule" : "no-applyTo", "documented", src), note: how, ...(elsewhere ? { surface: "cli" as const, otherSurfaces: [elsewhere] } : {}) });
+      else later.push({ ...step, trigger: "on-read", when: `when the agent views a file in ${h}`, ...behaviour(TOOL, "rule-nested", "documented", src), note: `${kindOf} with ${none ? "no pattern" : `${scope.key} ${scope.patterns[0]}`}`, ...(elsewhere ? { surface: "cli" as const, otherSurfaces: [elsewhere] } : {}) });
       continue;
     }
     const patterns = scope.patterns;
@@ -215,7 +215,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     const byDocs = !rule && patterns.some(slashless) ? open(countCopilot(ctx, patterns, top, first ? top : h, true)) : matches;
     const docs: Elsewhere | null = matches !== null && byDocs !== null && byDocs !== matches ? { surfaces: OTHERS, answer: byDocs === 0 ? "not-now" : "later", detail: "GitHub's and VS Code's pattern tables put a pattern without a slash in the root folder only", basis: "documented", source: DOC.githubRepoInstructions, matches: byDocs } : null;
     const elsewhere = unread ?? docs;
-    later.push({ ...step, trigger: "on-match", when: `when the agent views a file ${first ? "" : `in ${h} `}matching ${shown}`, patterns, matches, ...behaviour(TOOL, "applyTo", "documented", src), note: `${kindOf} with ${scope.key}`, ...(elsewhere ? { elsewhere } : {}) });
+    later.push({ ...step, trigger: "on-match", when: `when the agent views a file ${first ? "" : `in ${h} `}matching ${shown}`, patterns, matches, ...behaviour(TOOL, "applyTo", "documented", src), note: `${kindOf} with ${scope.key}`, ...(elsewhere ? { surface: "cli" as const, otherSurfaces: [elsewhere] } : {}) });
     if (first) rows.push(`| ${cell(patterns.join(", "))} | '${rel}' | ${described ? cell(String(data["description"])) : ""} |`);
   }
   steps.push(...atLaunch.instructions, ...atLaunch.rules);

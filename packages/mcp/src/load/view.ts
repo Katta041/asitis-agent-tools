@@ -62,7 +62,7 @@ function stepLine(s: LoadStep, i: number, name: (p: string) => string, depth = s
   const matches = s.trigger === "on-match" && s.matches !== undefined ? (s.matches === null ? "" : s.matches === 0 ? " (no file matches now)" : ` (${plural(s.matches, "file")} ${s.matches === 1 ? "matches" : "match"} now)`) : "";
   const tail = [imp, when ? `${esc(when, 300)}${matches}` : s.trigger === "launch" && s.note && !imp ? esc(s.note, 200) : ""].filter(Boolean).join(", ");
   // Copilot: the step is Copilot CLI's, and the docs of its other products say something else about this file.
-  const e = s.elsewhere;
+  const e = s.otherSurfaces?.[0];
   const other = e ? `\n       ${indent}VS Code and the cloud agent (${e.basis === "documented" ? "their docs, not run" : "not run"}): ${e.answer === "unknown" ? "can't tell: " : ""}${esc(e.detail, 300)}${e.matches === undefined || e.matches === null ? "" : e.matches === 0 ? ", where no file matches now" : `, where ${plural(e.matches, "file")} ${e.matches === 1 ? "matches" : "match"} now`}` : "";
   return `    ${i}. ${indent}${label}, ${size}${tail ? `, ${tail}` : ""}${mark}${other}`;
 }
@@ -170,7 +170,8 @@ function toolView(p: LoadPlan, opts: ViewOptions): { lines: string[]; json: Reco
     tool: p.tool,
     cwd: p.cwd,
     totals: t,
-    steps: page,
+    // `trusted` is a sentence for asitis why. `alternatives` below says the same in a form a script can read.
+    steps: page.map(({ trusted: _, ...s }) => s),
     stepCount: p.steps.length,
     offset,
     nextOffset: next,

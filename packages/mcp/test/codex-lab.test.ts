@@ -166,7 +166,9 @@ describe("the project's own .codex/config.toml", () => {
     const cwd = repo({ "AGENTS.md": "x".repeat(57966), ".codex/config.toml": "project_doc_max_bytes = 65_536\n" });
     const t = await loads(cwd);
     expect(t.steps[0]!.cut!.at).toBe(32768);
-    expect(t.steps[0]!.trusted).toMatch(/loads whole/);
+    // What a trusted project changes is in `alternatives`; the sentence asitis why uses stays out of the JSON.
+    expect(t.alternatives).toEqual([{ if: ["trusted"], maxBytes: 65536, files: [{ path: "AGENTS.md", bytes: 57966 }] }]);
+    expect(t.steps[0]).not.toHaveProperty("trusted");
     expect(t.warnings.join()).toMatch(/65,536.*trust the project/);
     expect((await why(cwd, "AGENTS.md")).row!.detail).toMatch(/first 32,768 of its 57,966 bytes.*trust the project.*whole/);
     const c = await connect([cwd]);

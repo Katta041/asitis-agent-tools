@@ -105,7 +105,7 @@ function cutWords(s: LoadStep, doc: Doc | null): string {
 function fromStep(ctx: LoadContext, p: LoadPlan, s: LoadStep, t: Target): Verdict {
   const x = stepVerdict(ctx, p, s, t);
   // Copilot: the step is the CLI's answer, and this is what the docs of its other products say instead.
-  const e = s.elsewhere;
+  const e = s.otherSurfaces?.[0];
   const v: Verdict = e ? { ...x, other: { surfaces: e.surfaces, answer: e.answer, detail: e.answer === "later" ? `when it works with a file matching ${patternWords(s.patterns ?? [])}; ${e.detail}` : e.answer === "not-now" ? `no file matches there; ${e.detail}` : e.detail, basis: ground(e.basis), source: e.source, ...(e.matches !== undefined ? { matches: e.matches } : {}) } } : x;
   return s.via?.length ? { ...v, importer: s.via[s.via.length - 1]!.replace(link, "") } : v;
 }

@@ -32,7 +32,7 @@ async function cli(args: string[], cwd: string): Promise<{ code: number; out: st
   return { code, out, err };
 }
 
-interface Step { path: string; kind: string; trigger: string; when: string; counted: boolean; tokens: number; basis: string; source: string; scope: string; note?: string; patterns?: string[]; matches?: number | null; elsewhere?: { surfaces: string[]; answer: string; detail: string; basis: string; source: string; matches?: number | null } }
+interface Step { path: string; kind: string; trigger: string; when: string; counted: boolean; tokens: number; basis: string; source: string; scope: string; note?: string; patterns?: string[]; matches?: number | null; surface?: string; otherSurfaces?: Array<{ surfaces: string[]; answer: string; detail: string; basis: string; source: string; matches?: number | null }> }
 interface Plan { steps: Step[]; skipped: Array<{ path: string; reason: string; basis: string }>; notes: string[]; totals: { launchTokens: number; launchSteps: number }; warnings: string[] }
 
 async function loads(files: Files, opts: { cwd?: string; git?: boolean } = {}): Promise<Plan & { at: (p: string) => Step | undefined; no: (p: string) => string | undefined; launch: string[]; root: string }> {
@@ -74,17 +74,17 @@ describe("1. a .github/instructions file with no applyTo is sent at launch", () 
   });
   test("the step says what VS Code's docs say, since nobody ran VS Code", async () => {
     const p = await loads({ [`${I}/a.instructions.md`]: "hello\n", [`${I}/d.instructions.md`]: fm("description: hi") });
-    const e = p.at(`${I}/a.instructions.md`)!.elsewhere!;
+    const e = p.at(`${I}/a.instructions.md`)!.otherSurfaces![0]!;
     expect(e.surfaces).toEqual(["vscode", "cloud-agent"]);
     expect(e.answer).toBe("unknown");
     expect(e.basis).toBe("documented");
     expect(e.detail).toMatch(/no default pattern/);
-    expect(p.at(`${I}/d.instructions.md`)!.elsewhere!.detail).toMatch(/description/);
+    expect(p.at(`${I}/d.instructions.md`)!.otherSurfaces![0]!.detail).toMatch(/description/);
   });
   test("a .claude/rules file with no paths has no second answer", async () => {
     const p = await loads({ [`${R}/a.md`]: "rule\n" });
     expect(p.at(`${R}/a.md`)).toMatchObject({ trigger: "launch", counted: true, basis: "canary" });
-    expect(p.at(`${R}/a.md`)!.elsewhere).toBeUndefined();
+    expect(p.at(`${R}/a.md`)!.otherSurfaces?.[0]).toBeUndefined();
   });
 });
 
@@ -99,7 +99,7 @@ describe("2. applyTo ** is sent at launch", () => {
       "src/x.ts": "",
     });
     expect(p.launch.sort()).toEqual([`${R}/a.md`, `${R}/c.md`, `${I}/a.instructions.md`, `${I}/b.instructions.md`, `${I}/c.instructions.md`]);
-    expect(p.at(`${I}/a.instructions.md`)!.elsewhere).toBeUndefined();
+    expect(p.at(`${I}/a.instructions.md`)!.otherSurfaces?.[0]).toBeUndefined();
     expect(p.steps.some((s) => s.kind === "listing")).toBe(false);
   });
   test("'**, **/*.py' and '**/**' stay on match, and match every file", async () => {
@@ -121,7 +121,7 @@ describe("3. frontmatter is read line by line", () => {
     for (const f of [`${I}/u.instructions.md`, `${I}/k.instructions.md`, `${R}/k.md`]) expect(p.at(f)).toMatchObject({ trigger: "on-match", patterns: ["**/*.ts"], matches: 1, basis: "canary" });
     expect(p.at(`${I}/dup.instructions.md`)).toMatchObject({ trigger: "on-match", patterns: ["**/*.py"], matches: 0 });
     // Whether VS Code reads YAML that doesn't parse isn't documented or tested.
-    expect(p.at(`${I}/u.instructions.md`)!.elsewhere).toMatchObject({ answer: "unknown", basis: "assumed" });
+    expect(p.at(`${I}/u.instructions.md`)!.otherSurfaces?.[0]).toMatchObject({ answer: "unknown", basis: "assumed" });
   });
   test("a lost key means the whole file at launch: indented, never closed, blank line first", async () => {
     const p = await loads({
@@ -158,15 +158,15 @@ describe("5. a pattern with no slash matches at any depth", () => {
     const p = await loads({ [`${I}/a.instructions.md`]: fm('applyTo: "*.ts"'), [`${I}/n.instructions.md`]: fm('applyTo: "b.ts"'), "x.ts": "", "src/a.ts": "", "src/deep/b.ts": "" });
     const a = p.at(`${I}/a.instructions.md`)!;
     expect(a.matches).toBe(3);
-    expect(a.elsewhere).toMatchObject({ surfaces: ["vscode", "cloud-agent"], answer: "later", matches: 1, basis: "documented" });
+    expect(a.otherSurfaces?.[0]).toMatchObject({ surfaces: ["vscode", "cloud-agent"], answer: "later", matches: 1, basis: "documented" });
     const n = p.at(`${I}/n.instructions.md`)!;
     expect(n.matches).toBe(1);
-    expect(n.elsewhere).toMatchObject({ answer: "not-now", matches: 0 });
+    expect(n.otherSurfaces?.[0]).toMatchObject({ answer: "not-now", matches: 0 });
   });
   test("no second answer when both readings find the same files", async () => {
     const p = await loads({ [`${I}/a.instructions.md`]: fm('applyTo: "*.ts"'), "x.ts": "", "src/a.py": "" });
     expect(p.at(`${I}/a.instructions.md`)!.matches).toBe(1);
-    expect(p.at(`${I}/a.instructions.md`)!.elsewhere).toBeUndefined();
+    expect(p.at(`${I}/a.instructions.md`)!.otherSurfaces?.[0]).toBeUndefined();
   });
 });
 

@@ -10,7 +10,6 @@
 //   there's no Git repository. Links are resolved before that check;
 // - with context.importFormat "flat", at launch: each file once per GEMINI.md, at any depth.
 
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { analyse, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
@@ -22,7 +21,7 @@ import { GEMINI_DEFAULTS } from "../policy/gemini-settings.js";
 import { importIsSurelyFile } from "../scan.js";
 import { tokensFromBytes } from "../tokens.js";
 import { couldHoldImports } from "./could-import.js";
-import { dirOf, docTokens, join, parentOf, type FileIndex, type ImportHit } from "./files.js";
+import { dirOf, docTokens, gitAbove, join, parentOf, type FileIndex, type ImportHit } from "./files.js";
 
 /** Imports listed per file, per instruction file and per plan. Repeats count, so a few small files can ask for millions. */
 const MAX_PER_FILE = 200;
@@ -40,28 +39,13 @@ export interface Edge {
   none?: true;
 }
 
-/** Where a .git sits, by name only: in the root folder, above it, or nowhere. Node's permission model may forbid looking. */
-function gitFrom(root: string): "here" | "above" | "none" | "unseen" {
-  try {
-    for (let d = root, i = 0; i < 64; i++) {
-      if (existsSync(path.join(d, ".git"))) return i ? "above" : "here";
-      const up = path.dirname(d);
-      if (up === d) break;
-      d = up;
-    }
-  } catch {
-    return "unseen";
-  }
-  return "none";
-}
-
-const looked = new WeakMap<FileIndex, ReturnType<typeof gitFrom>>();
+const looked = new WeakMap<FileIndex, ReturnType<typeof gitAbove>>();
 
 export async function edgeOf(files: FileIndex, dir: string, markers: readonly string[]): Promise<Edge> {
   if (!markers.length) return { dir, none: true };
   for (let d: string | null = dir; d !== null; d = parentOf(d)) for (const m of markers) if (await files.hasEntry(join(d, dirOf(m)), path.posix.basename(m))) return { dir: d };
-  let at: ReturnType<typeof gitFrom> = "none";
-  if (markers.includes(".git")) looked.set(files, (at = looked.get(files) ?? gitFrom(files.sandbox.primary.real)));
+  let at: ReturnType<typeof gitAbove> = "none";
+  if (markers.includes(".git")) looked.set(files, (at = looked.get(files) ?? gitAbove(files.sandbox.primary.real)));
   // A settings file in the project doesn't get to ask which other names exist above it.
   if ((at === "none" || at === "above") && markers.some((m) => m !== ".git")) return { dir: "", beyond: "unseen" };
   if (at === "here") return { dir: "" };
