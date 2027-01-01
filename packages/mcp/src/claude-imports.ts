@@ -231,7 +231,8 @@ function afterComments(lines: LineIndex, piece: Piece, out: ImportRef[]): void {
 
 const TAG = /<(?:[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|\/[A-Za-z][A-Za-z0-9-]*\s*>|[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|[\w.!#$%&'*+/=?^`{|}~-]{1,100}@[A-Za-z0-9.-]{1,200}>)/y;
 /** Where a link's address and title end, from its opening bracket. */
-const LINK_TAIL = /\(\s*(?:<[^<>\n]*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))*)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)/y;
+// One owner for each run of spaces: with an address that may be empty, "](" and 2,000 spaces took about k*k steps.
+const LINK_TAIL = /\(\s*(?:(?:<[^<>\n]*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*)?\)/y;
 const CUT = 1;
 const OFF = 2;
 

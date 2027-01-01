@@ -153,7 +153,7 @@ describe("the CLI on a 10 MB single line", () => {
 
 describe("Claude Code's imports: 10 MB of one thing stays linear", () => {
   // Each one is a place where a search could start over: "<!a" took 9.5 s before the next ">" was kept.
-  const UNITS = ["@", "@a.md ", "@a.md\n", "*", "*a ", "_a* **b_ ", "[", "[](a(b", "[a](<", "![a](b)", "<", "<!a", "<?", "<!--", "<!-- a -->@b.md\n", "<a b=c ", "<a b='", "<ab:cd", "- ", "- a\n\n", "> - ", "[a]: b\n", "\\", "`", "<b>\n", "(@a.md) ", "\n"];
+  const UNITS = ["@", "@a.md ", "@a.md\n", "*", "*a ", "_a* **b_ ", "[", "[](a(b", "[a](<", "![a](b)", "<", "<!a", "<?", "<!--", "<!-- a -->@b.md\n", "<a b=c ", "<a b='", "<ab:cd", "- ", "- a\n\n", "> - ", "[a]: b\n", "\\", "`", "<b>\n", "(@a.md) ", "\n", `[](${" ".repeat(2040)}\n`, `[a](b${" ".repeat(2040)}\n`];
   test.each(UNITS)("%j", (unit) => {
     const lines = new LineIndex(`[r]: x\n\n@a ${fill(unit)}\n@z.md`);
     const fence = fenceMask(lines);

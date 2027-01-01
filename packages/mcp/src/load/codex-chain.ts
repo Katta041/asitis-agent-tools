@@ -55,7 +55,29 @@ export interface CodexSettings {
 }
 
 /** The two values that matter from every .codex/config.toml in these folders, root first. */
-export async function codexSettings(files: FileIndex, dirs: readonly string[]): Promise<CodexSettings> {
+export function codexSettings(files: FileIndex, dirs: readonly string[]): Promise<CodexSettings> {
+  // drift.ts asks once per AGENTS.md, and a monorepo has thousands under the same few folders.
+  let known = settingsOf.get(files);
+  if (!known) settingsOf.set(files, (known = new Map()));
+  const key = dirs.join("\0");
+  let hit = known.get(key);
+  if (!hit) known.set(key, (hit = readSettings(files, dirs)));
+  return hit;
+}
+
+const settingsOf = new WeakMap<FileIndex, Map<string, Promise<CodexSettings>>>();
+const configOf = new WeakMap<FileIndex, Map<string, Promise<ReturnType<typeof parseCodexConfig> | null>>>();
+
+/** One .codex/config.toml, read and parsed once per index. */
+function readConfig(files: FileIndex, rel: string): Promise<ReturnType<typeof parseCodexConfig> | null> {
+  let known = configOf.get(files);
+  if (!known) configOf.set(files, (known = new Map()));
+  let hit = known.get(rel);
+  if (!hit) known.set(rel, (hit = files.sandbox.openAs("codex-config", files.abs(rel)).then((f) => parseCodexConfig(f.buf.toString("utf8")), () => null)));
+  return hit;
+}
+
+async function readSettings(files: FileIndex, dirs: readonly string[]): Promise<CodexSettings> {
   const out: CodexSettings = { names: [], useless: [], more: 0, unread: [], sends: [] };
   let names: string[] = [];
   for (const d of dirs) {
@@ -67,8 +89,7 @@ export async function codexSettings(files: FileIndex, dirs: readonly string[]): 
     }
     if (!(await files.hasEntry(join(d, ".codex"), "config.toml"))) continue;
     if ((await files.unopened(rel)) === null && !(await files.hasFile(join(d, ".codex"), "config.toml"))) continue; // a folder, or a dead link
-    const f = await files.sandbox.openAs("codex-config", files.abs(rel)).catch(() => null);
-    const c = f ? parseCodexConfig(f.buf.toString("utf8")) : null;
+    const c = await readConfig(files, rel);
     if (!c || c.how === "broken") {
       out.unread.push(rel);
       continue;
