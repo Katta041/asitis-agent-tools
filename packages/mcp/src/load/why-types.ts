@@ -32,7 +32,7 @@ export interface Verdict {
   maybe?: true;
   /**
    * Copilot only, and only when it differs: this verdict is Copilot CLI's, as run, and `other` is what the
-   * docs of VS Code and the cloud agent say, which nobody ran.
+   * docs of VS Code and the cloud agent say, which weren't tested.
    */
   other?: OtherSurfaces;
 }

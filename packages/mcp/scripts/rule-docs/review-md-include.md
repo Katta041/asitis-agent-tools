@@ -8,7 +8,7 @@ An `@` line in `REVIEW.md` that Code Review doesn't turn into an include ([Code 
 - a skill that is missing, over 30,000 bytes, or reached through a symlink
 - an `@` line inside an included file or a subfolder `REVIEW.md`: includes work one level deep, from the root file only
 
-I ran local `/code-review` (`claude -p`, Claude Code 2.1.355, 23 Dec 2026) on a commit ahead of `origin/main`, with a canary instruction in `REVIEW.md` and another in the included file. A good `@review-extra.md` line applied both (3 of 3 runs). With `@docs/review-extra.md` (0 of 3) or `@missing.md` (0 of 2) nothing in `REVIEW.md` applied, so locally a bad include line costs you the whole file, not just the line. The message says so for those two cases.
+Tested with local `/code-review` (`claude -p`, Claude Code 2.1.355, 23 Dec 2026) on a commit ahead of `origin/main`, with a canary instruction in `REVIEW.md` and another in the included file. A good `@review-extra.md` line applied both (3 of 3 runs). With `@docs/review-extra.md` (0 of 3) or `@missing.md` (0 of 2) nothing in `REVIEW.md` applied, so locally a bad include line costs you the whole file, not just the line. The message says so for those two cases.
 
 Lines that don't look like a file name (`@alice`, `@org/team`) and lines in code fences or HTML comments are left alone.
 

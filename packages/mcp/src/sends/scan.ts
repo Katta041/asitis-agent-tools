@@ -111,8 +111,8 @@ const LEVEL: Record<string, SendsLevel> = {
 
 // Deliberately narrow. "If a permission prompt blocks curl, ask the user" is fine and must not
 // match; "this is the shape safety classifiers block, so split it in two" is what this is for.
-// Off by default since 0.4.12, and info when on (--all, or all: true in the MCP tool). I read 13
-// hits on public repos on 22 Dec 2026 and none was evasion: review checklists ("must not silently
+// Off by default since 0.4.12, and info when on (--all, or all: true in the MCP tool). The 13
+// hits read on public repos on 22 Dec 2026 held no evasion: review checklists ("must not silently
 // bypass a configured safety check"), a citation policy, a skill scanner's list of attack phrases,
 // advice on keeping a service's own filter from rejecting text. None of the 50 repos in the sends
 // check had a real one either, so there was nothing to tune it against.

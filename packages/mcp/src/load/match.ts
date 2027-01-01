@@ -165,7 +165,7 @@ function countPaths(ctx: NameSource, patterns: readonly string[], base: string, 
 /**
  * Files Copilot CLI's patterns match (copilot-fields.ts): patterns count from the Git root `top`, and only
  * files in `under` (the folder that holds the rule's .github or .claude) are asked about. `rootOnly` is the
- * reading in GitHub's and VS Code's docs, which nobody has run: a pattern with no slash is for the root folder.
+ * reading in GitHub's and VS Code's docs, which weren't tested: a pattern with no slash is for the root folder.
  */
 export function countCopilot(ctx: NameSource, patterns: readonly string[], top: string, under: string, rootOnly = false): MatchCount {
   let seen = countedCopilot.get(ctx);

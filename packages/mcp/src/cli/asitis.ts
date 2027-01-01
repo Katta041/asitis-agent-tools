@@ -205,7 +205,7 @@ network calls. Values of credentials and env variables are never printed.
   --md                     a markdown table to paste into an issue or PR (same as --format md)
   --all                    also list plain downloads, run-time sends at info and every finding,
                            and look for wording that gets a command past a safety check (off by
-                           default: it was wrong in every case I checked)
+                           default: it was wrong in every case checked)
   --fail-on <level>        high, medium, info or never (default): lowest level that exits 1
   --allow-broad-root       allow your home folder or the filesystem root as dir
   --allow-partial          exit 0 or 1 as usual when the walk stops at a limit (default: exit 4)

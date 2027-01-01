@@ -196,7 +196,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     const described = typeof data["description"] === "string" && data["description"].trim() !== "";
     const step = { path: d.path, kind: "file" as const, tokens: docTokens(d), scope: first ? top : h, counted: false };
     const kindOf = rule ? "Claude rule" : "instructions";
-    const unread: Elsewhere | null = scope.lenient && !rule ? { surfaces: OTHERS, answer: "unknown", detail: `the frontmatter isn't valid YAML. Copilot CLI reads ${scope.key} from it anyway, and nobody has checked whether VS Code or the cloud agent do`, basis: "assumed", source: DOC.vscodeInstructionsRef } : null;
+    const unread: Elsewhere | null = scope.lenient && !rule ? { surfaces: OTHERS, answer: "unknown", detail: `the frontmatter isn't valid YAML. Copilot CLI reads ${scope.key} from it anyway, and VS Code and the cloud agent weren't tested on it`, basis: "assumed", source: DOC.vscodeInstructionsRef } : null;
     if (scope.always) {
       const none = !scope.patterns.length;
       const how = none ? `no ${rule ? "paths" : "applyTo"}, so Copilot CLI sends the whole file` : `${scope.key} ${scope.patterns[0]} stands for every file, so Copilot CLI sends it at launch`;

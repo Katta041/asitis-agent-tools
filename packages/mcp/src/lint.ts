@@ -311,7 +311,7 @@ function checkFrontmatter(doc: Doc, c: Collector): void {
     const soft = p.rule === "frontmatter-bom" || p.rule === "frontmatter-value-cut" || (p.rule === "frontmatter-yaml" && p.recovered);
     // Other tools read skills, some with a strict parser. Commands, subagents and rules under .claude/
     // are Claude Code's own, and it reads this one, so there it is a note.
-    // Copilot CLI reads applyTo from a block that isn't YAML, and nobody has checked VS Code: a warning.
+    // Copilot CLI reads applyTo from a block that isn't YAML, and VS Code wasn't tested: a warning.
     const own = p.rule === "frontmatter-yaml" && p.recovered && doc.kind.kind !== "skill" && doc.kind.kind !== "copilot-scoped";
     // Claude Code reads past a BOM in a rule, skill, command and subagent (run on 2.1.357), so in its own folders there's nothing broken.
     if (p.rule === "frontmatter-bom" && CLAUDE_OWN.test(doc.file.rel)) {

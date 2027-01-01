@@ -4,87 +4,31 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-I ran Claude Code 2.1.357 (`claude -p`, macOS) on 299 small test projects and 6,000 made-up repos, against a stand-in model that keeps what it was sent, and compared that with what asitis said. 0.5.1 got something wrong in about a quarter of the made-up repos. Interactive sessions weren't part of it.
+## [0.6.0] - 2027-01-01
 
-### Changed
-- The warning about a long file that loads later no longer gives one limit. A CLAUDE.md in a subfolder, a rule with `paths` and their imports are cut at 40,000 or 150,000 characters, depending on the model. A subfolder AGENTS.md is different: over about 99,800 characters Claude gets a 2 KB preview, on both models I tried.
-- `loads` lists files in the order Claude Code sends them: folder by folder, with a folder's rules before its CLAUDE.local.md or AGENTS.md.
-- `why` gives every way a file gets in, such as at launch through a rule and again when a matching file is read.
-- `why` says which version it takes where that matters. `@guide.md.` with the full stop needs Claude Code 2.1.339 or later: it failed on 2.1.334 and worked on 2.1.341.
+`loads`, `why` and `budget` were tested against four real agents, and this release fixes where asitis disagreed with them: Claude Code 2.1.357 (`claude -p`), Codex CLI 0.179.0 (`codex exec`), Copilot CLI 1.0.129 (`copilot -p`) and Gemini CLI 0.74.1 (`gemini -p`). Each was the real CLI, headless on macOS, talking to a stand-in model on localhost that records what the agent sends. TBD-AGREEMENT Not tested: Cursor, Copilot in VS Code, the Copilot cloud agent, any interactive mode, Linux and Windows. Answers for those still come from the vendors' docs.
 
-### Fixed
-- Imports are found where Claude Code finds them. One in bold, italics, link text or a list item loads; one in an HTML block or on a line indented like code doesn't. `why` used to answer "can't tell" for several of these.
-- `@guide.md)`, `@guide.md!` and similar load. On a file that isn't `.md`, the punctuation stays part of the name, so `@data.json.` still doesn't.
-- A file with `paths` in its frontmatter waits for a matching file when a rule imports it. asitis counted it at launch.
-- A CLAUDE.md or AGENTS.md that is a link to a file with another ending is listed as loaded, not opened and not counted. A rule linked to a `.mdc`, `.mdx`, `.markdown` or `.png` file never loads.
-- `paths` entries that start with an unquoted `!`. YAML takes that for a tag, so the entry is lost, or the whole block is.
-- A nearer skill with `disable-model-invocation: true` no longer hides the one with the same name above it.
+### What gets a different answer
+- Claude Code: an import in bold, italics, link text, a list item or quotes loads, and so do `@guide.md)` and `@guide.md!`. One in an HTML block or on a line indented like code doesn't. A file with `paths` that a rule imports waits for a matching file. `loads` lists files in the order Claude Code sends them, and `why` gives every way a file gets in.
+- Claude Code: the warning for a long file that loads later gives 40,000 or 150,000 characters, depending on the model. A subfolder AGENTS.md over about 99,800 characters comes through as a 2 KB preview.
+- Codex: without a Git repository it reads the start folder only. A lower-case `agents.md` is listed, not counted, since only a Mac or Windows disk takes it for AGENTS.md. `why` says No for skills Codex skips: a SKILL.md that is itself a link, more than six folders down, not UTF-8, or with frontmatter closed by `...`.
+- Copilot: a `.github/instructions` file with no `applyTo` is sent whole in every session (it was "can't tell" and 0 tokens). `applyTo: "**"` loads at launch. A pattern with no slash, such as `*.py`, matches at any depth. The table of path-scoped files Copilot CLI sends every session is counted. Without a Git repository it reads the start folder only.
+- Copilot: where the docs for VS Code and the cloud agent say something else than Copilot CLI did, `why` and `loads` show a second answer. In `--format json` that's `surface` and `otherSurfaces` on the `why` row and on the `loads` step, and they're absent when there's one answer.
+- Gemini CLI: imports in a GEMINI.md are found the way Gemini CLI finds them (it reads one in an HTML comment or frontmatter, and skips one that starts with a digit, `_` or `~`), and an import counts every time it's sent. Without a Git repository it reads the start folder's GEMINI.md only.
+- A CLAUDE.md, AGENTS.md or GEMINI.md that is a link to a file asitis doesn't open (`.rules`, or outside the project) is listed as loaded, not opened and not counted.
 
-I ran Codex CLI 0.179.0 (`codex exec`, macOS) on 2,000 made-up repos and 59 public ones and compared what it sent with what asitis said. These are the differences I fixed. Interactive mode and Linux weren't part of it.
+### Budget totals
+On 1,736 public repos, compared with 0.5.1: Claude Code's total is the same in every one, and so is Codex's. Copilot's goes up in 60 of the 1,065 in the larger set (median +146 tokens; the biggest is microsoft/vscode, 4,051 to 20,035, from instruction files with no `applyTo`) and down in none. Gemini CLI's goes up in 12 of 1,736 and down in none. `budget --base` runs both sides with the same build, so it shows no change by itself.
 
-### Added
-- `loads`, `why` and `budget` read `project_doc_fallback_filenames` and `project_doc_max_bytes` from the project's own `.codex/config.toml`. Codex uses them only once you trust the project, so the default is still what's counted and the difference is listed next to it. `loads --format json` has it as `alternatives`.
-- A warning when one of those two values has the wrong type (Codex stops with an error on it), or when a fallback name has a folder in it (it never loads).
+### Read by default
+- `.codex/config.toml`, in the folders from the project root to the start folder, 256 KB at most. Two values are used: `project_doc_fallback_filenames` (the names are shown) and `project_doc_max_bytes`. Codex applies them only once the project is trusted, so the default is still what's counted, and what changes is listed beside it (`alternatives` in `loads --format json`). asitis says when `developer_instructions` or `model_instructions_file` is set, never what's in them.
+- `.gemini/settings.json` in the start folder, 256 KB at most. Five keys are used: `context.fileName`, `context.memoryBoundaryMarkers`, `context.includeDirectories`, `context.importFormat` and `skills.disabled`. A value taken from an environment variable is dropped.
+- Nothing else in either file is shown. TBD-ENV
 
-### Changed
-- `length` and `codex-chain-over-budget` are notes when the project's `.codex/config.toml` raises Codex's limit far enough.
-- Codex answers I tested say so, with the version, instead of citing the docs.
-
-### Fixed
-- `loads` lists an `agents.md` in lower case, which Codex reads on a Mac. It isn't counted, since on Linux the name has to be `AGENTS.md`. That includes an ordinary `docs/agents.md` when you start in `docs`. `why` already said it depends on the disk.
-- Without a Git repository, Codex reads the start folder only. `loads` counted the AGENTS.md files above it too, and `why` said skills up there were listed.
-- An AGENTS.md that links out of the project, or to a file such as `.rules`, was missing from `loads`. It's listed now as loaded by Codex, not opened and not counted.
-- `why` says No for skills Codex skips: a SKILL.md that is itself a link, more than six folders down, not UTF-8, `metadata` that isn't a mapping, or frontmatter closed with `...`.
-- An AGENTS.md whose first 32 KiB is blank no longer counts, and one asitis can't read is named instead of left out.
-- `why` in the Claude Code plugin failed in a project that isn't a Git repository, because it looked for a `.git` above a folder it may not read.
-
-I ran Copilot CLI 1.0.129 (headless `-p`, macOS, a scripted model) on 134 hand-written cases and 1,000 made-up repos and compared what it sent with what asitis said. 0.5.1 agreed on 74 of the cases and on every file in 572 of the repos. This build agrees on 127 and on all 1,000. VS Code and the cloud agent weren't run, and neither were interactive mode or Linux.
-
-Copilot's `budget` total goes up where a repo has `.github/instructions` or `.claude/rules` files. Over 1,065 public repos it rose in 60 (median +146 tokens, 1.3% over the whole set) and fell in none. The biggest was microsoft/vscode, 4,051 to 20,035, mostly from instruction files with no `applyTo`. `budget --base` compares both sides with the same build, so it shows no change by itself.
-
-### Added
-- `why` and `loads` give a second Copilot answer where the docs for VS Code and the cloud agent say something else than Copilot CLI did: a `.github/instructions` file with no `applyTo`, a pattern with no slash when that changes which files match, and frontmatter that isn't valid YAML. Everywhere else there's still one Copilot row. In JSON it's `otherSurfaces` on the `copilot` entry of `why` and `elsewhere` on a step of `loads`; nothing existing changed.
-- `loads` and `budget` count the table Copilot CLI puts in every session, one row for each path-scoped file.
-
-### Changed
-- Copilot answers I tested say so, with the version, instead of "assumed". That covers CLAUDE.md, GEMINI.md, `.claude/CLAUDE.md` and `.claude/rules`.
-- Later files are worded as loading "when the agent views a file". In Copilot CLI an edit, a search or a shell `cat` doesn't load them.
-- `missing-applyTo` says what each product does: Copilot CLI sends the file in every session, VS Code's docs say it isn't applied by itself. Same findings, still a warning.
-- The `path-rule-matches-nothing` note for `applyTo: "*.py"` says Copilot CLI matches it at any depth, while GitHub's and VS Code's docs say the root folder only. Still a note. Cursor's is unchanged.
-- `frontmatter-yaml` is a warning, not an error, for `applyTo: **/*.ts` without quotes in a `.instructions.md`. Copilot CLI reads it anyway; nobody has checked VS Code.
-
-### Fixed
-- A `.github/instructions` file with no `applyTo` was "can't tell" and counted as 0 tokens. Copilot CLI sends it whole at launch, so it counts.
-- `applyTo: "**"`, `"**/*"` and `"*"` (and the same in `paths`) load at launch, not on the first matching file.
-- A pattern with no slash matched in the root folder only. Copilot CLI matches the name at any depth, compares case, treats `./x` as `x`, and matches nothing for a pattern that starts with `/`. `!pattern` is counted now too.
-- Started in a subfolder: sibling folders were "not loaded" (they load when the agent views a file there), and the rules of a folder between the Git root and the start folder were listed as loading (they never do).
-- A nested `.claude/CLAUDE.md`, such as `pkg/web/.claude/CLAUDE.md`, was missing from `loads`.
-- With no Git repository, Copilot CLI reads the start folder only. `loads` counted the folders above it.
-- Patterns in a nested `.github/instructions` or `.claude/rules` count from the Git root, not from that folder.
-- Two instruction files count once only when their bytes are the same. asitis ignored a trailing newline, and counted an AGENTS.md and a GEMINI.md with the same `@import` once though the import expands in one of them only.
-- `excludeAgent: "coding-agent"` drops the file like `cloud-agent` does, in `.claude/rules` too. `applyTo` wins over `paths` in both folders, and `paths` works in a `.instructions.md`.
-- Imports are followed 8 files deep, not 5, up to 64 files and 524,288 bytes for one instruction file.
-
-I ran Gemini CLI 0.74.1 (`gemini -p`, macOS) on about 180 small test projects and a few thousand random ones and compared what it sent with what asitis said. These are the differences I fixed. I didn't try interactive mode, Linux or Windows.
-
-### Added
-- `loads`, `why` and `budget` read `.gemini/settings.json` in the start folder. `context.fileName` adds names to GEMINI.md, which still loads; `memoryBoundaryMarkers`, `includeDirectories` and `importFormat` count too, and `why` says No for a skill in `skills.disabled`. Nothing else in the file is used or shown. A settings file in a folder above isn't used, and `loads` says so.
-- A warning when that file stops Gemini CLI from starting: a trailing comma, a `fileName` that isn't text, or an `includeDirectories` folder that isn't there.
-- `loads` lists `.gemini/system.md` (only used when `GEMINI_SYSTEM_MD` is set) and says when a subfolder's GEMINI.md can get lost: Gemini CLI puts it at the end of a file read and cuts that at about 64 KiB. One that's over the limit by itself gets a warning.
-
-### Changed
-- An import counts every time Gemini CLI sends it. With `@a.md` in two places, `a.md` is in the total twice, so a Gemini CLI total can go up with no file changed. Counting stops at 1,000 imports for one GEMINI.md, with a warning.
-- Gemini CLI answers I tested say so, with the version, instead of citing the docs.
-
-### Fixed
-- A GEMINI.md that links to a file like `.rules`, or out of the project, was missing from `loads`, and `why` couldn't tell. Gemini CLI loads both. They're listed now, not opened and not counted.
-- Imports in a GEMINI.md are found the way Gemini CLI finds them. It reads an `@path` in an HTML comment, frontmatter, a `~~~` fence, an unclosed fence and quotes. It doesn't read one that starts with a digit, `_` or `~`, has a space in it, or sits between two stray backticks, and `broken-import` now warns about those when the file exists.
-- Those imports count from the folder of the GEMINI.md, also when it's a link to a file elsewhere, and stop at the Git repository it's in. `import-outside-root` no longer talks about Claude Code's approval dialog there.
-- Without a Git repository, Gemini CLI reads the start folder's GEMINI.md only. `loads` counted the ones above it too.
-- HTML comments in a file GEMINI.md imports are counted. Gemini CLI sends them.
-- `loads` lists a `gemini.md` in lower case, not counted, since only a Mac or Windows disk takes it for GEMINI.md.
-- `why` for Gemini CLI skills: Yes with broken YAML, an empty description or keys in capitals, No in a hidden folder. An agent in `.gemini/agents` depends on you acknowledging it.
-- `budget --base` left out imports of files asitis doesn't open on the side it read from Git.
+### In CI
+- Can newly pass: `frontmatter-yaml` is a warning, not an error, for `applyTo: **/*.ts` without quotes in a Copilot `.instructions.md` (Copilot CLI reads it anyway). `length` and `codex-chain-over-budget` are notes when the project's `.codex/config.toml` raises Codex's limit far enough. `broken-import` no longer has a note for an `@name` that reads as a person or a package.
+- Can newly fail with `--fail-on warning`: `broken-import` warns about an import in a GEMINI.md whose file exists and Gemini CLI doesn't read, and about a missing file imported from bold, italic or link text in a CLAUDE.md, which 0.5.1 didn't see as an import.
+- TBD-LINT
 
 ## [0.5.1] - 2026-12-31
 

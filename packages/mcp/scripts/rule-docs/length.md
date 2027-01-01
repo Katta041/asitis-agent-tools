@@ -1,7 +1,7 @@
 ## Catches
 A steering file longer than the tool that reads it recommends or loads. The thresholds come from the vendor docs: CLAUDE.md over 200 lines, SKILL.md over 500 lines, a Cursor rule over 500 lines, AGENTS.md over 32 KiB (Codex's `project_doc_max_bytes`, shared by every AGENTS.md from the root down), a Windsurf rule over 12,000 characters, and MEMORY.md past 200 lines or 25,000 characters. The message says which limit applies and what the tool does past it.
 
-Claude Code's docs give the MEMORY.md limit as 25KB. On 2.1.357 I measured 25,000 characters (UTF-16 units, so an emoji is two), cut at the end of a line. Frontmatter and block HTML comments don't count.
+Claude Code's docs give the MEMORY.md limit as 25KB. On 2.1.357 the limit measured 25,000 characters (UTF-16 units, so an emoji is two), cut at the end of a line. Frontmatter and block HTML comments don't count.
 
 This rule looks at what a file costs when it loads. Claude Code also shortens some files that load after the session starts, and `asitis loads` warns about those. On 2.1.357 a subfolder CLAUDE.md or a rule was cut at 40,000 characters on Haiku 4.5 and Sonnet 4.6 and at 150,000 on Opus 5.6, with a note telling the model to read the rest. A subfolder AGENTS.md arrived whole up to about 99,800 characters on both Haiku and Opus. Past that only a 2 KB preview did. Files that load at launch weren't cut at all.
 

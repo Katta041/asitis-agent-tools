@@ -8,7 +8,7 @@ A Copilot `*.instructions.md` file with neither `applyTo` nor `description` in i
 - Use Vitest, not Jest.
 - One `describe` per exported function.
 ```
-Saved as `.github/instructions/testing.instructions.md`. Copilot CLI 1.0.129 sends a file like this whole in every session (I ran it on 31 December 2026). VS Code's docs say there is no default pattern, and its older Local harness only uses the file when a person attaches it to a chat by hand. So the same file is always on in one Copilot product and may never apply in another.
+Saved as `.github/instructions/testing.instructions.md`. Copilot CLI 1.0.129 sends a file like this whole in every session (tested headless on macOS, 31 December 2026). VS Code's docs say there is no default pattern, and its older Local harness only uses the file when a person attaches it to a chat by hand. So the same file is always on in one Copilot product and may never apply in another.
 
 ## Good
 ```markdown

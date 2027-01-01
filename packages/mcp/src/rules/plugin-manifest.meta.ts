@@ -15,7 +15,7 @@ export const PLUGIN_MANIFEST_RULES: RuleMeta[] = [
     defaultSeverity: "error",
     scope: "project",
     summary: "A marketplace entry points at a folder that isn't in the repo, or in a form that can't install",
-    why: "claude plugin install fails for that entry (\"Source path does not exist\"), and claude plugin validate --strict passes it: the docs say so and I tested it on 2.1.357. Codex skips the entry. Needs --include config.",
+    why: "claude plugin install fails for that entry (\"Source path does not exist\"), and claude plugin validate --strict passes it: the docs say so and it was tested on 2.1.357. Codex skips the entry. Needs --include config.",
     source: CREATE_MARKETPLACE,
     severityVaries: "a warning when the folder is there under another case, which works on macOS and Windows and fails on Linux",
   }),

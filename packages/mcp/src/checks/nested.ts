@@ -165,7 +165,7 @@ function escaped(source: Parameters<typeof countClaude>[0], written: readonly st
 
 /**
  * A pattern without a slash ("*.py") that finds files, though none in the root folder, where Cursor's and Copilot's
- * docs say it looks. For Cursor, asitis why and loads count it that way, and nobody has run it. Copilot CLI
+ * docs say it looks. For Cursor, asitis why and loads count it that way, and it wasn't tested. Copilot CLI
  * 1.0.129 was run (31 December 2026) and matches the name at any depth; the tables in GitHub's and VS Code's
  * docs still say root only, and neither VS Code nor the cloud agent was run, so the note stays and says both.
  */

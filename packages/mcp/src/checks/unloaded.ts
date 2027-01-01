@@ -6,7 +6,7 @@
 // nothing extra is opened. The others look at linted docs: frontmatter of prompt files, empty
 // instruction files, .cursorrules.
 //
-// What I tested (23 December 2026, Claude Code 2.1.355, one folder on the normal macOS disk and one
+// What was tested (23 December 2026, Claude Code 2.1.355, one folder on the normal macOS disk and one
 // on a case-sensitive APFS disk image, two runs each, model haiku):
 // - .claude/skills/flatskill.md: not listed as a skill on either disk.
 // - .claude/skills/lowerskill/skill.md: listed on macOS, not on the case-sensitive disk.

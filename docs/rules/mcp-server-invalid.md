@@ -17,7 +17,7 @@ A server entry the tool skips or can't start, in `.mcp.json`, `.cursor/mcp.json`
 - a `command` that is a list, `args` that is a string, or a number or boolean in `env` or `headers`
 - `"command": "npx -y some-server"`, which looks for a program with that whole name
 
-Needs `--include config`. I ran each case on 23 December 2026 with Claude Code 2.1.357, Copilot CLI 1.0.129, Gemini CLI 0.74.1 and Cursor's CLI 2026.12.15. In Cursor's CLI one bad entry stopped the good servers in the same file too. Claude Code lists what it skipped in `claude mcp list`; a normal session doesn't show it. The rule about `type` is in the [Claude Code MCP docs](https://code.claude.com/docs/en/mcp).
+Needs `--include config`. Each case was tested on 23 December 2026 with Claude Code 2.1.357, Copilot CLI 1.0.129, Gemini CLI 0.74.1 and Cursor's CLI 2026.12.15. In Cursor's CLI one bad entry stopped the good servers in the same file too. Claude Code lists what it skipped in `claude mcp list`; a normal session doesn't show it. The rule about `type` is in the [Claude Code MCP docs](https://code.claude.com/docs/en/mcp).
 
 An empty `url` isn't reported, since plugins use it as a placeholder.
 

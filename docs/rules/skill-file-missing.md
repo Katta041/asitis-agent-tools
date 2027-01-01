@@ -30,7 +30,7 @@ python scripts/fill_form.py input.pdf data.json output.pdf
 
 Field types are listed in [references/forms.md](references/forms.md).
 ````
-The skill folder has `SKILL.md` and `scripts/analyze_form.py`, nothing else. When I tried this with Claude Code 2.1.355 on 23 December 2026, a skill that said to run a missing `scripts/hello.sh` failed with `bash: scripts/hello.sh: No such file or directory` (exit 127) in 2 of 2 runs, and the same skill with the script present ran it from the skill's folder in 2 of 2 runs.
+The skill folder has `SKILL.md` and `scripts/analyze_form.py`, nothing else. Tested with Claude Code 2.1.355 on 23 December 2026, a skill that said to run a missing `scripts/hello.sh` failed with `bash: scripts/hello.sh: No such file or directory` (exit 127) in 2 of 2 runs, and the same skill with the script present ran it from the skill's folder in 2 of 2 runs.
 
 ## Good example
 

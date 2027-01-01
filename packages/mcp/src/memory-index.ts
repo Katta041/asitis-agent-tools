@@ -1,5 +1,5 @@
 // How much of MEMORY.md Claude Code loads. The docs say "the first 200 lines or 25KB, whichever comes
-// first". I measured it on 2.1.357 (and 2.1.328, same results) on 23 December 2026 by recording the
+// first". Measured on 2.1.357 (and 2.1.328, same results) on 23 December 2026 by recording the
 // request Claude Code sends, with ASCII, 2-byte, 3-byte and emoji files:
 // - Frontmatter, block-level HTML comments (not ones indented into a list item) and blank space at both
 //   ends are removed first and don't count.
