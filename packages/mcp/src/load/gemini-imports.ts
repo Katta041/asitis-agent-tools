@@ -35,6 +35,8 @@ export const MAX_PER_PLAN = 5000;
 export interface Edge {
   dir: string;
   beyond?: "above" | "unseen";
+  /** "unseen" because the markers come from settings, and asitis doesn't ask which names exist above its root. */
+  custom?: true;
   /** No marker anywhere, so it's the folder itself. */
   none?: true;
 }
@@ -47,7 +49,7 @@ export async function edgeOf(files: FileIndex, dir: string, markers: readonly st
   let at: ReturnType<typeof gitAbove> = "none";
   if (markers.includes(".git")) looked.set(files, (at = looked.get(files) ?? gitAbove(files.sandbox.primary.real)));
   // A settings file in the project doesn't get to ask which other names exist above it.
-  if ((at === "none" || at === "above") && markers.some((m) => m !== ".git")) return { dir: "", beyond: "unseen" };
+  if ((at === "none" || at === "above") && markers.some((m) => m !== ".git")) return { dir: "", beyond: "unseen", custom: true };
   if (at === "here") return { dir: "" };
   return at === "none" ? { dir, none: true } : { dir: "", beyond: at };
 }

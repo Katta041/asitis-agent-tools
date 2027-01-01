@@ -351,3 +351,23 @@ describe("skills and odd files", () => {
     expect((await loads(cwd)).skipped[0]).toMatchObject({ path: "AGENTS.md", reason: expect.stringContaining("could not read") });
   });
 });
+
+// From the 0.6.0 review: a project config can point Codex at a file nobody means to send.
+describe("fallback names that look like secrets, or like a token", () => {
+  test(".env as a fallback name: a warning, never opened, and nothing from it printed", async () => {
+    const cwd = repo({ ".env": "API_KEY=CANARYSECRET1234567890\n", ".codex/config.toml": 'project_doc_fallback_filenames = [".env"]\n' });
+    const t = await loads(cwd);
+    expect(t.warnings.join("\n")).toMatch(/names \.env in project_doc_fallback_filenames.*secrets or settings file/);
+    expect(t.steps.find((s) => s.path === ".env")!.note).toMatch(/^WARNING: a secrets or settings file/);
+    expect(JSON.stringify(t)).not.toContain("CANARYSECRET");
+  });
+  test("an ordinary fallback name gets no such warning", async () => {
+    const t = await loads(repo({ "TEAM.md": "t\n", ".codex/config.toml": 'project_doc_fallback_filenames = ["TEAM.md"]\n' }));
+    expect(t.warnings.join("\n")).not.toMatch(/secrets or settings/);
+  });
+  test("a name with a folder in it that is shaped like a token is masked", async () => {
+    const t = await loads(repo({ "AGENTS.md": "a\n", ".codex/config.toml": 'project_doc_fallback_filenames = ["x/ghp_abcdefghijklmnopqrstuvwxyz0123456789"]\n' }));
+    expect(t.warnings.join("\n")).toMatch(/Codex looks for plain file names only/);
+    expect(JSON.stringify(t)).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  });
+});

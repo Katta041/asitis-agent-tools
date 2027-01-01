@@ -101,6 +101,11 @@ describe(".gemini/settings.json", () => {
     expect(await why(cwd, "AGENTS.md", "--from", "a")).toMatchObject({ answer: "no" });
     expect((await loads(cwd, "a")).notes.join(" ")).toMatch(/\.gemini\/settings\.json.*only the start folder's/);
   });
+  test("markers of your own that aren't found: the note is about them, not about .git", async () => {
+    const p = await loads(repo({ "GEMINI.md": "g\n", ".gemini/settings.json": settings({ memoryBoundaryMarkers: [".nothere"] }) }));
+    expect(p.notes.join("\n")).toMatch(/None of the memoryBoundaryMarkers/);
+    expect(p.notes.join("\n")).not.toMatch(/No \.git folder/);
+  });
   test("memoryBoundaryMarkers moves the folder where the search and the imports stop", async () => {
     const at = (m: unknown): Files => ({ "GEMINI.md": "g\n", "s.md": "s\n", "a/.root": "", "a/GEMINI.md": "a\n", "a/b/GEMINI.md": "@../../s.md\n", "a/b/.gemini/settings.json": settings({ memoryBoundaryMarkers: m }) });
     expect(launch(await loads(repo(at([])), "a/b"))).toEqual(["a/b/GEMINI.md"]);

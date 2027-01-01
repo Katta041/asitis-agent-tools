@@ -15,7 +15,8 @@
 // - in a project marked untrusted, no AGENTS.md is sent.
 // codex-chain.ts does the walking. Codex has no @imports. ~/.codex/AGENTS.md and memories are user-level and not shown.
 
-import { dp } from "../escape.js";
+import { dp, q } from "../escape.js";
+import { redact } from "../redact.js";
 import { VENDOR } from "../limits.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
 import { UNOPENED } from "./claude.js";
@@ -32,6 +33,9 @@ const TRUST = "once you trust the project";
 const docs = (id: string, source: string = DOC.codexAgentsMd): Pick<LoadStep, "basis" | "source"> => behaviour(TOOL, id, "documented", source);
 /** For what only the runs showed. */
 const ran = (id: string): Pick<LoadStep, "basis" | "source"> => behaviour(TOOL, id, "assumed", DOC.codexSource);
+
+/** A fallback name that looks like a file of secrets or settings, which nobody means to send as instructions. */
+const secretName = (rel: string): boolean => /^\.env|settings|^\.npmrc$|^\.netrc$|^id_(?:rsa|dsa|ecdsa|ed25519)|auth\.json$|credentials|secret|\.(?:pem|key|p12|pfx)$/i.test(rel.slice(rel.lastIndexOf("/") + 1));
 
 const shownAs = (f: ChainFile): string => f.doc?.path ?? f.rel;
 const isOverride = (rel: string): boolean => rel.endsWith("AGENTS.override.md");
@@ -192,6 +196,7 @@ export async function planCodex(ctx: LoadContext, cwd: string): Promise<LoadPlan
         skipped.push({ path: shownAs(f), reason: `${named}, but ${f.state === "empty" ? "it's empty, and Codex skips empty files" : f.state === "unread" ? "asitis could not read it" : `the files above it use up the ${fmt(max)} bytes Codex reads`}`, ...ran("project-config") });
         continue;
       }
+      if (f.fallback && secretName(f.rel)) warnings.push(`${dp(cfg.namesFrom ?? "")} names ${dp(f.rel.slice(f.rel.lastIndexOf("/") + 1))} in project_doc_fallback_filenames, so Codex sends that file to the model as instructions ${TRUST}. It looks like a secrets or settings file, and asitis doesn't open it. Take the name out of the list`);
       const at = skipped.findIndex((s) => s.path === shownAs(f));
       if (at >= 0) skipped.splice(at, 1); // dropped by default, and in with the project's own limit
       const disk = f.variant ? ", and only on a Mac or Windows disk, which ignores case" : nowAny.some((x) => x.rel === f.rel) ? "" : `, and only on Linux; a Mac or Windows disk takes ${dp(nowAny.find((x) => x.dir === f.dir)?.rel ?? "")} first`;
@@ -205,7 +210,7 @@ export async function planCodex(ctx: LoadContext, cwd: string): Promise<LoadPlan
         scope: f.dir,
         counted: false,
         ...ran("project-config"),
-        ...(f.state === "link" ? { note: `a link to ${f.to}, which asitis doesn't open` } : f.doc ? {} : { note: "estimated from file size, not read" }),
+        ...(f.state === "link" ? { note: `a link to ${f.to}, which asitis doesn't open` } : f.doc ? {} : { note: secretName(f.rel) ? "WARNING: a secrets or settings file is sent as instructions; estimated from size, not read" : "estimated from file size, not read" }),
       });
     }
     // A named file beside one Codex takes first.
@@ -225,7 +230,7 @@ export async function planCodex(ctx: LoadContext, cwd: string): Promise<LoadPlan
     }
     if (changes.length) warnings.push(`${cfg.max !== undefined ? `${dp(cfg.maxFrom!)} sets project_doc_max_bytes to ${fmt(max)}` : `${dp(cfg.namesFrom!)} adds files that share the budget`}, which counts only ${TRUST} in Codex. Then ${changes.slice(0, 3).join(", ")}${changes.length > 3 ? ` and ${changes.length - 3} more files change` : ""}`);
   }
-  if (cfg.useless.length) warnings.push(`${dp(cfg.namesFrom!)} names ${cfg.useless.slice(0, 3).map(dp).join(", ")}${cfg.useless.length > 3 ? ` and ${fmt(cfg.useless.length - 3)} more` : ""} in project_doc_fallback_filenames. Codex looks for plain file names only, so a name with a folder in it never loads`);
+  if (cfg.useless.length) warnings.push(`${dp(cfg.namesFrom!)} names ${cfg.useless.slice(0, 3).map((x) => q(redact(x), 120)).join(", ")}${cfg.useless.length > 3 ? ` and ${fmt(cfg.useless.length - 3)} more` : ""} in project_doc_fallback_filenames. Codex looks for plain file names only, so a name with a folder in it never loads`);
   if (cfg.more) notes.push(`${dp(cfg.namesFrom!)} lists more fallback names than asitis checks: the first ${MAX_FALLBACKS} count here, ${fmt(cfg.more)} don't.`);
   if (cfg.unread.length) notes.push(`asitis couldn't read ${cfg.unread.slice(0, 3).map(dp).join(", ")}${cfg.unread.length > 3 ? ` and ${cfg.unread.length - 3} more` : ""}. ${TRUST[0]!.toUpperCase()}${TRUST.slice(1)}, project_doc_fallback_filenames and project_doc_max_bytes in there change what Codex loads.`);
   for (const s of cfg.sends.slice(0, 4)) notes.push(`${dp(s.rel)} sets ${s.key}, which Codex also sends ${TRUST}. asitis doesn't show or count it.`);
