@@ -1,5 +1,5 @@
 {
-"about": "What an AGENTS.md made of this text, a blank line and a last line brought into the first request. Copilot CLI 1.0.129, macOS, headless, two runs each (three for the last 29), 2 January 2027. Files beside it: b.md, c.md, notes, notes.txt, d.json, docs/x.md, sub/k.md.",
+"about": "What an AGENTS.md made of this text, a blank line and a last line brought into the first request. Copilot CLI 1.0.129, macOS, headless, two runs each (three for the last 29), 2 January 2027. Files beside it: b.md, c.md, notes, notes.txt, d.json, docs/x.md, docs/n, sub/k.md.",
 "rows": [
 [
 "x (@b.md y\n",
@@ -735,6 +735,12 @@
 "/@b.md\n",
 [
 "b.md"
+]
+],
+[
+"see @docs/n here\n",
+[
+"docs/n"
 ]
 ]
 ]

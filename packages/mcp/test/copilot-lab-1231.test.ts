@@ -643,7 +643,7 @@ describe("imports, as Copilot CLI 1.0.129 read them", () => {
   test(`${data.rows.length} recorded forms`, async () => {
     const wrong: string[] = [];
     for (const [text, want] of data.rows) {
-      const p = await loads({ "AGENTS.md": `${text}\nlast\n`, "b.md": "b\n", "c.md": "c\n", notes: "n\n", "notes.txt": "n\n", "d.json": "{}\n", "docs/x.md": "x\n", "sub/k.md": "k\n" });
+      const p = await loads({ "AGENTS.md": `${text}\nlast\n`, "b.md": "b\n", "c.md": "c\n", notes: "n\n", "notes.txt": "n\n", "d.json": "{}\n", "docs/x.md": "x\n", "docs/n": "n\n", "sub/k.md": "k\n" });
       const got = p.steps.filter((s) => s.kind === "import" && s.trigger === "launch").map((s) => s.path).sort();
       if (JSON.stringify(got) !== JSON.stringify([...want].sort())) wrong.push(`${JSON.stringify(text)}: want ${want.join(",") || "nothing"}, got ${got.join(",") || "nothing"}`);
     }

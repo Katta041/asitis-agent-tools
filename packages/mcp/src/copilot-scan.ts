@@ -6,7 +6,7 @@
 //   slashes from its end. Anything else stays part of the name: @b.md* and @b.md#top find no file;
 // - nothing is read inside a fenced block (``` or ~~~, closed or not) or a code span. HTML comments, HTML
 //   blocks, frontmatter and lines indented like code are read like any other text;
-// - a name with no extension (@notes) and a folder load nothing.
+// - a bare word (@notes) and a folder load nothing; @docs/n, with a slash and no extension, loads.
 // Linear: one pass over each line.
 
 import { CAPS } from "./limits.js";

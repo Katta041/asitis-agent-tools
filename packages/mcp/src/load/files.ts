@@ -365,8 +365,8 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
     }
     const want = await importMeant(im, reader, sandbox, dir);
     if (!want) continue;
-    // Copilot CLI 1.0.129 loaded nothing for a name with no extension (@notes).
-    if (reader === "copilot" && path.posix.extname(want) === "") continue;
+    // Copilot CLI 1.0.129 loaded nothing for a bare word (@notes), and did load @docs/n.
+    if (reader === "copilot" && !/[./]/.test(want)) continue;
     const probe = await sandbox.probe(want, dir);
     // "(@guide.md)" loads nothing in Claude Code (see importTarget).
     const read = probe.state === "ok" ? importTarget(im, reader) : want;
