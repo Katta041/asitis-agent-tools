@@ -292,7 +292,8 @@ describe("odd input", () => {
     expect(p.steps.length).toBeLessThan(12);
   });
   test("a rules folder linked into itself, and one with a .claude of its own", async () => {
-    const p = await loads(repo({ ".claude/rules/loop": "->..", ".claude/rules/r.md": "r\n", ".claude/rules/in": "->../../lib", "lib/.claude/rules/q.md": "q\n", "lib/x.ts": "" }));
+    // lib first: Windows makes a link to a folder only when the folder is already there.
+    const p = await loads(repo({ "lib/.claude/rules/q.md": "q\n", "lib/x.ts": "", ".claude/rules/loop": "->..", ".claude/rules/r.md": "r\n", ".claude/rules/in": "->../../lib" }));
     expect(p.steps.filter((s) => s.trigger === "launch").map((s) => s.path.replace(/ \(symlink.*/, "")).sort()).toEqual([".claude/rules/in/.claude/rules/q.md", ".claude/rules/r.md"]);
   });
   test("frontmatter made to be awkward gives an answer", async () => {

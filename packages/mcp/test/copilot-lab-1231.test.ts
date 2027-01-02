@@ -1,6 +1,6 @@
 // What Copilot CLI 1.0.129 did in the lab runs of 31 December 2026 (headless, macOS, scripted model), one
 // test per difference from asitis 0.5.1. The numbers in the names are the causes in the lab report.
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
@@ -642,7 +642,13 @@ describe("imports, as Copilot CLI 1.0.129 read them", () => {
   const data = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "copilot-imports-1.0.129.json"), "utf8")) as { rows: Array<[string, string[]]> };
   test(`${data.rows.length} recorded forms`, async () => {
     const wrong: string[] = [];
-    for (const [text, want] of data.rows) {
+    // The forms were recorded on a Mac. @B.MD finds b.md only where the disk ignores case, and on Windows a
+    // backslash separates folders, so what "@b.md\\" does there isn't known.
+    const probe = temp({ "b.md": "b\n" });
+    const ignoresCase = existsSync(path.join(probe, "B.MD"));
+    for (const [text, recorded] of data.rows) {
+      if (process.platform === "win32" && text.includes("@b.md\\")) continue;
+      const want = text.includes("@B.MD") && !ignoresCase ? [] : recorded;
       const p = await loads({ "AGENTS.md": `${text}\nlast\n`, "b.md": "b\n", "c.md": "c\n", notes: "n\n", "notes.txt": "n\n", "d.json": "{}\n", "docs/x.md": "x\n", "docs/n": "n\n", "sub/k.md": "k\n" });
       const got = p.steps.filter((s) => s.kind === "import" && s.trigger === "launch").map((s) => s.path).sort();
       if (JSON.stringify(got) !== JSON.stringify([...want].sort())) wrong.push(`${JSON.stringify(text)}: want ${want.join(",") || "nothing"}, got ${got.join(",") || "nothing"}`);

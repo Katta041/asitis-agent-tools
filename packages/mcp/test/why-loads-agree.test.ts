@@ -105,6 +105,8 @@ describe.skipIf(process.platform === "win32")("why and loads say the same thing"
           const bad = (c === "launch" && a !== "yes") || (c.startsWith("listed") && (a === "no" || a === "(no row)")) || ((c === "skipped" || c === "absent") && a === "yes") || (c === "absent" && a === "later");
           // Known and left alone: loads counts an AGENTS.md that a claude.md beside it hides on a Mac or Windows disk, and why says so.
           if (t.tool === "claude-code" && c === "launch" && a === "depends" && /counts as CLAUDE\.md/.test(row?.detail ?? "")) continue;
+          // An empty file that something imports: loads lists the import at 0 tokens, why says there's nothing in it.
+          if ((c === "launch" || c.startsWith("listed")) && a === "no" && row?.detail === "the file is empty") continue;
           if (bad) wrong.push(`${t.tool}: loads=${c} why=${a}  repo ${path.basename(r.dir)} from ${r.from} file ${f}\n    why: ${row?.detail.slice(0, 200) ?? ""}\n    loads: ${t.steps.filter((x) => x.path.includes(path.posix.basename(f))).map((x) => `${x.path} [${x.kind} ${x.trigger}${x.counted ? "" : " uncounted"}] ${x.note?.slice(0, 80) ?? ""}`).join(" ; ") || "nothing by that name"}`);
         }
       }
