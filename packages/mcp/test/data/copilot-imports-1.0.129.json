@@ -1,0 +1,747 @@
+{
+"about": "What an AGENTS.md made of this text, a blank line and a last line brought into the first request. Copilot CLI 1.0.129, macOS, headless, two runs each (three for the last 29), 2 January 2027. Files beside it: b.md, c.md, notes, notes.txt, d.json, docs/x.md, docs/n, sub/k.md.",
+"rows": [
+[
+"x (@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x [@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x {@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x <@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x \"@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x '@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x :@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x ;@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x ,@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x .@b.md y\n",
+[]
+],
+[
+"x !@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x ?@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x /@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x \\@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x *@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x _@b.md y\n",
+[]
+],
+[
+"x -@b.md y\n",
+[]
+],
+[
+"x =@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x +@b.md y\n",
+[]
+],
+[
+"x #@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x |@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x ~@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x >@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x )@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x ]@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x }@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x a@b.md y\n",
+[]
+],
+[
+"x 1@b.md y\n",
+[]
+],
+[
+"x \uff08@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x @@b.md y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md) y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md] y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md} y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md> y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md\" y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md' y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md. y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md, y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md: y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md; y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md! y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md? y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md* y\n",
+[]
+],
+[
+"x @b.md_ y\n",
+[]
+],
+[
+"x @b.md# y\n",
+[]
+],
+[
+"x @b.md/ y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md\\ y\n",
+[]
+],
+[
+"x @b.md| y\n",
+[]
+],
+[
+"x @b.md~ y\n",
+[]
+],
+[
+"x @b.md- y\n",
+[]
+],
+[
+"x @b.md). y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md** y\n",
+[]
+],
+[
+"x @b.md\") y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md... y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md` y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md\uff09 y\n",
+[]
+],
+[
+"x @b.md\u3002 y\n",
+[]
+],
+[
+"@b.md\n",
+[
+"b.md"
+]
+],
+[
+"x\t@b.md\ty\n",
+[
+"b.md"
+]
+],
+[
+"@b.md @c.md\n",
+[
+"b.md",
+"c.md"
+]
+],
+[
+"@b.md@c.md\n",
+[]
+],
+[
+"```\n@b.md\n```\n",
+[]
+],
+[
+"````md\n@b.md\n````\n",
+[]
+],
+[
+"a `@b.md` b\n",
+[]
+],
+[
+"a ``@b.md`` b\n",
+[]
+],
+[
+"see @notes here\n",
+[]
+],
+[
+"see @docs/ here\n",
+[]
+],
+[
+"see @B.MD here\n",
+[
+"b.md"
+]
+],
+[
+"see @sub/../b.md here\n",
+[
+"b.md"
+]
+],
+[
+"see @\"b.md\" here\n",
+[]
+],
+[
+"x @b.md\r\ny\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md",
+[
+"b.md"
+]
+],
+[
+"\ufeff@b.md\n",
+[
+"b.md"
+]
+],
+[
+"# @b.md\n",
+[
+"b.md"
+]
+],
+[
+"<a href=\"@b.md\">x</a>\n",
+[
+"b.md"
+]
+],
+[
+"\\@b.md\n",
+[
+"b.md"
+]
+],
+[
+"[x](@b.md)\n",
+[
+"b.md"
+]
+],
+[
+"[x]: @b.md\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md'x y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md>x y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md<x y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md\"x y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md)x y\n",
+[]
+],
+[
+"x @b.md]x y\n",
+[]
+],
+[
+"x @b.md,x y\n",
+[]
+],
+[
+"x @b.md:x y\n",
+[]
+],
+[
+"x @b.md;x y\n",
+[]
+],
+[
+"x @b.md!x y\n",
+[]
+],
+[
+"x @b.md?x y\n",
+[]
+],
+[
+"x @b.md}x y\n",
+[]
+],
+[
+"x @b.md{x y\n",
+[]
+],
+[
+"x @b.md(x y\n",
+[]
+],
+[
+"x @b.md[x y\n",
+[]
+],
+[
+"x @b.md=x y\n",
+[]
+],
+[
+"x @b.md&x y\n",
+[]
+],
+[
+"x @b.md%x y\n",
+[]
+],
+[
+"x @b.md$x y\n",
+[]
+],
+[
+"x @b.md^x y\n",
+[]
+],
+[
+"x @b.md`x y\n",
+[
+"b.md"
+]
+],
+[
+"x @b.md.x y\n",
+[]
+],
+[
+"x @b.md/x y\n",
+[]
+],
+[
+"x @notes.txt y\n",
+[
+"notes.txt"
+]
+],
+[
+"x @d.json y\n",
+[
+"d.json"
+]
+],
+[
+"x @docs/x.md y\n",
+[
+"docs/x.md"
+]
+],
+[
+"x @/b.md y\n",
+[]
+],
+[
+"x @./b.md, y\n",
+[
+"b.md"
+]
+],
+[
+"~~~\n@b.md\n~~~\n",
+[]
+],
+[
+"- a\n  ```\n  @b.md\n  ```\n",
+[]
+],
+[
+"```\n@b.md\n",
+[]
+],
+[
+"<!--\n@b.md\n-->\n",
+[
+"b.md"
+]
+],
+[
+"mail me@b.md now\n",
+[]
+],
+[
+"@b.md\n@b.md\n",
+[
+"b.md"
+]
+],
+[
+"see (@b.md) x\n",
+[
+"b.md"
+]
+],
+[
+"**@b.md**\n",
+[]
+],
+[
+"*@b.md*\n",
+[]
+],
+[
+"[@b.md](y)\n",
+[]
+],
+[
+"read \"@b.md\" first\n",
+[
+"b.md"
+]
+],
+[
+"read '@b.md' first\n",
+[
+"b.md"
+]
+],
+[
+"See @b.md.\n",
+[
+"b.md"
+]
+],
+[
+"@b.md, @c.md\n",
+[
+"b.md",
+"c.md"
+]
+],
+[
+"@b.md: x\n",
+[
+"b.md"
+]
+],
+[
+"@b.md!\n",
+[
+"b.md"
+]
+],
+[
+"@b.md#top\n",
+[]
+],
+[
+"<!-- @b.md -->\n",
+[
+"b.md"
+]
+],
+[
+"<!-- x --> @b.md\n",
+[
+"b.md"
+]
+],
+[
+"<div>\n@b.md\n</div>\n",
+[
+"b.md"
+]
+],
+[
+"x\n\n    @b.md\n",
+[
+"b.md"
+]
+],
+[
+"- @b.md\n",
+[
+"b.md"
+]
+],
+[
+"> @b.md\n",
+[
+"b.md"
+]
+],
+[
+"| @b.md |\n",
+[
+"b.md"
+]
+],
+[
+"foo@b.md\n",
+[]
+],
+[
+"see:@b.md\n",
+[
+"b.md"
+]
+],
+[
+"---\nx: @b.md\n---\n",
+[
+"b.md"
+]
+],
+[
+"\uff08@b.md\uff09\n",
+[]
+],
+[
+"`@b.md` @c.md\n",
+[
+"c.md"
+]
+],
+[
+"@~/x.md @c.md\n",
+[
+"c.md"
+]
+],
+[
+"@./b.md\n",
+[
+"b.md"
+]
+],
+[
+"<@b.md>\n",
+[
+"b.md"
+]
+],
+[
+"@b\\ c.md @c.md\n",
+[
+"c.md"
+]
+],
+[
+"/@b.md\n",
+[
+"b.md"
+]
+],
+[
+"see @docs/n here\n",
+[
+"docs/n"
+]
+]
+]
+}

@@ -3,16 +3,16 @@ launch file CLAUDE.md [canary]
 launch import AGENTS.md depth 1 [canary]
 
 ## codex from (root)
-launch file AGENTS.md [assumed]
+launch file AGENTS.md [canary]
 
 ## cursor from (root)
 launch file CLAUDE.md [documented]
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
-launch file CLAUDE.md [assumed]
-launch import AGENTS.md depth 1 [assumed]
+launch file AGENTS.md [canary]
+launch file CLAUDE.md [canary]
+launch import AGENTS.md depth 1 [canary]
 
 ## grok-tui from (root)
 launch file AGENTS.md [assumed]

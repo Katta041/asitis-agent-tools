@@ -54,7 +54,7 @@ describe("broken-import: punctuation after an import", () => {
     const b = of(fs, "broken-import");
     expect(at(b)).toEqual([6]);
     expect(b[0]!.severity).toBe("warning");
-    expect(b[0]!.message).toMatch(/after "\(" \(checked in Claude Code 2\.1\.355\)/);
+    expect(b[0]!.message).toMatch(/after "\(" \(checked in Claude Code 2\.1\.357\)/);
   });
 
   test("bold, underscores, a list item and an #anchor load, so nothing is reported", async () => {
@@ -80,7 +80,9 @@ describe("broken-import: punctuation after an import", () => {
     const r = await c.call("context_budget", {});
     await c.close();
     expect(r.text).toContain("not loaded as written");
-    expect(r.text).not.toMatch(/guide\.md[^\n]*imported/);
+    // Claude Code doesn't read an import right after "(". Copilot CLI 1.0.129 does (test/data/copilot-imports-1.0.129.json).
+    expect(r.text.split("\nClaude Code: ")[1]!.split("\n\n")[0]).not.toMatch(/guide\.md[^\n]*imported/);
+    expect(r.text.split("\nCopilot: ")[1]!.split("\n\n")[0]).toMatch(/guide\.md[^\n]*imported/);
   });
 
   test("GEMINI.md: Gemini CLI takes the word as written too, and does not cut at #", async () => {

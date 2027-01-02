@@ -8,6 +8,8 @@
 //   quotes and it's tried once more. When that fails too, there are no fields: a rule loads as if it had no
 //   paths, a skill is listed by its first line, a subagent isn't there.
 // - With CRLF line ends the second try works for some values and not for others (crlfRetry below).
+// - A value that starts with an unquoted ! is a YAML tag. !docs or !docs/** is one, and the entry holds nothing; !*.ts,
+//   !./docs and !/docs break the YAML, and then a list like that gives no fields at all (52 forms, 1 January 2027).
 // - Over 64 KB counts as no fields in a rule.
 
 import { parseDocument } from "yaml";
@@ -44,10 +46,35 @@ function block(text: string): { from: number; to: number; end: number } | null {
   return { from, to, end: text[end] === "\n" ? end + 1 : to + 3 };
 }
 
+const STARTS_WITH_TAG = /^((?:[ \t]*(?:-|[A-Za-z_-]{1,200}:)(?=[ \t]))+[ \t]+)(!\S*)/;
+const IN_FLOW = /([[,][ \t]*)(![^\s,[\]{}]*)/g;
+const BLOCK_TEXT = /[:-][ \t]+[|>][+-]?\d?[ \t]*$/;
+
+/** Tags as Claude Code's parser takes them: ours refuses "!docs/*.ts" and allows "!./docs". */
+function tags(yaml: string): string {
+  if (!yaml.includes("!")) return yaml;
+  const tag = (t: string): string => {
+    if (t === "!" || /^!(?:<[^\s>]*>|![A-Za-z0-9-]+)$/.test(t)) return t;
+    const m = /^![A-Za-z0-9-][^!,[\]{}]*([^!]*)$/.exec(t);
+    if (!m) throw new Error("not a tag");
+    // It ends at a bracket or a comma, and what's left is the value.
+    return m[1] ? `!t ${m[1].startsWith(",") ? JSON.stringify(m[1]) : m[1]}` : "!t";
+  };
+  let text = -1; // indent of the key whose block text we're in
+  return yaml.split("\n").map((l) => {
+    const indent = l.length - l.trimStart().length;
+    if (text >= 0 && (indent > text || l.trim() === "")) return l;
+    text = BLOCK_TEXT.test(l) ? indent : -1;
+    const m = STARTS_WITH_TAG.exec(l);
+    if (m) return m[1]! + tag(m[2]!) + l.slice(m[0].length);
+    return /^[ \t]*[A-Za-z_-]{1,200}:[ \t]+\[[^"']*$/.test(l) ? l.replace(IN_FLOW, (_, before: string, t: string) => before + tag(t)) : l;
+  }).join("\n");
+}
+
 function parse(yaml: string): Record<string, unknown> {
   // A document marker in the middle makes it more than one document, which it doesn't take.
   if (/^\.\.\.\s*$/m.test(yaml)) throw new Error("document marker");
-  const doc = parseDocument(yaml.replace(/^\t+/gm, (s) => "  ".repeat(s.length)), { uniqueKeys: false, strict: true, logLevel: "silent" });
+  const doc = parseDocument(tags(yaml).replace(/^\t+/gm, (s) => "  ".repeat(s.length)), { uniqueKeys: false, strict: true, logLevel: "silent" });
   if (doc.errors.length) throw doc.errors[0]!;
   const v: unknown = doc.toJS({ maxAliasCount: 50 });
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};

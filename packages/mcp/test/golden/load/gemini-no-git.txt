@@ -1,15 +1,15 @@
 ## gemini-cli from (root)
-launch file GEMINI.md [assumed]
-on-read (not counted) file pkg/GEMINI.md [documented]
+launch file GEMINI.md [canary]
+on-read (not counted) file pkg/GEMINI.md [canary]
 
 ## copilot from (root)
-launch file GEMINI.md [assumed]
-on-read (not counted) file pkg/GEMINI.md [assumed]
+launch file GEMINI.md [canary]
+on-read (not counted) file pkg/GEMINI.md [canary]
 
 ## gemini-cli from pkg
-launch file GEMINI.md [assumed]
-launch file pkg/GEMINI.md [documented]
+launch file pkg/GEMINI.md [canary]
+skipped GEMINI.md: above the start folder, and there's no Git repository here, so Gemini CLI reads only the start folder's [canary]
 
 ## copilot from pkg
-launch file GEMINI.md [assumed]
-launch file pkg/GEMINI.md [assumed]
+launch file pkg/GEMINI.md [canary]
+skipped GEMINI.md: outside pkg, the start folder: there is no Git repository here, and without one Copilot CLI reads the start folder and nothing above or beside it [canary]

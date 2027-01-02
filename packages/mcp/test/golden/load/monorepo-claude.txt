@@ -8,7 +8,7 @@ on-read (not counted) file packages/web/CLAUDE.md [canary]
 skipped packages/web/AGENTS.md: Claude Code reads the CLAUDE.md in packages/web instead [canary]
 
 ## codex from (root)
-skipped packages/web/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
+skipped packages/web/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## cursor from (root)
 launch file CLAUDE.md [documented]
@@ -18,13 +18,13 @@ on-read (not counted) file packages/api/src/db/CLAUDE.md [documented]
 on-read (not counted) file packages/web/AGENTS.md [documented]
 
 ## copilot from (root)
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-on-read (not counted) file packages/api/CLAUDE.md [assumed]
-on-read (not counted) import packages/api/api-guide.md depth 1 [assumed]
-on-read (not counted) file packages/web/AGENTS.md [documented]
-on-read (not counted) file packages/web/CLAUDE.md [assumed]
-on-read (not counted) file packages/api/src/db/CLAUDE.md [assumed]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+on-read (not counted) file packages/api/CLAUDE.md [canary]
+on-read (not counted) import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/web/AGENTS.md [canary]
+on-read (not counted) file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from (root)
 launch file CLAUDE.md [documented]
@@ -44,7 +44,7 @@ skipped packages/web/CLAUDE.md: in packages/web, which is not the start folder, 
 warning 1 import points outside packages/api (docs/root-guide.md). Claude Code loads it only after you approve external imports, which it asks once per project in an interactive session; claude -p never asks, so in scripts and CI it loads only if someone already said yes. Start Claude higher up, or move the file inside packages/api
 
 ## codex from packages/api
-skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [documented]
+skipped packages/web/AGENTS.md: in packages/web, which is not on the path from the project root to the start folder [canary]
 
 ## cursor from packages/api
 launch file packages/api/CLAUDE.md [documented]
@@ -54,13 +54,13 @@ skipped packages/web/CLAUDE.md: in packages/web, outside the opened folder [assu
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/api
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-launch file packages/api/CLAUDE.md [assumed]
-launch import packages/api/api-guide.md depth 1 [assumed]
-on-read (not counted) file packages/api/src/db/CLAUDE.md [assumed]
-skipped packages/web/AGENTS.md: in packages/web, which is not the start folder, above it or below it [documented]
-skipped packages/web/CLAUDE.md: in packages/web, which is not the start folder, above it or below it [documented]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+launch file packages/api/CLAUDE.md [canary]
+launch import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/web/AGENTS.md [canary]
+on-read (not counted) file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from packages/api
 launch file CLAUDE.md [documented]
@@ -80,7 +80,7 @@ warning Claude Code ignores packages/web/AGENTS.md here: there is a CLAUDE.md in
 warning 1 import points outside packages/web/src (docs/root-guide.md). Claude Code loads it only after you approve external imports, which it asks once per project in an interactive session; claude -p never asks, so in scripts and CI it loads only if someone already said yes. Start Claude higher up, or move the file inside packages/web/src
 
 ## codex from packages/web/src
-launch file packages/web/AGENTS.md [documented]
+launch file packages/web/AGENTS.md [canary]
 
 ## cursor from packages/web/src
 skipped CLAUDE.md: in the project root, outside the opened folder [assumed]
@@ -90,12 +90,13 @@ skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, outside the opene
 skipped packages/web/AGENTS.md: in packages/web, outside the opened folder [assumed]
 
 ## copilot from packages/web/src
-launch file CLAUDE.md [assumed]
-launch import docs/root-guide.md depth 1 [assumed]
-launch file packages/web/AGENTS.md [documented]
-launch file packages/web/CLAUDE.md [assumed]
-skipped packages/api/CLAUDE.md: in packages/api, which is not the start folder, above it or below it [documented]
-skipped packages/api/src/db/CLAUDE.md: in packages/api/src/db, which is not the start folder, above it or below it [documented]
+launch file CLAUDE.md [canary]
+launch import docs/root-guide.md depth 1 [canary]
+launch file packages/web/AGENTS.md [canary]
+launch file packages/web/CLAUDE.md [canary]
+on-read (not counted) file packages/api/CLAUDE.md [canary]
+on-read (not counted) import packages/api/api-guide.md depth 1 [canary]
+on-read (not counted) file packages/api/src/db/CLAUDE.md [canary]
 
 ## grok-tui from packages/web/src
 launch file CLAUDE.md [documented]

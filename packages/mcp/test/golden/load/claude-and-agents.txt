@@ -4,15 +4,15 @@ skipped AGENTS.md: CLAUDE.md switches off the AGENTS.md fallback, and no CLAUDE.
 warning Claude Code ignores AGENTS.md here: there is a CLAUDE.md and it does not import AGENTS.md. Add the line @AGENTS.md to CLAUDE.md if both should share instructions
 
 ## codex from (root)
-launch file AGENTS.md [assumed]
+launch file AGENTS.md [canary]
 
 ## cursor from (root)
 launch file CLAUDE.md [documented]
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
-launch file CLAUDE.md [assumed]
+launch file AGENTS.md [canary]
+launch file CLAUDE.md [canary]
 
 ## grok-tui from (root)
 launch file AGENTS.md [assumed]

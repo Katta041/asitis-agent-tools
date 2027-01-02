@@ -18,7 +18,7 @@ When the folder exists under another case (`./Plugins/p` for `plugins/p`) it's a
 
 ## Why it matters
 
-claude plugin install fails for that entry ("Source path does not exist"), and claude plugin validate --strict passes it: the docs say so and I tested it on 2.1.357. Codex skips the entry. Needs --include config.
+claude plugin install fails for that entry ("Source path does not exist"), and claude plugin validate --strict passes it: the docs say so and it was tested on 2.1.357. Codex skips the entry. Needs --include config.
 
 ## Bad example
 

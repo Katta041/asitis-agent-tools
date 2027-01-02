@@ -2,6 +2,19 @@
 
 All notable changes to the AsItIs Claude Code plugin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.6.0] - 2027-01-02
+
+### Changed
+- `/asitis:md-loads` and `/asitis:md-budget` follow what Claude Code 2.1.357, Codex CLI 0.179.0, Copilot CLI 1.0.129 and Gemini CLI 0.74.1 load, as tested headless on macOS. Copilot and Gemini CLI totals go up in some projects.
+- They read two values from `.codex/config.toml` and five keys from `.gemini/settings.json`, and show nothing else from those files.
+- The warning about long files that load later says the limit depends on the model, and has a separate one for a subfolder AGENTS.md.
+
+### Fixed
+- Imports, rules that import files with `paths`, and load order match Claude Code 2.1.357 more closely.
+- The file question in `load_plan` no longer fails in a project that isn't a Git repository.
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed

@@ -165,7 +165,9 @@ function escaped(source: Parameters<typeof countClaude>[0], written: readonly st
 
 /**
  * A pattern without a slash ("*.py") that finds files, though none in the root folder, where Cursor's and Copilot's
- * docs say it looks. asitis why and loads count it that way. A note, because nobody has run either tool for this.
+ * docs say it looks. For Cursor, asitis why and loads count it that way, and it wasn't tested. Copilot CLI
+ * 1.0.129 was run (31 December 2026) and matches the name at any depth; the tables in GitHub's and VS Code's
+ * docs still say root only, and neither VS Code nor the cloud agent was run, so the note stays and says both.
  */
 function reportRootOnly(ctx: CheckContext, d: Doc, key: string, patterns: string[], base: readonly string[], source: Parameters<typeof countMatches>[0], deeper: number): boolean {
   if (!patterns.some((p) => rootOnly(p) || p.includes("{"))) return false;
@@ -177,10 +179,15 @@ function reportRootOnly(ctx: CheckContext, d: Doc, key: string, patterns: string
   const plain = mine.length > 0 && mine.every((p) => /^[\w.*?{},-]{1,80}$/.test(p));
   const write = mine.slice(0, 5).map((p) => `'**/${p}'`);
   const all = write.length > 1 ? `${write.slice(0, -1).join(", ")} and ${write[write.length - 1]!}` : write[0]!;
+  const shown = `${patterns.slice(0, 3).map((p) => q(p, 80)).join(", ")}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""}`;
+  const further = `${deeper === 1 ? "1 file further down has" : `${fmt(deeper)} files further down have`} a name that fits`;
+  const advice = plain ? `Write ${all}${mine.length > 5 ? `, and the other ${fmt(mine.length - 5)} the same way,` : ""} if you mean every folder` : "Put **/ in front of each pattern that has no slash if you mean every folder";
   ctx.report(d.path, {
     severity: "info",
     rule: "path-rule-matches-nothing",
-    message: `No file in this project matches ${key} ${patterns.slice(0, 3).map((p) => q(p, 80)).join(", ")}${patterns.length > 3 ? ` and ${fmt(patterns.length - 3)} more` : ""} where ${key === "globs" ? "Cursor" : "Copilot"}'s docs say it looks: a pattern without a slash is for the root folder only. ${deeper === 1 ? "1 file further down has" : `${fmt(deeper)} files further down have`} a name that fits. ${plain ? `Write ${all}${mine.length > 5 ? `, and the other ${fmt(mine.length - 5)} the same way,` : ""} if you mean every folder` : "Put **/ in front of each pattern that has no slash if you mean every folder"}`,
+    message: key === "globs"
+      ? `No file in this project matches ${key} ${shown} where Cursor's docs say it looks: a pattern without a slash is for the root folder only. ${further}. ${advice}`
+      : `Copilot CLI 1.0.129 applies ${key} ${shown} at any depth (tested), and ${further}. GitHub's and VS Code's docs say a pattern without a slash is for the root folder only, where no file matches, and neither VS Code nor the cloud agent was run. ${advice}, so each of them reads it the same way`,
     line: keyLine(d, key),
     fingerprintText: `${key}: ${patterns.join(",")}`,
   });

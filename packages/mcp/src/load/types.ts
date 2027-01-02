@@ -63,8 +63,32 @@ export interface LoadStep {
   source: string;
   /** Short note, the same wording context_budget uses for this entry. */
   note?: string;
+  /** Codex: what the project's own .codex/config.toml changes for this file once the project is trusted. */
+  trusted?: string;
+  /**
+   * Copilot, and only where the answers differ: the product this step was run on, and what the docs of its
+   * other products say about the file. The same two keys and the same entry shape as a row of `why --format json`.
+   */
+  surface?: "cli";
+  otherSurfaces?: OtherSurface[];
   /** For a missing import: the file that imports it and the line. */
   missingFrom?: { path: string; line: number };
+}
+
+/**
+ * A Copilot step is what Copilot CLI did in a run. VS Code and the cloud agent were not run, and this is
+ * their answer from their docs, only on a step where it is another one.
+ */
+export interface OtherSurface {
+  surfaces: readonly string[];
+  /** In the words of asitis why: can't tell, later, or not now (a pattern that matches nothing there). */
+  answer: "unknown" | "later" | "not-now";
+  /** One sentence part, no final period. */
+  detail: string;
+  basis: Basis;
+  source: string;
+  /** Files the patterns match by that reading. */
+  matches?: number | null;
 }
 
 export interface SkippedFile {
@@ -84,6 +108,8 @@ export interface LoadPlan {
   warnings: string[];
   /** Limits of the model for this tool: settings we cannot read, folders above the root. */
   notes: string[];
+  /** Codex: what loads instead where the disk ignores case, or once the project is trusted. Only the cases that differ from the counted steps. */
+  alternatives?: Alternative[];
   /** Steps for a file an earlier step already stands for (another path to it), left out of the totals. */
   repeats?: ReadonlySet<LoadStep>;
   // For asitis why (load/why.ts), which asks about one file. Never part of the loads output.
@@ -91,10 +117,22 @@ export interface LoadPlan {
   items?: ReadonlyMap<string, ItemPlace>;
   /** Claude Code: each AGENTS.md it leaves out (real path) and the file that switches it off. */
   shadowedBy?: ReadonlyMap<string, string>;
-  /** Claude Code: files it imports and asitis doesn't open, whose own imports it follows. */
+  /** Gemini CLI: why asitis can't tell which names context.fileName adds, when it can't. */
+  namesUnknown?: string;
+  /** Claude Code and Gemini CLI: files they import and asitis doesn't open, whose own imports they follow. */
   unread?: readonly UnreadImport[];
   /** Claude Code: files imported by a name it doesn't load, such as x.mdc (real path), and the file that imports them. */
   refused?: ReadonlyMap<string, { by: string; ending: string }>;
+  /** Codex: a .codex/config.toml on the way that asitis couldn't read, which may name more files. */
+  configUnread?: string;
+}
+
+export interface Alternative {
+  /** "ignore-case": a Mac or Windows disk. "trusted": the project is trusted, so its .codex/config.toml counts. */
+  if: ReadonlyArray<"ignore-case" | "trusted">;
+  maxBytes: number;
+  /** In load order, with the bytes that load. null for a link to a file asitis doesn't open: it loads, and its size isn't known. */
+  files: Array<{ path: string; bytes: number | null }>;
 }
 
 export interface UnreadImport {

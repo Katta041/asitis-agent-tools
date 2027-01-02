@@ -310,19 +310,22 @@ describe("load plan keeps the 0.3.1 import rules", () => {
     const other = await cli(["loads", ".", "--tool", "copilot,cursor"], root);
     expect(other.code).toBe(0);
     const [copilot, cursor] = other.out.split("\nCursor: ");
-    // The Copilot harness reads both, and imports what CLAUDE.md names (28 December 2026).
+    // Copilot CLI reads both, and imports what CLAUDE.md names (run on 1.0.129, 31 December 2026). It sends a
+    // .github/instructions file with no applyTo whole; VS Code's docs don't say that, so the step has a second line.
     expect(group(copilot!, "At launch")).toEqual([
       "    1. AGENTS.md, about 8 tokens, root AGENTS.md",
       "    2.    pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
-      "    3. CLAUDE.md, about 14 tokens, root CLAUDE.md (assumed)",
-      "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md (assumed)",
-      "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md (assumed)",
-      "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md (assumed)",
-      "    7.    @guide.md): not loaded as written (see lint_steering), not counted",
+      "    3. CLAUDE.md, about 14 tokens, root CLAUDE.md",
+      "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md",
+      "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
+      "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md",
+      // "(@guide.md)" in CLAUDE.md: Copilot CLI reads it, Claude Code doesn't.
+      "    7.    guide.md, about 2 tokens, imported by CLAUDE.md",
+      "    8. .github/instructions/db.instructions.md, about 11 tokens, no applyTo, so Copilot CLI sends the whole file",
     ]);
-    expect(group(copilot!, "At launch, but not counted in the total")).toEqual([
-      "    8. .github/instructions/db.instructions.md, about 11 tokens, can't tell when it loads: it has no applyTo, and Copilot's docs don't say what happens then (the older Local harness goes by its description) (assumed)",
-    ]);
+    expect(copilot!).toContain("\n       VS Code and the cloud agent (their docs, not run): can't tell: VS Code's reference says \"There is no default pattern\", and offers a file like this one by its description; GitHub's page for the cloud agent doesn't say\n");
+    expect(copilot!).not.toContain("At launch, but not counted in the total");
+    expect(copilot!).not.toContain("(assumed)");
     expect(group(cursor!, "At launch")).toEqual(["    1. CLAUDE.md, about 14 tokens, CLAUDE.md, always applied to every conversation"]);
     expect(group(cursor!, "At launch, but not counted in the total")).toEqual([
       "    2. AGENTS.md, about 8 tokens, AGENTS.md in the workspace root; the docs do not say it is always in context, so it is not in the total (assumed)",

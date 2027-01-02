@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | format | error, varies (see below) | one file | no | yes |
 
-Severity: error; when the file parses once such values are quoted, which Claude Code does itself, a warning for a SKILL.md and a note for a Claude Code subagent, command or rule.
+Severity: error; when the file parses once such values are quoted, which Claude Code does itself, a warning for a SKILL.md and a note for a Claude Code subagent, command or rule; a warning for a Copilot .instructions.md whose applyTo or paths Copilot CLI 1.0.129 still reads.
 
 ## What it catches
 
@@ -34,6 +34,8 @@ paths:
 ```
 
 Claude Code also ends the frontmatter at the first `---` it finds, so `description: fast --- and safe` loses the rest of the line and every field below it.
+
+In a Copilot `.instructions.md` file, `applyTo: **/*.ts` without quotes is the same kind of error to YAML. Copilot CLI 1.0.129 reads it anyway (tested headless on macOS, 31 December 2026: it falls back to reading `applyTo` and `paths` line by line), so there the finding is a warning. VS Code and the cloud agent weren't tested on it, so the quotes are still worth adding. Other YAML errors in such a file stay errors.
 
 ## Good example
 

@@ -31,7 +31,7 @@ Requires Node 22.13 or later. Always pin the version; never use `@latest` in an 
 Check that it runs:
 
 ```bash
-npx -y @asitis/mcp@0.5.1 --version
+npx -y @asitis/mcp@0.6.0 --version
 ```
 
 ### Claude Code
@@ -39,7 +39,7 @@ npx -y @asitis/mcp@0.5.1 --version
 Run this in your project folder:
 
 ```bash
-claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.5.1 --root "$PWD"
+claude mcp add asitis -- npx --prefix=~/ -y @asitis/mcp@0.6.0 --root "$PWD"
 ```
 
 Or install the [Claude Code plugin](https://github.com/Katta041/asitis-agent-tools/blob/main/plugins/asitis/README.md), which adds a byte-clean editing skill, `/asitis:md-lint`, `/asitis:md-budget` and an optional guard hook, and runs this server under Node's permission model:
@@ -58,7 +58,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.6.0", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -73,7 +73,7 @@ claude plugin install asitis@asitis
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.6.0", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -91,7 +91,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
     "asitis": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "${workspaceFolder}"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.6.0", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -104,7 +104,7 @@ If your Cursor version does not expand `${workspaceFolder}`, use an absolute pat
 ```toml
 [mcp_servers.asitis]
 command = "npx"
-args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
+args = ["--prefix=~/", "-y", "@asitis/mcp@0.6.0", "--root", "/absolute/path/to/project"]
 ```
 
 ### Gemini CLI
@@ -116,7 +116,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/p
   "mcpServers": {
     "asitis": {
       "command": "npx",
-      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/project"]
+      "args": ["--prefix=~/", "-y", "@asitis/mcp@0.6.0", "--root", "/absolute/path/to/project"]
     }
   }
 }
@@ -127,7 +127,7 @@ args = ["--prefix=~/", "-y", "@asitis/mcp@0.5.1", "--root", "/absolute/path/to/p
 Run the file directly under Node's permission model so Node itself denies writes and child processes (and network access on Node 25 and later):
 
 ```bash
-npm install -g @asitis/mcp@0.5.1
+npm install -g @asitis/mcp@0.6.0
 node --permission \
   --allow-fs-read="$(npm root -g)/@asitis/mcp" \
   --allow-fs-read=/absolute/path/to/project \
@@ -185,7 +185,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: Katta041/asitis-agent-tools@v0.5.1
+      - uses: Katta041/asitis-agent-tools@v0.6.0
 ```
 
 **pre-commit.** Lints only the staged steering files:
@@ -193,7 +193,7 @@ jobs:
 ```yaml
 repos:
   - repo: https://github.com/Katta041/asitis-agent-tools
-    rev: v0.5.1
+    rev: v0.6.0
     hooks:
       - id: asitis-lint
 ```
@@ -208,7 +208,7 @@ This is `convex/convex-backend-skill` at `6ca54f6` (28 Aug 2026), the commit beh
 
 ```text
 $ npx -y asitis sends convex-backend-skill
-asitis sends 0.5.1  convex-backend-skill
+asitis sends 0.6.0  convex-backend-skill
 read 36 files: 17 skill folders, 20 agent markdown files, 8 scripts, 4 config files
 
 SENDS DATA OUT
@@ -322,7 +322,7 @@ Vendor limits checked, with sources in [`src/limits.ts`](https://github.com/Katt
 
 - The server and the CLI make no network connections and have no network code. They collect nothing and send nothing.
 - They never write, rename or delete a file, and create no temp files. Fixes come back as a diff; applying one is up to you or your assistant.
-- By default only markdown steering files, `.asitisrc.json` and, when a relative link is missing, the root `.gitmodules` (to tell a submodule that is not checked out from a broken link) are read. `stale-path` runs by default: it asks whether a path exists and reads files named exactly `.gitignore`, for their patterns only, so a gitignored local file is not called stale. When a skill sets `disable-model-invocation`, its `agents/openai.yaml` is read too, only to see whether `allow_implicit_invocation` is set for Codex. Skill scripts are read only when you pass `include: ["skills"]` (or `--include skills`), and `.claude/settings.json`, `.mcp.json`, `.cursor/mcp.json`, `.grok/config.toml`, `.vscode/mcp.json`, `.gemini/settings.json`, `.copilot/mcp-config.json`, `.github/mcp.json` and an MCP file misplaced in `.claude/` only with `include: ["config"]`. That scan also reads `.claude/settings.json` in subfolders and a Claude plugin's `hooks/hooks.json` (for hooks, keys and permission rules that do nothing), and asks whether each hook script exists and has its execute bit, without opening it. For plugins it reads `plugin.json` and `marketplace.json` in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.agents/plugins/`, the plugin's own `.mcp.json`, and hook and MCP files its manifest names, and only asks whether the folders and scripts they point at exist. It also reads files named exactly `.gitignore` (to tell whether a local settings file or a transcript is ignored), the first 4 KB of files named `<uuid>.jsonl` (only to check for Claude Code transcript keys; nothing from them is quoted), the `name`, `homepage` and `repository` of the root `package.json` and `pyproject.toml` so the project's own MCP server and install script are recognised, and, for `dead-command`, the script, dependency and target names in `package.json` and Makefile files (never a script body). Sign-in files such as `.claude/.credentials.json`, `.codex/auth.json` and `.gemini/oauth_creds.json` are reported when they sit unignored in the repo, but never opened. `.claude/settings.local.json` needs `config-local`. The `sends` tool and `asitis sends` read more, because that is their job: markdown, hooks, settings and MCP config files by name, and the scripts in skill and hook folders (512 KB at most each); they print hosts, file names and env variable names, never values. `~/.claude.json` is read only by `asitis sends --home`, for its MCP servers, and only a project's folder name is shown; the MCP server never reads it. Values from settings files are never echoed: findings name the key, and anything shaped like a secret is redacted.
+- By default only markdown steering files, `.asitisrc.json` and, when a relative link is missing, the root `.gitmodules` (to tell a submodule that is not checked out from a broken link) are read. `stale-path` runs by default: it asks whether a path exists and reads files named exactly `.gitignore`, for their patterns only, so a gitignored local file is not called stale. When a skill sets `disable-model-invocation`, its `agents/openai.yaml` is read too, only to see whether `allow_implicit_invocation` is set for Codex. `asitis loads`, `why`, `budget` and the length rules also read a project's `.codex/config.toml`, up to 256 KB and for two values only: `project_doc_fallback_filenames` and `project_doc_max_bytes`. They note that `developer_instructions` or `model_instructions_file` is set there, never what it says. They also read `.gemini/settings.json` in the start folder, up to 256 KB: they use `skills.disabled` and four `context` keys (`fileName`, `memoryBoundaryMarkers`, `includeDirectories`, `importFormat`) and show nothing else from it. Skill scripts are read only when you pass `include: ["skills"]` (or `--include skills`), and `.claude/settings.json`, `.mcp.json`, `.cursor/mcp.json`, `.grok/config.toml`, `.vscode/mcp.json`, the rest of `.gemini/settings.json`, `.copilot/mcp-config.json`, `.github/mcp.json` and an MCP file misplaced in `.claude/` only with `include: ["config"]`. That scan also reads `.claude/settings.json` in subfolders and a Claude plugin's `hooks/hooks.json` (for hooks, keys and permission rules that do nothing), and asks whether each hook script exists and has its execute bit, without opening it. For plugins it reads `plugin.json` and `marketplace.json` in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.agents/plugins/`, the plugin's own `.mcp.json`, and hook and MCP files its manifest names, and only asks whether the folders and scripts they point at exist. It also reads files named exactly `.gitignore` (to tell whether a local settings file or a transcript is ignored), the first 4 KB of files named `<uuid>.jsonl` (only to check for Claude Code transcript keys; nothing from them is quoted), the `name`, `homepage` and `repository` of the root `package.json` and `pyproject.toml` so the project's own MCP server and install script are recognised, and, for `dead-command`, the script, dependency and target names in `package.json` and Makefile files (never a script body). Sign-in files such as `.claude/.credentials.json`, `.codex/auth.json` and `.gemini/oauth_creds.json` are reported when they sit unignored in the repo, but never opened. `.claude/settings.local.json` needs `config-local`. The `sends` tool and `asitis sends` read more, because that is their job: markdown, hooks, settings and MCP config files by name, and the scripts in skill and hook folders (512 KB at most each); they print hosts, file names and env variable names, never values. `~/.claude.json` is read only by `asitis sends --home`, for its MCP servers, and only a project's folder name is shown; the MCP server never reads it. Values from settings files are never echoed: findings name the key, and anything shaped like a secret is redacted.
 - It logs one start-up line to stderr (version and root folder), never file content.
 - **What your assistant does with results is up to your assistant.** Tool results go into the model's context, so they reach whichever AI provider your assistant uses. That is your assistant's network traffic, not ours.
 

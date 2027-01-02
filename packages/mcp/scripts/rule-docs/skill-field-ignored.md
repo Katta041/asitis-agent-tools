@@ -2,14 +2,14 @@
 A SKILL.md with `disable-model-invocation: true` that a second tool loads and that second tool ignores the field. The skill is manual-only in the tool you wrote it for and fair game for the model in the other one.
 
 - Codex loads `.agents/skills` and `.codex/skills`. It reads `name`, `description` and `metadata.short-description` from the frontmatter and nothing else. I put a manual-only skill in `.agents/skills` and ran `codex debug prompt-input` (Codex 0.180.0, 23 Dec 2026): the skill was in the list Codex gives the model. With `policy: allow_implicit_invocation: false` in the skill's `agents/openai.yaml` it was gone from the list.
-- Cline loads `.cline/skills` and `.clinerules/skills`, and also `.claude/skills` and `.agents/skills`. Its skills tool offered the model a manual-only skill from `.claude/skills` (I ran `@cline/core` 0.2.3).
+- Cline loads `.cline/skills` and `.clinerules/skills`, and also `.claude/skills` and `.agents/skills`. Its skills tool offered the model a manual-only skill from `.claude/skills` (tested with `@cline/core` 0.2.3).
 - Gemini CLI loads `.gemini/skills` and `.agents/skills`, and keeps only `name` and `description`. It asks you before it activates a skill, so on its own this is a note.
 
 A skill in `.claude/skills` isn't reported just because other tools exist. It counts for Codex only when `.agents/skills` (or the skill's folder in it) is a symlink to the same files, and for Cline only when the project has a `.clinerules` or `.cline` folder. Copilot, Grok Build (formerly Cursor) and OpenCode read `disable-model-invocation` themselves, so they are never named. The docs for Devin, Kiro and Antigravity, which also read `.agents/skills`, don't say what they do with it, so they aren't named either.
 
 Not reported: a skill whose `agents/openai.yaml` sets `allow_implicit_invocation` to anything, a skill with no `description` (Codex doesn't load it), and skills under test, fixture, example and template folders. When more than three skills in one folder have the problem, one finding lists them.
 
-What each tool does with the fields people use, from its docs or source on 23 Dec 2026. "unknown" means the docs don't mention the field and I haven't tested it:
+What each tool does with the fields people use, from its docs or source on 23 Dec 2026. "unknown" means the docs don't mention the field and it wasn't tested:
 
 | Tool | `disable-model-invocation` | `user-invocable` | `argument-hint` | `allowed-tools` | `model` | `context` | `paths` | `hooks` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ What each tool does with the fields people use, from its docs or source on 23 De
 
 Only the first column is checked. Where `argument-hint` or `allowed-tools` is ignored you lose a hint or get an extra permission prompt, which isn't worth a warning. The last row matters when you upload a skill: any field marked rejected fails the upload.
 
-In the 23 Dec scan of the top 1,000 repos, 104 skills in 25 repos had this, among them release and force-push workflows. Another 60 manual-only skills in `.agents/skills` already had the Codex file. I ran Codex on all 164: it listed the 104 for the model and left out the 60.
+In the 23 Dec scan of the top 1,000 repos, 104 skills in 25 repos had this, among them release and force-push workflows. Another 60 manual-only skills in `.agents/skills` already had the Codex file. Codex was run on all 164: it listed the 104 for the model and left out the 60.
 
 ## Bad
 `.agents/skills/release/SKILL.md`, with no `agents/openai.yaml` beside it:

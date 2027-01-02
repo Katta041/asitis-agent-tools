@@ -4,7 +4,7 @@ on-read (not counted) file b/CLAUDE.md [canary]
 skipped b/AGENTS.md: Claude Code reads the CLAUDE.md in b instead [canary]
 
 ## codex from (root)
-skipped b/AGENTS.md: below the start folder; Codex stops at the folder it starts in [documented]
+skipped b/AGENTS.md: below the start folder; Codex stops at the folder it starts in [canary]
 
 ## cursor from (root)
 on-read (not counted) file a/CLAUDE.md [documented]
@@ -12,9 +12,9 @@ on-read (not counted) file b/CLAUDE.md [documented]
 on-read (not counted) file b/AGENTS.md [documented]
 
 ## copilot from (root)
-on-read (not counted) file a/CLAUDE.md [assumed]
-on-read (not counted) file b/AGENTS.md [documented]
-on-read (not counted) file b/CLAUDE.md [assumed]
+on-read (not counted) file a/CLAUDE.md [canary]
+on-read (not counted) file b/AGENTS.md [canary]
+on-read (not counted) file b/CLAUDE.md [canary]
 
 ## grok-tui from (root)
 skipped a/CLAUDE.md: in a, below the start folder; the Terminal UI reads rules from the repository root down to the folder a session starts in [documented]
@@ -27,7 +27,7 @@ skipped b/AGENTS.md: in b, which is not the start folder, above it or below it [
 skipped b/CLAUDE.md: in b, which is not the start folder, above it or below it [canary]
 
 ## codex from a
-skipped b/AGENTS.md: in b, which is not on the path from the project root to the start folder [documented]
+skipped b/AGENTS.md: in b, which is not on the path from the project root to the start folder [canary]
 
 ## cursor from a
 launch file a/CLAUDE.md [documented]
@@ -35,9 +35,9 @@ skipped b/CLAUDE.md: in b, outside the opened folder [assumed]
 skipped b/AGENTS.md: in b, outside the opened folder [assumed]
 
 ## copilot from a
-launch file a/CLAUDE.md [assumed]
-skipped b/AGENTS.md: in b, which is not the start folder, above it or below it [documented]
-skipped b/CLAUDE.md: in b, which is not the start folder, above it or below it [documented]
+launch file a/CLAUDE.md [canary]
+on-read (not counted) file b/AGENTS.md [canary]
+on-read (not counted) file b/CLAUDE.md [canary]
 
 ## grok-tui from a
 launch file a/CLAUDE.md [documented]

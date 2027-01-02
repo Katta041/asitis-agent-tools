@@ -6,7 +6,7 @@ skipped .claude/AGENTS.md: a CLAUDE.md in the start folder or above switches off
 skipped .claude/AGENTS.md: Codex reads AGENTS.md in each folder, not .claude/AGENTS.md [documented]
 
 ## copilot from (root)
-launch file .claude/CLAUDE.md [assumed]
+launch file .claude/CLAUDE.md [canary]
 
 ## grok-tui from (root)
 skipped .claude/CLAUDE.md: the Terminal UI reads CLAUDE.md in a folder itself, not in its .claude folder [assumed]

@@ -72,6 +72,14 @@ export interface CanaryRun {
  */
 export const CANARY_RUNS: readonly CanaryRun[] = [
   {
+    // The real CLI against a scripted model on localhost, folder trust off, planted projects. What each one covers
+    // is at the top of gemini.ts and gemini-imports.ts. Not tried: interactive mode, Linux, Windows.
+    tool: "gemini-cli",
+    version: "0.74.1 (gemini -p, macOS)",
+    date: "2026-12-31",
+    confirmed: ["launch-chain", "jit", "imports", "settings", "system-md"],
+  },
+  {
     // 15 claude -p runs from five folders of two planted trees (scripts/canary).
     tool: "claude-code",
     version: "2.1.312",
@@ -115,6 +123,30 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     version: "2.1.357",
     date: "2026-12-28",
     confirmed: ["nothing-to-load", "rule-ending", "items-above-git-root", "path-rules-dead", "linked-rule-outside"],
+  },
+  {
+    // claude -p against a stand-in model that keeps what each request held. Also at the top of claude.ts.
+    tool: "claude-code",
+    version: "2.1.357",
+    date: "2026-12-31",
+    confirmed: ["imports-with-paths", "linked-rule-ending"],
+  },
+  {
+    // codex exec against a scripted fake model on localhost, reading the request it sends: 55 hand-written
+    // cases, 2,000 random repos and 174 start folders of 59 public ones. What each covers is at the top of codex.ts.
+    tool: "codex",
+    version: "CLI 0.179.0 (codex exec, macOS)",
+    date: "2026-12-31",
+    confirmed: ["git-root", "no-git", "chain", "override", "empty", "chain-budget", "below-cwd", "name-case", "link-unopened", "project-config"],
+  },
+  {
+    // The real copilot binary against a scripted model on localhost, reading the requests it sends: 134
+    // hand-written cases run three times each and 1,000 random repos. What each id covers is at the top of
+    // copilot.ts. VS Code and the cloud agent were not run.
+    tool: "copilot",
+    version: "CLI 1.0.129 (headless, macOS)",
+    date: "2026-12-31",
+    confirmed: ["launch-chain", "nested", "imports", "rule", "rule-nested", "no-applyTo", "applyTo", "exclude-agent", "between", "table", "no-git", "above-root", "linked-outside"],
   },
 ];
 

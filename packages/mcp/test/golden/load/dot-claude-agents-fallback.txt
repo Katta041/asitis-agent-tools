@@ -3,14 +3,14 @@ launch file AGENTS.md [canary]
 launch file .claude/AGENTS.md [canary]
 
 ## codex from (root)
-launch file AGENTS.md [assumed]
+launch file AGENTS.md [canary]
 skipped .claude/AGENTS.md: Codex reads AGENTS.md in each folder, not .claude/AGENTS.md [documented]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
+launch file AGENTS.md [canary]
 
 ## grok-tui from (root)
 launch file AGENTS.md [assumed]

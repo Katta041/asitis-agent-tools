@@ -4,13 +4,13 @@ skipped AGENTS.md: CLAUDE.local.md switches off the AGENTS.md fallback, and it d
 warning Claude Code ignores AGENTS.md here: CLAUDE.local.md switches off the AGENTS.md fallback just as a CLAUDE.md would, and it does not import AGENTS.md. Add the line @AGENTS.md to CLAUDE.local.md, or set Project instructions to claude-md-and-agents-md
 
 ## codex from (root)
-launch file AGENTS.md [assumed]
+launch file AGENTS.md [canary]
 
 ## cursor from (root)
 launch (not counted) file AGENTS.md [assumed]
 
 ## copilot from (root)
-launch file AGENTS.md [documented]
+launch file AGENTS.md [canary]
 setting (not counted) file CLAUDE.local.md [documented]
 
 ## grok-tui from (root)

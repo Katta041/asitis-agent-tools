@@ -3,6 +3,7 @@
 import { Budget, compileGlob, globMatches, type CompiledGlob, type Slashless } from "./glob.js";
 import { claudeMatcher, claudePaths, lineCount, reachesInto } from "./claude-paths.js";
 import type { LoadContext } from "./context.js";
+import { compileCopilot, copilotHit, type CopilotGlob } from "./copilot-fields.js";
 
 /** Matching steps one rule may spend; past it the count is unknown. */
 const STEPS_PER_RULE = 20_000_000;
@@ -159,4 +160,58 @@ function countPaths(ctx: NameSource, patterns: readonly string[], base: string, 
   }
   // With a pattern asitis can't read, what the others match is only part of it.
   return spend({ count: c.unsure.length ? null : count, complete });
+}
+
+/**
+ * Files Copilot CLI's patterns match (copilot-fields.ts): patterns count from the Git root `top`, and only
+ * files in `under` (the folder that holds the rule's .github or .claude) are asked about. `rootOnly` is the
+ * reading in GitHub's and VS Code's docs, which weren't tested: a pattern with no slash is for the root folder.
+ */
+export function countCopilot(ctx: NameSource, patterns: readonly string[], top: string, under: string, rootOnly = false): MatchCount {
+  let seen = countedCopilot.get(ctx);
+  if (!seen) countedCopilot.set(ctx, (seen = new Map()));
+  const key = JSON.stringify([patterns, top, under, rootOnly]);
+  let out = seen.get(key);
+  if (!out) seen.set(key, (out = copilotCount(ctx, patterns, top, under, rootOnly)));
+  return out;
+}
+
+const countedCopilot = new WeakMap<NameSource, Map<string, MatchCount>>();
+
+function copilotCount(ctx: NameSource, patterns: readonly string[], top: string, under: string, rootOnly: boolean): MatchCount {
+  const globs: CopilotGlob[] = [];
+  const unreadable: string[] = [];
+  for (const p of patterns) {
+    const g = compileCopilot(p, rootOnly);
+    if (g) globs.push(g);
+    else unreadable.push(p);
+  }
+  const compiled = globs.flatMap((g) => (g.glob ? [g.glob] : []));
+  const names = ctx.names;
+  const run = allowance(ctx);
+  if (ctx.launchOnly || !names || unreadable.length || run.steps <= 0) return { count: null, compiled, unreadable, complete: false };
+  const inside = (f: string, d: string): boolean => d === "" || f.startsWith(`${d}/`);
+  const at = top ? top.length + 1 : 0;
+  // node_modules, dist and the like are not listed: a pattern that could reach into one may match more.
+  let complete = true;
+  // As in count(): a pattern with no literal folder in it is not held up by a node_modules somewhere.
+  for (const s of ctx.walk.skippedDirs ?? []) {
+    if (!inside(s, top)) continue;
+    const rel = s.slice(at);
+    for (const g of globs) {
+      const pre = g.glob?.prefix;
+      if (pre && (rel === pre || rel.startsWith(`${pre}/`) || pre.startsWith(`${rel}/`))) complete = false;
+    }
+  }
+  const start = Math.min(STEPS_PER_RULE, run.steps);
+  const budget = new Budget(start);
+  const done = (m: MatchCount): MatchCount => { run.steps -= start - Math.max(budget.left, 0); return m; };
+  let hits = 0;
+  for (const n of names) {
+    if (!inside(n, top) || !inside(n, under)) continue;
+    const m = copilotHit(globs, n.slice(at), budget);
+    if (m === null) return done({ count: null, compiled, unreadable, complete: false });
+    if (m) hits++;
+  }
+  return done({ count: hits, compiled, unreadable, complete });
 }

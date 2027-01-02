@@ -30,6 +30,20 @@ export interface Verdict {
   matches?: number | null;
   /** Nothing is known to load it, but a file asitis doesn't open could import it. */
   maybe?: true;
+  /**
+   * Copilot only, and only when it differs: this verdict is Copilot CLI's, as run, and `other` is what the
+   * docs of VS Code and the cloud agent say, which weren't tested.
+   */
+  other?: OtherSurfaces;
+}
+
+export interface OtherSurfaces {
+  surfaces: readonly string[];
+  answer: Answer;
+  detail: string;
+  basis: Ground;
+  source: string;
+  matches?: number | null;
 }
 
 export interface WhyRow extends Verdict {

@@ -5,6 +5,7 @@ import { claudeFields } from "./claude-fields.js";
 import type { Kind } from "./kinds.js";
 import { CAPS } from "./limits.js";
 import type { LineIndex } from "./text.js";
+import { copilotFields } from "./load/copilot-fields.js";
 
 export type FrontmatterProblem =
   | { rule: "frontmatter-bom"; line: number; message: string }
@@ -52,6 +53,19 @@ function readAnyway(kind: Kind | undefined, text: string, lines: LineIndex, msg:
       ? `the same key is there twice. Claude Code takes the last one, but ${strictReader}, so keep one of them`
       : `Claude Code still reads it, but ${strictReader}, so fix the YAML`;
   return { rule: "frontmatter-yaml", line, recovered: true, message: `Frontmatter YAML does not parse (${msg}): ${how}` };
+}
+
+/**
+ * The finding for a .instructions.md block that fails to parse here but that Copilot CLI reads line by line
+ * (1.0.129, run 31 December 2026): an applyTo glob that starts with a star and has no quotes. Nobody has checked VS Code on it.
+ */
+function copilotReadsAnyway(kind: Kind | undefined, lines: LineIndex, msg: string, line: number): FrontmatterProblem | null {
+  if (kind !== "copilot-scoped") return null;
+  const f = copilotFields({ lines });
+  const key = f.values.applyTo?.length ? "applyTo" : f.values.paths?.length ? "paths" : null;
+  if (!key) return null;
+  // On the line 0.5.1 reported it, so a saved baseline still hides it.
+  return { rule: "frontmatter-yaml", line, recovered: true, message: `Frontmatter YAML does not parse (${msg}). Copilot CLI 1.0.129 still reads ${key} here (tested), but VS Code or another YAML reader may not, so put the value in quotes` };
 }
 
 /** Where Claude Code sees the end of the block somewhere else than on its own --- line, and gets other fields for it. */
@@ -182,7 +196,7 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     const e = doc.errors[0]!;
     const lineInFm = Math.min(Math.max(e.linePos?.[0]?.line ?? 1, 1), Math.max(close - open - 1, 1));
     const msg = (e.message.split("\n")[0] ?? "parse error").replace(/\s+at line \d+, column \d+:?$/, "");
-    const retried = readAnyway(kind, lines.text, lines, msg, open + 1 + lineInFm);
+    const retried = readAnyway(kind, lines.text, lines, msg, open + 1 + lineInFm) ?? copilotReadsAnyway(kind, lines, msg, open + 1 + lineInFm);
     if (retried) {
       out.problems.push(retried);
       return out;
@@ -199,7 +213,8 @@ export function readFrontmatter(lines: LineIndex, kind?: Kind): Frontmatter {
     data = doc.toJS({ maxAliasCount: 50 });
   } catch (err) {
     // "paths: **/*.ts" parses as an alias that points nowhere, which fails only here.
-    const retried = readAnyway(kind, lines.text, lines, (err as Error).message.split("\n")[0]!, open + 1);
+    const cause = (err as Error).message.split("\n")[0]!;
+    const retried = readAnyway(kind, lines.text, lines, cause, open + 1) ?? copilotReadsAnyway(kind, lines, cause, open + 1);
     out.problems.push(retried ?? { rule: "frontmatter-yaml", line: open + 1, message: `Frontmatter YAML could not be evaluated (${(err as Error).message.split("\n")[0]}). ${unreadable(kind)}` });
     return out;
   }

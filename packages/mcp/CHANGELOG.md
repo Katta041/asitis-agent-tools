@@ -2,6 +2,38 @@
 
 All notable changes to `@asitis/mcp` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.6.0] - 2027-01-02
+
+The load models were tested against Claude Code 2.1.357, Codex CLI 0.179.0, Copilot CLI 1.0.129 and Gemini CLI 0.74.1 (each headless on macOS, with a stand-in model on localhost). What changes for users is in the [repository changelog](../../CHANGELOG.md).
+
+### Added
+- `claude-imports.ts`: Claude Code's import reader. 178 recorded forms are in `test/data/claude-imports-2.1.357.json`; 0.5.1 got 94 of them.
+- `gemini-scan.ts`, `load/gemini-imports.ts`, `checks/gemini-imports.ts`: Gemini CLI's import reader, expansion (once per line that asks, 1,000 imports at most for one GEMINI.md) and lint check.
+- `load/codex-chain.ts`: the Codex walk from the root to the start folder, used by `load/codex.ts` and `checks/drift.ts`.
+- `load/copilot-fields.ts`: how Copilot CLI reads frontmatter (YAML when it parses, otherwise `applyTo`, `paths` and `excludeAgent` line by line) and matches patterns.
+- Two read classes, `codex-config` and `gemini-settings` (`policy/codex-config.ts`, `policy/gemini-settings.ts`), which makes eleven. Both are capped at 256 KB and keep only the keys listed in `docs/cli-contract.md`.
+- `loads --format json`: `alternatives` on a Codex entry, `[{ if: ["ignore-case" | "trusted"], maxBytes, files: [{ path, bytes }] }]`, only for the cases that differ from the counted steps. `bytes` is `null` for a file that loads through a link asitis doesn't open.
+- `copilot-scan.ts`: Copilot CLI's import reader. 141 recorded forms are in `test/data/copilot-imports-1.0.129.json`; the reader shared with 0.5.1 got 12 of the first 29 wrong.
+- `test/why-loads-agree.test.ts`: `why` and `loads` must not contradict each other on 80 generated repos.
+- `loads --format json` and `why --format json`: `surface: "cli"` and `otherSurfaces: [{ surfaces, answer, detail, basis, source, matches? }]` on a Copilot step or row where the docs for VS Code and the cloud agent differ. Same keys and entry shape in both commands.
+
+### Changed
+- `importsOf` in `load/files.ts` picks the reader by tool: Claude Code, Gemini CLI or Copilot CLI, each with its own scanner.
+- `ImportRef` has `at` (where the `@` is) and `mention` (more likely a person or a package than a file).
+- `load/claude.ts` plans folder by folder in the order Claude Code sends files. Order within a rules folder still follows the disk.
+- `limits.ts`: `claudeOnDemandChars` (40,000), `claudeOnDemandCharsLarge` (150,000) and `claudeSubfolderAgentsChars` (99,800).
+- `load/why.ts` looks at every way a file gets in instead of the first.
+- `gitAbove` in `load/files.ts` is the one place that looks for `.git` above the root, by name only. It answers "unseen" when Node's permission model forbids the look, as in the Claude Code plugin.
+- `CANARY_RUNS` in `load/sources.ts` has an entry per agent and version, so tested steps say so instead of "documented" or "assumed".
+
+### Fixed
+- `expandImports` holds back a file with `paths` that a rule imports, until its own pattern matches.
+- `claude-fields.ts` handles an unquoted `!` in `paths` as YAML does.
+- `why` in the Claude Code plugin failed in a project that isn't a Git repository, because it looked for a `.git` above a folder it may not read.
+- `budget --base` left out imports of files asitis doesn't open on the side it read from Git.
+
 ## [0.5.1] - 2026-12-31
 
 ### Changed

@@ -2,7 +2,8 @@
 //
 // Claude Code 2.1.357 (30 December 2026): an AGENTS.md that a rule imports loads although a CLAUDE.md switches
 // the fallback off. The imports of a rule in the root's .claude/rules load when the session starts, those of a
-// rule further down once Claude works in that folder. A rule's paths hold back its own text and not its imports.
+// rule further down once Claude works in that folder. A rule's paths hold back its own text and not its imports. An
+// imported file that has paths waits for a match too (31 December 2026), so it doesn't count as brought in here.
 
 import type { Deadline } from "../discover.js";
 import { analyse, type Doc } from "../doc.js";
@@ -54,7 +55,7 @@ export class RuleImports {
     const out = new Set<string>();
     if (!d || nothingToLoad(d) || d.file.buf.length > VENDOR.claudeMaxFileBytes) return out;
     if (!rulePatterns(d).length) out.add(d.file.real);
-    for (const h of await expandImports(this.sandbox, d, new Set([d.file.real]), 1, this.deadline)) if (h.doc) out.add(h.doc.file.real);
+    for (const h of await expandImports(this.sandbox, d, new Set([d.file.real]), 1, this.deadline)) if (h.doc && !rulePatterns(h.doc).length) out.add(h.doc.file.real);
     return out;
   }
 

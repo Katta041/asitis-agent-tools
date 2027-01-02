@@ -13,9 +13,11 @@
 //   a description. An upper-case .MD is not read. disable-model-invocation takes true, yes, on, 1 or "true".
 // - Codex: codex-rs/ext/skills/src/host_roots.rs and loader/discovery.rs, commit 11be221f5a: .agents/skills
 //   from the start folder up to the project root, plus .codex/skills of each project config folder, walked
-//   to any depth but not into hidden folders. A skill with no description isn't loaded (codex-cli 0.180.0).
-//   A file that starts with a byte order mark has no frontmatter for it: extract_frontmatter in
-//   codex-rs/skills/src/parser.rs compares the first line's trim() with "---", and Rust's trim keeps U+FEFF.
+//   but not into hidden folders. Run with Codex CLI 0.179.0 (codex exec, macOS, 31 December 2026): it goes six
+//   folders down, looks only in the start folder when there's no Git repository, and skips a SKILL.md that is
+//   itself a link, isn't UTF-8, starts with a byte order mark, has no description, closes its frontmatter with
+//   "..." or has metadata that isn't a mapping. Not handled: policy.products in agents/openai.yaml without codex
+//   hides a skill, and a space before the opening --- doesn't.
 //   The Codex integration in VS Code also reads .github/skills (DOC.vscodeSkillsRef).
 // - Gemini CLI: skillManager.ts and skillLoader.ts, v0.74.1: the start folder's .gemini/skills and then
 //   .agents/skills, one folder deep, name and description needed, off in a folder you don't trust. Skills go
@@ -37,7 +39,8 @@ import type { LoadContext } from "./context.js";
 import type { ClaudeFields } from "../claude-fields.js";
 import { chainTo, claudeOf, gitRootOf, join, pluginOf, rulePatterns, within } from "./files.js";
 import { pluginWords } from "./claude.js";
-import { GEMINI_TRUST } from "./gemini.js";
+import { codexRoot } from "./codex-chain.js";
+import { GEMINI_TRUST, geminiSettings } from "./gemini.js";
 import { patternList } from "./glob.js";
 import { claudePaths, deadWords } from "./claude-paths.js";
 import { countClaude, countMatches } from "./match.js";
@@ -46,8 +49,8 @@ import type { LoadPlan, ToolId } from "./types.js";
 import { depends, later, no, unknown, yes, type Ground, type Verdict, type WhyRow } from "./why-types.js";
 
 export const TESTED = "run with Claude Code 2.1.357 on macOS, 28 December 2026";
+export const CODEX_RAN = "run with Codex CLI 0.179.0 (codex exec) on macOS, 31 December 2026";
 const CODEX_ROOTS = "https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/ext/skills/src/host_roots.rs";
-const CODEX_PARSER = "https://github.com/openai/codex/blob/main/codex-rs/skills/src/parser.rs";
 const CODEX_NAME_MAX = 64;
 const KIRO_SKILLS = "https://kiro.dev/docs/skills/";
 /** Folder names Claude Code keeps for itself (run with 2.1.357). */
@@ -131,7 +134,10 @@ async function nearer(ctx: LoadContext, cwd: string, holder: string, tail: strin
     const rel = join(d, tail);
     const at = rel.lastIndexOf("/");
     if (!(await ctx.files.hasFile(rel.slice(0, at), rel.slice(at + 1)))) continue;
-    if ((await ctx.files.real(rel)) !== real) return rel;
+    if ((await ctx.files.real(rel)) === real) continue;
+    // One the model can't call isn't on its list, and then the one above is (2.1.357).
+    const d2 = await ctx.files.doc(rel);
+    if (!d2 || claudeOf(d2).data["disable-model-invocation"] !== true) return rel;
   }
   return null;
 }
@@ -251,36 +257,71 @@ function copilotRank(cwd: string, at: SkillPath): number | null {
 const copilotLooks = (cwd: string, git: string | null, at: SkillPath): boolean =>
   at.below.length <= 1 && (at.holder === cwd ? skillTool("copilot-cli").folders.includes(at.folder) : at.folder === ".github/skills" && within(cwd, at.holder) && git !== null && within(at.holder, git));
 
+const CODEX_NO_LINK = "its SKILL.md is a link, and Codex skips those; a link to the whole skill folder works";
+/** Folders Codex goes down below a skills folder before it stops. */
+const CODEX_DEPTH = 6;
+
+function isUtf8(buf: Buffer): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const codexRow: SkillRow = async (ctx, cwd, it, p) => {
-  const D = "documented" as const;
-  const src = CODEX_ROOTS;
-  const parser = skillTool("codex").source;
-  if (p.below.some((d) => d.startsWith("."))) return no("it's inside a hidden folder, and Codex doesn't look in those", D, src);
-  if (!within(cwd, p.holder)) return no(`${outsideStart(cwd, p.holder)}; Codex reads skills from the start folder up to the Git root`, D, src);
-  const git = await gitRootOf(ctx.files, cwd);
-  if (git !== null && !within(p.holder, git)) return no(`it's above ${place(git)}, the Git root where Codex stops`, D, src);
-  if (it.doc.text.startsWith("\uFEFF")) return no("it starts with a byte order mark, so Codex doesn't see its frontmatter and skips it", D, CODEX_PARSER);
+  const T = "tested" as const;
+  const src = CODEX_RAN;
+  const f = it.doc.frontmatter;
+  if (p.below.some((d) => d.startsWith("."))) return no("it's inside a hidden folder, and Codex doesn't look in those", T, src);
+  if (p.below.length > CODEX_DEPTH) return no(`it's more than ${CODEX_DEPTH} folders below ${p.folder}, and Codex doesn't look that deep`, T, src);
+  if (!within(cwd, p.holder)) return no(`${outsideStart(cwd, p.holder)}; Codex reads skills from the start folder up to the Git root`, T, src);
+  const root = await codexRoot(ctx.files, cwd);
+  const above = !within(p.holder, root.top);
+  if (above && root.how === "git") return no(`it's above ${place(root.top)}, the Git root where Codex stops`, T, src);
+  if (above && root.how === "none") return no(`${outsideStart(cwd, p.holder)}, and without a Git repository Codex reads skills from the start folder only`, T, src);
+  if ((await ctx.files.list(join(p.holder, [p.folder, ...p.below].join("/"))))?.get(p.name) === "symlink") return no(CODEX_NO_LINK, T, src);
+  if (it.doc.text.startsWith("\uFEFF")) return no("it starts with a byte order mark, so Codex doesn't see its frontmatter and skips it", T, src);
+  if (!isUtf8(it.doc.file.buf)) return no("it isn't valid UTF-8, and Codex skips it", T, src);
   if (it.broken) return unknown("its frontmatter doesn't parse, and Codex repairs some YAML but not all");
-  if (!it.data) return no("it has no frontmatter on line 1, and Codex skips a skill without a description", D, parser);
-  if (!text(it.data["description"])) return no("it has no description, and Codex skips a skill without one", D, parser);
-  if ([...text(it.data["name"])].length > CODEX_NAME_MAX) return no(`its name is over ${CODEX_NAME_MAX} characters, and Codex skips it`, D, parser);
-  if (await codexManual(ctx, it.doc)) return depends(`only when you name it yourself; ${dp(join(path.posix.dirname(it.doc.file.linkTarget ?? it.doc.file.rel), CODEX_SKILL_FILE))} turns off automatic use`, D, parser);
+  if (!it.data) return no("it has no frontmatter on line 1, and Codex skips a skill without a description", T, src);
+  if (it.doc.lines.line(f.endLine).trim() === "...") return no("its frontmatter ends with ... instead of ---, and Codex skips it", T, src);
+  if (!text(it.data["description"])) return no("it has no description, and Codex skips a skill without one", T, src);
+  if ([...text(it.data["name"])].length > CODEX_NAME_MAX) return no(`its name is over ${CODEX_NAME_MAX} characters, and Codex skips it`, T, src);
+  if (it.data["metadata"] != null && (typeof it.data["metadata"] !== "object" || Array.isArray(it.data["metadata"]))) return no("its metadata isn't a set of keys and values, and Codex skips it", T, src);
+  if (await codexManual(ctx, it.doc)) return depends(`only when you name it yourself; ${dp(join(path.posix.dirname(it.doc.file.linkTarget ?? it.doc.file.rel), CODEX_SKILL_FILE))} turns off automatic use`, T, src);
   const manual = on(it.data["disable-model-invocation"]) ? "; Codex ignores disable-model-invocation, so it can pick this one by itself" : "";
   const detail = `its name when a session starts, the rest when it's used${manual}`;
-  if (git === null && p.holder !== cwd) return { ...yes(`${detail}, if ${place(p.holder)} is in the same Git repository`, "assumed", src) };
-  return yes(detail, D, src);
+  if (above) return depends(`only if ${place(p.holder)} is in the same Git repository, which asitis can't see from here: ${detail}`, T, src);
+  return yes(detail, T, src);
 };
+
+/**
+ * The name Gemini CLI lists a skill under, or null when it skips the file (skillLoader.ts, and runs of 0.74.1): name
+ * and description from the YAML when both are text, else from lines that start with name: and description:, in any
+ * case and with nothing after them if need be. So broken YAML and an empty description are fine.
+ */
+function geminiSkillName(it: Item): string | null {
+  const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(it.doc.text)?.[1];
+  if (block === undefined) return null;
+  if (!it.broken && typeof it.data?.["name"] === "string" && typeof it.data["description"] === "string") return it.data["name"];
+  const name = /^[ \t]*name:(.*)$/im.exec(block);
+  return name && /^[ \t]*description:/im.test(block) ? name[1]!.trim() : null;
+}
 
 const geminiRow: SkillRow = async (ctx, cwd, it, p) => {
   const D = "documented" as const;
   const src = skillTool("gemini-cli").source;
   if (p.holder !== cwd) return no(`${outsideStart(cwd, p.holder)}; Gemini CLI reads the start folder's skills only`, D, src);
   if (p.below.length > 1) return no("it's more than one folder down; Gemini CLI looks one folder deep", D, src);
-  if (it.broken) return unknown("its frontmatter doesn't parse, and Gemini CLI reads some of those but not all");
-  if (!it.data || !text(it.data["name"]) || !text(it.data["description"])) return no("it needs a name and a description in frontmatter on line 1, and Gemini CLI skips a skill without both", D, src);
+  if (p.below.some((x) => x.startsWith("."))) return no("it's in a hidden folder, and Gemini CLI skips those", "tested", src);
+  const name = geminiSkillName(it);
+  if (name === null) return no("it needs a name and a description in frontmatter on line 1, and Gemini CLI skips a skill without both", D, src);
+  if ((await geminiSettings(ctx.files, cwd)).disabled.includes(name.toLowerCase())) return no(`skills.disabled in ${dp(join(cwd, ".gemini/settings.json"))} names it`, "tested", src);
   const mine = GEMINI_ORDER.indexOf(p.folder);
   for (const r of rivals(ctx, it)) {
-    if (r.at.holder !== cwd || r.at.below.length > 1 || geminiName(r.name) !== geminiName(text(it.data["name"]))) continue;
+    if (r.at.holder !== cwd || r.at.below.length > 1 || geminiName(r.name) !== geminiName(name)) continue;
     const theirs = GEMINI_ORDER.indexOf(r.at.folder);
     if (theirs > mine) return no(`${dp(r.rel)} has the same name, and a skill in ${r.at.folder} replaces one in ${p.folder}`, D, DOC.geminiSkills);
     if (theirs === mine) return depends(`${dp(r.rel)} has the same name, and Gemini CLI keeps only the one it reads last`, D, DOC.geminiSkills);
@@ -459,6 +500,8 @@ export async function itemVerdict(ctx: LoadContext, cwd: string, plan: LoadPlan,
 
 /** Why Codex wouldn't take this skill from .agents/skills in the same folder, or null when it would. */
 export async function codexRefuses(ctx: LoadContext, rel: string, doc: Doc, holder: string, name: string): Promise<string | null> {
+  // Still a link when the folder around it is reached through another one.
+  if ((await ctx.files.list(path.posix.dirname(rel)))?.get(path.posix.basename(rel)) === "symlink") return CODEX_NO_LINK;
   const v = await codexRow(ctx, holder, itemOf(ctx, rel, doc), { holder, folder: ".agents/skills", below: [name], name: "SKILL.md" });
   return v.answer === "yes" || v.answer === "depends" ? null : v.detail;
 }

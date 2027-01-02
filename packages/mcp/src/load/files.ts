@@ -3,6 +3,7 @@
 // the folder-chain helpers (which CLAUDE.md files switch off the AGENTS.md fallback, which file
 // Codex reads in a folder, whether a CLAUDE.md brings an AGENTS.md in).
 
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { analyse, docAt, type Doc } from "../doc.js";
 import type { Deadline } from "../discover.js";
@@ -11,7 +12,10 @@ import { loadsByImport } from "../lint.js";
 import { couldHoldImports } from "./could-import.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
-import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef } from "../scan.js";
+import { claudeImports } from "../claude-imports.js";
+import { copilotImports } from "../copilot-scan.js";
+import { geminiImports } from "../gemini-scan.js";
+import { importIntent, importIsSurelyFile, importTarget, type ImportRef, type ImportTool } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
 import { claudeFields, type ClaudeFields } from "../claude-fields.js";
 import { claudePatterns, holdsNothing } from "./claude-paths.js";
@@ -32,6 +36,9 @@ export function chainTo(dir: string): string[] {
 }
 /** The folder a file applies to: its own folder, or the folder that holds its .claude/, .cursor/ or .github/. */
 export function scopeOf(rel: string): string {
+  // All below a .claude/rules is a rule of that folder, a linked folder with a .claude of its own included.
+  const rules = /^(?:(.*?)\/)??\.claude\/rules\//.exec(rel);
+  if (rules) return rules[1] ?? "";
   const parts = rel.split("/").slice(0, -1);
   for (let i = parts.length - 1; i >= 0; i--) if (parts[i] === ".claude" || parts[i] === ".cursor" || parts[i] === ".github") return parts.slice(0, i).join("/");
   return parts.join("/");
@@ -269,17 +276,21 @@ export function bodyTokens(doc: Doc, stripComments: boolean): number {
   return text === doc.text ? docTokens(doc) : (stripped.get(doc.fence)!.tokens ??= approxTokens(text));
 }
 
+/** One answer per parsed file: a guide that forty packages import is asked about forty times. */
+const claudeRead = new WeakMap<object, ImportRef[]>();
+
 /**
- * The @imports of a file. One place, so import parsing fixes in scan.ts reach every caller. For
- * Claude Code, an @ inside an HTML block (a <role> line just above it) is not expanded.
+ * The @imports of a file, as the tool reads them. One place, so a parsing fix reaches every caller. Claude Code
+ * (claude-imports.ts) and Gemini CLI (gemini-scan.ts) have readers of their own; the plain one is kept for Copilot.
  */
-export function importsOf(doc: Doc, tool: "claude" | "gemini" = "claude"): ImportRef[] {
-  const skip = doc.frontmatter.present ? doc.frontmatter.endLine : -1;
-  const all = extractImports(doc.lines, doc.fence, skip);
-  // The mask walks every line, so it is built only when there is an @import to test against it.
-  if (tool !== "claude" || !all.length) return all;
-  const html = htmlBlockMask(doc.lines, doc.fence, skip);
-  return all.filter((im) => !html[im.line - 1]);
+export function importsOf(doc: Doc, tool: ImportTool = "claude"): ImportRef[] {
+  if (tool === "claude") {
+    let known = claudeRead.get(doc.fence);
+    if (!known) claudeRead.set(doc.fence, (known = doc.text.includes("@") ? claudeImports(doc.lines, doc.fence, claudeOf(doc).bodyAt) : []));
+    return known;
+  }
+  if (tool === "gemini") return geminiImports(doc);
+  return doc.text.includes("@") ? copilotImports(doc) : [];
 }
 
 export interface ImportHit {
@@ -299,8 +310,26 @@ export interface ImportHit {
   unread?: true;
   /** The real file, for an import Claude Code doesn't load because of the name it's written with. */
   refused?: { real: string; ending: string };
+  /** The real imported file, when it loads. */
+  real?: string;
   /** Display path of the real imported file (root-relative POSIX in the primary root), when found. */
   rel?: string;
+}
+
+/** Claude Code's changelog has "@x.md." and "@x.md," loading from 2.1.339 on. The same lines loaded nothing in 2.1.334 and loaded in 2.1.341. */
+export const PUNCTUATION_SINCE = "needs Claude Code 2.1.339 or later";
+function since(im: ImportRef, tool: ImportTool): string {
+  const read = tool === "claude" ? importTarget(im, tool) : null;
+  const end = read === null ? "" : im.raw.replace(/#[^\n]*$/, "").slice(read.length, read.length + 3);
+  return end ? `; ${PUNCTUATION_SINCE}, for the ${JSON.stringify(end)} after the path` : "";
+}
+
+/** The path an import is meant to name: the one the tool resolves when that's there (@app/(x) ends in a bracket on purpose), else without the punctuation. */
+export async function importMeant(im: ImportRef, tool: ImportTool, sandbox: Sandbox, dir: string): Promise<string> {
+  const want = importIntent(im, tool);
+  if (tool !== "claude") return want;
+  const read = importTarget(im, tool);
+  return read && read !== want && (await sandbox.probe(read, dir)).state === "ok" ? read : want;
 }
 
 const MAX_IMPORTS_LISTED = 200;
@@ -309,13 +338,16 @@ export const NAME_REFUSED = "Claude Code doesn't load an import whose name ends 
 /**
  * Expands @imports depth first up to maxHops, counting each file once (seen holds real paths and
  * stops cycles). Relative paths resolve from the importing file's folder. Claude Code goes by the name in the
- * import: x.mdc and x.png don't load. `anyName` is for a tool nobody has checked that on.
+ * import: x.mdc and x.png don't load. `anyName` is for a tool nobody has checked that on. `parsed` keeps files
+ * read during one plan, for one that several files import. For Gemini CLI see gemini-imports.ts.
  */
-export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" | "gemini" = "claude", via: string[] = [doc.path], anyName = tool === "gemini"): Promise<ImportHit[]> {
+export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string>, depth = 1, deadline?: Deadline, maxHops: number = VENDOR.importMaxHops, tool: "claude" = "claude", via: string[] = [doc.path], anyName = false, parsed?: Map<string, Doc>): Promise<ImportHit[]> {
   if (depth > maxHops) return [];
   const out: ImportHit[] = [];
   const dir = path.dirname(doc.file.real);
-  const imports = importsOf(doc, tool);
+  // Copilot is asked about with "claude" and anyName (copilot.ts). What Claude Code was seen to do says nothing about it.
+  const reader: ImportTool = tool === "claude" && anyName ? "copilot" : tool;
+  const imports = importsOf(doc, reader);
   const shown = (p: string): string => (p.length > 200 ? `${p.slice(0, 200)}...` : p);
   let listed = 0;
   for (const im of imports) {
@@ -331,11 +363,13 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
       out.push({ path: `@${shown(im.path)}`, tokens: 0, note: "outside the allowed folder (home), not counted", depth, via });
       continue;
     }
-    const want = importIntent(im, tool);
+    const want = await importMeant(im, reader, sandbox, dir);
     if (!want) continue;
+    // Copilot CLI 1.0.129 loaded nothing for a bare word (@notes), and did load @docs/n.
+    if (reader === "copilot" && !/[./]/.test(want)) continue;
     const probe = await sandbox.probe(want, dir);
-    // "(@guide.md)" loads nothing in Claude Code or Gemini CLI, and "@guide.md:" nothing in Gemini CLI (see importTarget).
-    const read = probe.state === "ok" ? importTarget(im, tool) : want;
+    // "(@guide.md)" loads nothing in Claude Code (see importTarget).
+    const read = probe.state === "ok" ? importTarget(im, reader) : want;
     if (read !== want && (read === null || (read !== "" && (await sandbox.probe(read, dir)).state === "missing"))) {
       out.push({ path: `@${shown(im.raw)}`, tokens: 0, note: "not loaded as written (see lint_steering), not counted", depth, via });
       continue;
@@ -371,20 +405,35 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
         depth,
         via,
         ...(couldHoldImports(sandbox.display(probe.real), probe) ? { unread: true as const } : {}),
+        real: probe.real,
         rel: sandbox.display(probe.real),
       });
       continue;
     }
     try {
-      const f = await sandbox.open(probe.real);
-      const child = analyse(f, sandbox.displayFile(f));
-      out.push({ path: child.path, tokens: bodyTokens(child, true), note: depth === 1 ? "imported" : `imported, ${depth} hops deep`, depth, via, doc: child, rel: sandbox.display(probe.real) });
-      out.push(...(await expandImports(sandbox, child, seen, depth + 1, deadline, maxHops, tool, [...via, child.path], anyName)));
+      let child = parsed?.get(probe.real);
+      if (!child) {
+        const f = await sandbox.open(probe.real);
+        child = analyse(f, sandbox.displayFile(f));
+        parsed?.set(probe.real, child);
+      }
+      out.push({ path: child.path, tokens: bodyTokens(child, true), note: `${depth === 1 ? "imported" : `imported, ${depth} hops deep`}${since(im, reader)}`, depth, via, doc: child, real: probe.real, rel: sandbox.display(probe.real) });
+      out.push(...(await expandImports(sandbox, child, seen, depth + 1, deadline, maxHops, tool, [...via, child.path], anyName, parsed)));
     } catch (e) {
       out.push({ path: sandbox.display(probe.real), tokens: 0, note: e instanceof UserError ? e.message : "could not be read", depth, via, rel: sandbox.display(probe.real) });
     }
   }
   return out;
+}
+
+/** A set on top of another one, which it never changes. */
+export class Layer extends Set<string> {
+  constructor(private readonly under: ReadonlySet<string>) {
+    super();
+  }
+  override has(x: string): boolean {
+    return super.has(x) || this.under.has(x);
+  }
 }
 
 /** One warning per @import whose file does not exist, so a broken import is not just a quiet "not counted". */
@@ -396,10 +445,11 @@ export function missingImportWarnings(entries: ReadonlyArray<{ path: string; mis
 
 /**
  * Root-relative targets of a file's @imports that stay inside the root. Only the ones that load as written:
- * not "(@x.md)", and for Claude Code not x.mdc. They count from the folder the file is really in.
+ * not "(@x.md)", and for Claude Code not x.mdc. They count from the folder the file is really in, or for Gemini
+ * CLI from the one its name is in.
  */
 export function importTargets(doc: Doc, tool: "claude" | "gemini" = doc.kind.kind === "gemini-md" ? "gemini" : "claude"): string[] {
-  const dir = dirOf(doc.file.linkTarget ?? doc.file.rel);
+  const dir = dirOf(tool === "gemini" ? doc.file.rel : (doc.file.linkTarget ?? doc.file.rel));
   const out: string[] = [];
   for (const im of importsOf(doc, tool)) {
     const p = importTarget(im, tool);
@@ -522,13 +572,16 @@ export function rulePatterns(doc: Doc): string[] {
   return out;
 }
 
+const countsAs = (real: string): boolean => namedInRules(real) && !real.endsWith("/AGENTS.md");
+
 /**
  * Rules named CLAUDE.md or CLAUDE.local.md that load when a session starts in this folder. They switch the
  * AGENTS.md fallback off as a CLAUDE.md at the start would, for every folder; one with paths, or with
- * nothing in it, doesn't (run with 2.1.357, 28 December 2026).
+ * nothing in it, doesn't (run with 2.1.357, 28 December 2026). Nor does a link by that name to a file with another
+ * one, or to a CLAUDE.md outside .claude/rules (1 January 2027).
  */
 export const countingRules = (docs: readonly Doc[], dir: string): string[] =>
-  docs.filter((d) => !d.file.root.extra && namedInRules(d.file.rel) && !d.file.rel.endsWith("/AGENTS.md") && within(dir, scopeOf(d.file.rel)) && !rulePatterns(d).length && !nothingToLoad(d)).map((d) => d.file.rel);
+  docs.filter((d) => !d.file.root.extra && namedInRules(d.file.rel) && countsAs(d.file.linkTarget ?? d.file.rel) && within(dir, scopeOf(d.file.rel)) && !rulePatterns(d).length && !nothingToLoad(d)).map((d) => d.file.rel);
 
 /** The nearest folder above a file with .claude-plugin/plugin.json or marketplace.json: that manifest's path, or null. */
 export async function pluginOf(files: FileIndex, rel: string): Promise<string | null> {
@@ -588,6 +641,25 @@ export class CodexChain {
 export async function gitRootOf(files: FileIndex, dir: string): Promise<string | null> {
   for (let d: string | null = dir; d !== null; d = parentOf(d)) if (await files.hasEntry(d, ".git")) return d;
   return null;
+}
+
+/**
+ * Where a .git sits at or above a root folder, by name only: in the folder itself, above it, or nowhere.
+ * "unseen" when Node's permission model won't let asitis look up there, as in the Claude Code plugin.
+ */
+export function gitAbove(real: string): "here" | "above" | "none" | "unseen" {
+  let d = real;
+  try {
+    for (let i = 0; i < 64; i++) {
+      if (existsSync(path.join(d, ".git"))) return i ? "above" : "here";
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+  } catch {
+    return "unseen";
+  }
+  return "none";
 }
 
 /** Tokens a skill, command or subagent adds to the listing Claude Code shows the model every session. */

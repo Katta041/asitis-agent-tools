@@ -6,7 +6,7 @@ launch listing Skill listing (1 entry) [canary]
 launch file CLAUDE.md [documented]
 
 ## copilot from (root)
-launch file CLAUDE.md [assumed]
+launch file CLAUDE.md [canary]
 
 ## grok-tui from (root)
 launch file CLAUDE.md [assumed]
