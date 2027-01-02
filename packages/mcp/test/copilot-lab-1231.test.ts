@@ -1,7 +1,8 @@
 // What Copilot CLI 1.0.129 did in the lab runs of 31 December 2026 (headless, macOS, scripted model), one
 // test per difference from asitis 0.5.1. The numbers in the names are the causes in the lab report.
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { run, type CliIO } from "../src/cli/asitis.js";
 import { analyse } from "../src/doc.js";
@@ -604,5 +605,48 @@ describe("an instruction file that is a link asitis doesn't open", () => {
     const p = await loads({ "AGENTS.md": { link: "../out-of-here.md" } });
     expect(p.at("AGENTS.md")).toBeUndefined();
     expect(p.no("AGENTS.md")).toMatch(/outside the project folder/);
+  });
+});
+
+describe("a 0.5.1 baseline still matches", () => {
+  test("frontmatter-yaml on applyTo: **/*.ts keeps the line and fingerprint 0.5.1 gave it", async () => {
+    const root = temp({ [`${I}/ts.instructions.md`]: "---\ndescription: ts rules\napplyTo: **/*.ts\n---\nUse strict mode.\n" });
+    const r = await cli(["lint", "--format", "json"], root);
+    const f = (JSON.parse(r.out).findings as Array<{ ruleId: string; line: number; severity: string; fingerprint: string }>).find((x) => x.ruleId === "frontmatter-yaml")!;
+    // The fingerprint is what 0.5.1 printed for this file.
+    expect(f).toMatchObject({ line: 1, severity: "warning" });
+    expect(f.fingerprint.startsWith("34a535b726da")).toBe(true);
+  });
+});
+
+describe("budget says one thing about a file with no applyTo", () => {
+  test("the size list doesn't call it on match when the Copilot total counts it at launch", async () => {
+    const root = temp({ [`${I}/a.instructions.md`]: "plain rules\n", [`${I}/b.instructions.md`]: fm('applyTo: "src/**"') });
+    const out = (await cli(["budget"], root)).out;
+    expect(out).toMatch(/a\.instructions\.md: about \d+ tokens?, Copilot scoped instructions, loads at launch in Copilot CLI/);
+    expect(out).toMatch(/b\.instructions\.md: about \d+ tokens?, Copilot scoped instructions, loads on match/);
+  });
+});
+
+describe("several patterns that each mean every file", () => {
+  test("'**,**/*' and ['**', '**'] load at launch; one real pattern among them doesn't", async () => {
+    const p = await loads({ "src/a.ts": "", [`${I}/a.instructions.md`]: fm("applyTo: '**,**/*'"), [`${I}/b.instructions.md`]: fm("applyTo: ['**', '**']"), [`${I}/c.instructions.md`]: fm("applyTo: '**,src/**'") });
+    expect(p.at(`${I}/a.instructions.md`)).toMatchObject({ trigger: "launch", counted: true });
+    expect(p.at(`${I}/b.instructions.md`)).toMatchObject({ trigger: "launch", counted: true });
+    expect(p.at(`${I}/c.instructions.md`)).toMatchObject({ trigger: "on-match" });
+  });
+});
+
+// Every spelling recorded from the real CLI (test/data/copilot-imports-1.0.129.json).
+describe("imports, as Copilot CLI 1.0.129 read them", () => {
+  const data = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "copilot-imports-1.0.129.json"), "utf8")) as { rows: Array<[string, string[]]> };
+  test(`${data.rows.length} recorded forms`, async () => {
+    const wrong: string[] = [];
+    for (const [text, want] of data.rows) {
+      const p = await loads({ "AGENTS.md": `${text}\nlast\n`, "b.md": "b\n", "c.md": "c\n", notes: "n\n", "notes.txt": "n\n", "d.json": "{}\n", "docs/x.md": "x\n", "sub/k.md": "k\n" });
+      const got = p.steps.filter((s) => s.kind === "import" && s.trigger === "launch").map((s) => s.path).sort();
+      if (JSON.stringify(got) !== JSON.stringify([...want].sort())) wrong.push(`${JSON.stringify(text)}: want ${want.join(",") || "nothing"}, got ${got.join(",") || "nothing"}`);
+    }
+    expect(wrong).toEqual([]);
   });
 });

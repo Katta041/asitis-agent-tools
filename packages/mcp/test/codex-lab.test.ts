@@ -159,8 +159,10 @@ describe("the project's own .codex/config.toml", () => {
     expect((await loads(cwd)).skipped.find((s) => s.path === "CLAUDE.md")!.reason).toMatch(/AGENTS\.md/);
     expect((await why(cwd, "CLAUDE.md")).row!.answer).toBe("no");
   });
-  test("a config that names nothing: a plain no for CLAUDE.md", async () => {
-    expect((await why(repo({ "CLAUDE.md": "c\n", ".codex/config.toml": 'model = "x"\n' }), "CLAUDE.md")).row!.answer).toBe("no");
+  test("a config that names nothing: it depends on the config in the home folder, as in 0.5.1", async () => {
+    expect((await why(repo({ "CLAUDE.md": "c\n", ".codex/config.toml": 'model = "x"\n' }), "CLAUDE.md")).row).toMatchObject({ answer: "depends", detail: expect.stringMatching(/your own ~\/\.codex\/config\.toml/) });
+    // With no config in the project it stays a no, also as in 0.5.1.
+    expect((await why(repo({ "CLAUDE.md": "c\n" }), "CLAUDE.md")).row!.answer).toBe("no");
   });
   test("a raised limit: the default is counted, and both commands say what changes", async () => {
     const cwd = repo({ "AGENTS.md": "x".repeat(57966), ".codex/config.toml": "project_doc_max_bytes = 65_536\n" });
@@ -379,5 +381,13 @@ describe("alternatives name a file that loads through a link asitis doesn't open
     symlinkSync("../.rules", path.join(cwd, "sub", "TEAM.md"));
     const t = await loads(cwd, "sub");
     expect(t.alternatives).toEqual([{ if: ["trusted"], maxBytes: 32768, files: [{ path: "AGENTS.md", bytes: 2 }, { path: "sub/TEAM.md", bytes: null }] }]);
+  });
+});
+
+describe("a fallback name in another case", () => {
+  test("claude.md with CLAUDE.md as a fallback: why says it depends, as loads lists it", async () => {
+    const cwd = repo({ "claude.md": "c\n", ".codex/config.toml": 'project_doc_fallback_filenames = ["CLAUDE.md"]\n' });
+    expect((await loads(cwd)).steps.map((s) => s.path)).toContain("claude.md");
+    expect((await why(cwd, "claude.md")).row).toMatchObject({ answer: "depends", detail: expect.stringMatching(/trust the project.*ignores case/) });
   });
 });

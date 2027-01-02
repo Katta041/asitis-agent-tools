@@ -85,8 +85,12 @@ export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget
   // The Grok Build Terminal UI and Kiro are counted only for a project with their files, so other
   // projects keep the budget they had.
   const extra: ToolId[] = [...(usesGrok(ctx) ? (["grok-tui"] as const) : []), ...(usesKiro(ctx) ? (["kiro"] as const) : [])];
+  const atLaunch = new Set<string>();
   for (const t of [...BUDGET_TOOLS, ...extra]) {
-    const b = budgetOf(await plan(ctx, "", t));
+    const p = await plan(ctx, "", t);
+    // Copilot CLI sends some .instructions.md files whole at launch; the list below mustn't say "on match" for those.
+    if (t === "copilot") for (const x of p.steps) if (x.trigger === "launch" && x.counted && x.kind === "file") atLaunch.add(x.path);
+    const b = budgetOf(p);
     if (b) tools.push(b);
   }
   // A second link to a folder shows its files again; list those once.
@@ -96,7 +100,7 @@ export async function budgetFromContext(ctx: LoadContext): Promise<ProjectBudget
     if (first.has(f.real)) again.add(`${f.root.real}\0${f.rel}`);
     first.add(f.real);
   }
-  const files = ctx.docs.filter((d) => !again.has(`${d.file.root.real}\0${d.file.rel}`)).map((d) => ({ path: d.path, tokens: docTokens(d), note: `${KIND_LABEL[d.kind.kind]}, ${LOAD_SHORT[d.kind.load]}` })).sort((a, b) => b.tokens - a.tokens);
+  const files = ctx.docs.filter((d) => !again.has(`${d.file.root.real}\0${d.file.rel}`)).map((d) => ({ path: d.path, tokens: docTokens(d), note: `${KIND_LABEL[d.kind.kind]}, ${d.kind.kind === "copilot-scoped" && atLaunch.has(d.path) ? "loads at launch in Copilot CLI" : LOAD_SHORT[d.kind.load]}` })).sort((a, b) => b.tokens - a.tokens);
   return { tools, files, skippedFiles: ctx.skippedFiles, truncated: incomplete(ctx.walk), walkNote: [ctx.walk.truncated ? walkNote(ctx.walk.cut) : "", ctx.walk.aliasCut ? ALIAS_CUT_NOTE : ""].filter(Boolean).join(" ") };
 }
 

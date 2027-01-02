@@ -277,6 +277,12 @@ async function claudeExtra(ctx: LoadContext, p: LoadPlan, t: Target, kind: Kind,
 
 // ---------------------------------------------------------------- files with no plan entry
 
+/** Whether a folder from the root down to dir holds this file. */
+async function onChain(ctx: LoadContext, dir: string, folder: string, file: string): Promise<boolean> {
+  for (let d: string | null = dir; d !== null; d = parentOf(d)) if (await ctx.files.hasFile(join(d, folder), file)) return true;
+  return false;
+}
+
 async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Promise<Verdict> {
   // Below the root it's plain markdown to lint, and only Copilot's here.
   const kind: Kind = /\/\.github\/copilot-instructions\.md$/.test(t.rel) ? "copilot-instructions" : own;
@@ -295,6 +301,8 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Prom
       if (!RULE_KINDS.has(kind) && !plain) break;
       if (plain && p.configUnread !== undefined) return depends(`only if project_doc_fallback_filenames in ${dp(p.configUnread)} names it and you trust the project; asitis couldn't read that file`, "tested", CODEX_RAN);
       if (base === "AGENTS.md") break;
+      // 0.5.1 said "depends" whenever the project had a config. asitis reads that one now, and not the one in your home folder.
+      if (plain && within(p.cwd, dirOf(t.rel)) && (await onChain(ctx, p.cwd, ".codex", "config.toml"))) return depends("only if project_doc_fallback_filenames in your own ~/.codex/config.toml names it; the project's .codex/config.toml doesn't, and asitis doesn't read your home folder", "tested", CODEX_RAN);
       return no("Codex takes its instructions from AGENTS.md files", D, DOC.codexSource);
     case "gemini-cli":
       {
@@ -307,7 +315,7 @@ async function byKind(ctx: LoadContext, p: LoadPlan, t: Target, own: Kind): Prom
       if (/(?:^|\/)\.gemini\/commands\//.test(t.rel)) return no("Gemini CLI reads only .toml files there", D, DOC.geminiCommands);
       if ((!RULE_KINDS.has(kind) && !plain && base !== "AGENTS.override.md") || kind === "gemini-md") break;
       if (p.namesUnknown !== undefined) return depends(`only if context.fileName names it. ${p.namesUnknown}`, D, DOC.geminiMd);
-      if (await ctx.files.hasFile(join(p.cwd, ".gemini"), "settings.json")) return no(`Gemini CLI reads GEMINI.md, and context.fileName in ${dp(join(p.cwd, ".gemini/settings.json"))} doesn't name this file`, "tested", DOC.geminiMd);
+      if (await ctx.files.hasFile(join(p.cwd, ".gemini"), "settings.json")) return depends(`only if context.fileName in your own ~/.gemini/settings.json names it; ${dp(join(p.cwd, ".gemini/settings.json"))} doesn't, and asitis doesn't read your home folder`, "tested", DOC.geminiMd);
       return no("Gemini CLI reads GEMINI.md, unless its settings name another file", D, DOC.geminiDiscovery);
     case "cursor":
       if (base.toLowerCase().endsWith(".mdc")) return no("it reads .mdc rules from .cursor/rules only", D, DOC.cursorRules);
@@ -394,6 +402,12 @@ async function wrongCase(ctx: LoadContext, p: LoadPlan, t: Target, want: string)
     if (other) return no(`on a Mac or Windows disk ${dp(other)} counts as CLAUDE.md and Claude Code reads that instead; on Linux the name has to be ${want}`, "tested", TESTED);
     if (onPath) return depends(linux, "tested", TESTED);
     if (within(dir, p.cwd)) return depends(`${linux}. There it loads once Claude reads or edits a file in ${place(dir)}`, "tested", TESTED);
+  }
+  // A name the project's own config adds (CLAUDE.md for Codex, AGENTS.md for Gemini CLI): loads lists the file, not counted.
+  if (p.tool === "codex" || p.tool === "gemini-cli") {
+    const is = matcher(ctx, t);
+    const s = p.steps.find((x) => is(x.path) && !x.counted && (x.trigger === "setting" || x.trigger === "launch"));
+    if (s && !(p.tool === "codex" && want.startsWith("AGENTS")) && !(p.tool === "gemini-cli" && want === "GEMINI.md")) return depends(s.trigger === "setting" ? esc(s.when, 300) : `${linux}${p.tool === "gemini-cli" ? ", and context.fileName in .gemini/settings.json names it" : ""}`, "tested", p.tool === "codex" ? CODEX_RAN : s.source);
   }
   if ((p.tool === "codex" && want.startsWith("AGENTS")) || (p.tool === "gemini-cli" && want === "GEMINI.md")) {
     // .claude/agents.md isn't in a folder they look in, in any spelling.

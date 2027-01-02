@@ -906,34 +906,23 @@ const AFTER_MD = ".,;:!?)]}";
  *   them: "@guide.md!?" loads guide.md and "@data.json:" loads nothing (2.1.357, 31 December 2026). By its changelog
  *   that's new in 2.1.339; the same files loaded nothing in 2.1.334 and loaded in 2.1.341.
  * - Gemini CLI's findImports takes the word up to whitespace and keeps everything.
- * - Copilot: what Claude Code 2.1.355 did with one character after the path. Nobody has run that against Copilot.
+ * - Copilot CLI: copilot-scan.ts has already cut the path where the CLI does.
  */
 export function importTarget(im: ImportRef, tool: ImportTool): string | null {
+  if (tool === "copilot") return im.raw;
   if (im.afterParen) return null;
   if (tool === "gemini") return im.raw;
   const h = im.raw.indexOf("#");
   const p = h >= 0 ? im.raw.slice(0, h) : im.raw;
-  // Scanned from the end, so a long run of "*" or "." stays linear.
+  // Scanned from the end, so a long run of "." stays linear.
   let end = p.length;
-  if (tool === "claude") {
-    while (end > 0 && AFTER_MD.includes(p[end - 1]!)) end--;
-    return end < p.length && /\.md$/i.test(p.slice(Math.max(0, end - 3), end)) ? p.slice(0, end) : p;
-  }
-  while (end > 0 && SENTENCE_END.includes(p[end - 1]!)) end--;
-  let mark = end;
-  while (mark > 0 && (p[mark - 1] === "*" || p[mark - 1] === "_")) mark--;
-  if (mark < end) return p.slice(0, mark);
-  return p.length > 1 && LOADS_AFTER.includes(p[p.length - 1]!) ? p.slice(0, -1) : p;
+  while (end > 0 && AFTER_MD.includes(p[end - 1]!)) end--;
+  return end < p.length && /\.md$/i.test(p.slice(Math.max(0, end - 3), end)) ? p.slice(0, end) : p;
 }
-
-/** One of these right after an import isn't part of the path for Copilot (see importTarget). */
-const LOADS_AFTER = ".,;:)";
-
-const SENTENCE_END = ".,;:!?)]\"'\u201c\u201d\u2018\u2019";
 
 /** What the author meant, for the tool: Claude Code drops a #fragment, Gemini CLI does not. */
 export function importIntent(im: ImportRef, tool: ImportTool): string {
-  if (tool === "gemini") return im.path;
+  if (tool === "gemini" || tool === "copilot") return im.path;
   const h = im.path.indexOf("#");
   return h >= 0 ? im.path.slice(0, h) : im.path;
 }

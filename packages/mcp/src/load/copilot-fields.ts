@@ -133,7 +133,8 @@ export function copilotScope(d: Doc): CopilotScope {
   const paths = read("paths");
   const key = applyTo.length ? "applyTo" : paths.length ? "paths" : null;
   const patterns = key === "applyTo" ? applyTo : paths;
-  const always = !patterns.length || (patterns.length === 1 && EVERY.has(patterns[0]!));
+  // Several patterns that each mean every file ("**,**/*", ["**", "**"]) load at launch too.
+  const always = !patterns.length || patterns.every((x) => EVERY.has(x));
   return { excluded, always, patterns, key, lenient: key !== null && data === null };
 }
 

@@ -416,3 +416,12 @@ describe("the CLI and the MCP server agree", () => {
     }
   });
 });
+
+describe("a context.fileName name in another case", () => {
+  test("agents.md with AGENTS.md named: listed, not counted, and why says it depends", async () => {
+    const cwd = repo({ "agents.md": "a\n", ".gemini/settings.json": settings({ fileName: "AGENTS.md" }) });
+    const p = await loads(cwd);
+    expect(p.steps.find((s) => s.path === "agents.md")).toMatchObject({ trigger: "launch", counted: false });
+    expect(await why(cwd, "agents.md", "--tool", "gemini-cli")).toMatchObject({ answer: "depends" });
+  });
+});

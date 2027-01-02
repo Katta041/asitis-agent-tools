@@ -319,7 +319,8 @@ describe("load plan keeps the 0.3.1 import rules", () => {
       "    4.    AGENTS.md, about 8 tokens, imported by CLAUDE.md",
       "    5.       pkg/via-agents.md, about 2 tokens, imported by AGENTS.md",
       "    6.    pkg/inner.md, about 2 tokens, imported by CLAUDE.md",
-      "    7.    @guide.md): not loaded as written (see lint_steering), not counted",
+      // "(@guide.md)" in CLAUDE.md: Copilot CLI reads it, Claude Code doesn't.
+      "    7.    guide.md, about 2 tokens, imported by CLAUDE.md",
       "    8. .github/instructions/db.instructions.md, about 11 tokens, no applyTo, so Copilot CLI sends the whole file",
     ]);
     expect(copilot!).toContain("\n       VS Code and the cloud agent (their docs, not run): can't tell: VS Code's reference says \"There is no default pattern\", and offers a file like this one by its description; GitHub's page for the cloud agent doesn't say\n");

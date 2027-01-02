@@ -172,12 +172,15 @@ export async function planGemini(ctx: LoadContext, cwd: string): Promise<LoadPla
         start.push({ rel, scope: d, f, name });
       }
       // gemini.md is GEMINI.md on a disk that ignores case, which is what most Macs and Windows machines have.
+      // The same goes for a name from context.fileName: agents.md for AGENTS.md.
       const list = await files.list(d);
-      const odd = list?.has(NAME) ? undefined : [...(list?.keys() ?? [])].find((x) => x.toLowerCase() === "gemini.md");
-      const doc = odd === undefined ? null : await files.docIn(d, odd);
-      if (doc && !seen.has(doc.file.real)) {
+      for (const want of names) {
+        if (want.includes("/") || list?.has(want)) continue;
+        const odd = [...(list?.keys() ?? [])].find((x) => x.toLowerCase() === want.toLowerCase());
+        const doc = odd === undefined ? null : await files.docIn(d, odd);
+        if (!doc || seen.has(doc.file.real)) continue;
         seen.add(doc.file.real);
-        steps.push({ path: doc.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(doc), scope: d, counted: false, ...behaviour(TOOL, "launch-chain", "documented", DOC.geminiDiscovery), note: OTHER_CASE });
+        steps.push({ path: doc.path, kind: "file", trigger: "launch", when: "at launch", tokens: docTokens(doc), scope: d, counted: false, ...behaviour(TOOL, want === NAME ? "launch-chain" : "settings", "documented", DOC.geminiDiscovery), note: want === NAME ? OTHER_CASE : `loads as ${dp(want)}, which context.fileName names, on a Mac or Windows disk; on Linux the name has to match, so it isn't counted` });
       }
     }
   }

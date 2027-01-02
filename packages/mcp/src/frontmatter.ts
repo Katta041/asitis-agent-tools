@@ -64,7 +64,8 @@ function copilotReadsAnyway(kind: Kind | undefined, lines: LineIndex, msg: strin
   const f = copilotFields({ lines });
   const key = f.values.applyTo?.length ? "applyTo" : f.values.paths?.length ? "paths" : null;
   if (!key) return null;
-  return { rule: "frontmatter-yaml", line: f.lines[key] ?? line, recovered: true, message: `Frontmatter YAML does not parse (${msg}). Copilot CLI 1.0.129 still reads ${key} here (tested), but VS Code or another YAML reader may not, so put the value in quotes` };
+  // On the line 0.5.1 reported it, so a saved baseline still hides it.
+  return { rule: "frontmatter-yaml", line, recovered: true, message: `Frontmatter YAML does not parse (${msg}). Copilot CLI 1.0.129 still reads ${key} here (tested), but VS Code or another YAML reader may not, so put the value in quotes` };
 }
 
 /** Where Claude Code sees the end of the block somewhere else than on its own --- line, and gets other fields for it. */

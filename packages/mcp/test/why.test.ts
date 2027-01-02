@@ -145,8 +145,8 @@ asitis can't see your home folder, your settings or installed plugins, and those
   test("a config file asitis can't read turns No into Depends", async () => {
     const r = await ask(repo({ "CLAUDE.md": "c\n", ".codex/config.toml": "x = [\n", ".gemini/settings.json": "{}" }), "CLAUDE.md");
     expect(r.of("codex")).toMatchObject({ answer: "depends" });
-    // Gemini CLI's settings are read, so there it's a plain no.
-    expect(r.of("gemini-cli")).toMatchObject({ answer: "no", detail: "Gemini CLI reads GEMINI.md, and context.fileName in .gemini/settings.json doesn't name this file" });
+    // Gemini CLI's project settings are read and don't name it. The ones in the home folder still could, as 0.5.1 said.
+    expect(r.of("gemini-cli")).toMatchObject({ answer: "depends", detail: expect.stringMatching(/your own ~\/\.gemini\/settings\.json.*\.gemini\/settings\.json doesn't/) });
   });
   test.skipIf(process.platform === "win32")("a CLAUDE.md that links to AGENTS.md loads it", async () => {
     const r = await ask(repo({ "AGENTS.md": "a\n", "CLAUDE.md": "->AGENTS.md" }), "AGENTS.md");

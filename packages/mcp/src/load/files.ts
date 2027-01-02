@@ -13,8 +13,9 @@ import { couldHoldImports } from "./could-import.js";
 import { CAPS, VENDOR } from "../limits.js";
 import { policyRefusal, UserError, type OpenedFile, type Sandbox } from "../paths.js";
 import { claudeImports } from "../claude-imports.js";
+import { copilotImports } from "../copilot-scan.js";
 import { geminiImports } from "../gemini-scan.js";
-import { extractImports, htmlBlockMask, importIntent, importIsSurelyFile, importTarget, type ImportRef, type ImportTool } from "../scan.js";
+import { importIntent, importIsSurelyFile, importTarget, type ImportRef, type ImportTool } from "../scan.js";
 import { approxTokens, tokensFromBytes } from "../tokens.js";
 import { claudeFields, type ClaudeFields } from "../claude-fields.js";
 import { claudePatterns, holdsNothing } from "./claude-paths.js";
@@ -289,12 +290,7 @@ export function importsOf(doc: Doc, tool: ImportTool = "claude"): ImportRef[] {
     return known;
   }
   if (tool === "gemini") return geminiImports(doc);
-  const skip = doc.frontmatter.present ? doc.frontmatter.endLine : -1;
-  const all = extractImports(doc.lines, doc.fence, skip);
-  // The mask walks every line, so it is built only when there is an @import to test against it.
-  if (!all.length) return all;
-  const html = htmlBlockMask(doc.lines, doc.fence, skip);
-  return all.filter((im) => !html[im.line - 1]);
+  return doc.text.includes("@") ? copilotImports(doc) : [];
 }
 
 export interface ImportHit {
@@ -369,6 +365,8 @@ export async function expandImports(sandbox: Sandbox, doc: Doc, seen: Set<string
     }
     const want = await importMeant(im, reader, sandbox, dir);
     if (!want) continue;
+    // Copilot CLI 1.0.129 loaded nothing for a name with no extension (@notes).
+    if (reader === "copilot" && path.posix.extname(want) === "") continue;
     const probe = await sandbox.probe(want, dir);
     // "(@guide.md)" loads nothing in Claude Code (see importTarget).
     const read = probe.state === "ok" ? importTarget(im, reader) : want;
