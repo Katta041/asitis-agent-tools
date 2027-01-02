@@ -53,12 +53,24 @@ export function copilotImports(doc: Pick<Doc, "lines" | "fence">): ImportRef[] {
     const line = lines.line(li);
     if (!line.includes("@")) continue;
     const code = codeSpans(line);
+    // The next stop character and where the trimmed path ends are kept between @s, so a line of "@@@@" or of
+    // "@)))))" is still read once.
+    let stopAt = -1;
+    let trimmedFor = -1;
+    let trimmed = -1;
     for (let at = line.indexOf("@"); at >= 0 && out.length < CAPS.maxLinkChecks; at = line.indexOf("@", at + 1)) {
       if (code?.[at] || (at > 0 && BEFORE.test(line[at - 1]!))) continue;
-      let end = at + 1;
-      const stop = Math.min(line.length, at + 1 + CAPS.maxTargetChars);
-      while (end < stop && !STOP.test(line[end]!)) end++;
-      while (end > at + 1 && TAIL.includes(line[end - 1]!)) end--;
+      if (stopAt < at + 1) {
+        stopAt = at + 1;
+        while (stopAt < line.length && !STOP.test(line[stopAt]!)) stopAt++;
+      }
+      let end = Math.min(stopAt, at + 1 + CAPS.maxTargetChars);
+      if (end === trimmedFor) end = Math.max(trimmed, at + 1);
+      else {
+        trimmedFor = end;
+        while (end > at + 1 && TAIL.includes(line[end - 1]!)) end--;
+        trimmed = end;
+      }
       const path = line.slice(at + 1, end);
       if (!path || path.startsWith("@")) continue;
       out.push({ line: li + 1, raw: path, path, looksLikePath: path.includes("/") || /\.[A-Za-z0-9]{1,10}$/.test(path), at: lines.start(li) + at, afterParen: false });

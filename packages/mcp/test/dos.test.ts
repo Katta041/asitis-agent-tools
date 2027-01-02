@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { connect, PKG, tempDir, type Connected } from "./helpers.js";
 import { CommentCloser, commentClose, extractImports, fenceMask, scanComments } from "../src/scan.js";
 import { claudeImports } from "../src/claude-imports.js";
+import { copilotImports } from "../src/copilot-scan.js";
 import { LineIndex } from "../src/text.js";
 
 const CLI_BUNDLE = path.join(PKG, "dist/asitis.mjs");
@@ -159,6 +160,18 @@ describe("Claude Code's imports: 10 MB of one thing stays linear", () => {
     const fence = fenceMask(lines);
     const t0 = performance.now();
     claudeImports(lines, fence);
+    const ms = performance.now() - t0;
+    expect(ms, `${ms.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
+  });
+});
+
+describe("Copilot CLI's imports: 10 MB of one thing stays linear", () => {
+  const UNITS = ["@", "@a.md ", "@)", "@a.md)", "`", "`@a.md` ", "``@ ` ", "@a.md\n", "a@", "@.", "@a/"];
+  test.each(UNITS)("%j", (unit) => {
+    const lines = new LineIndex(`x @a ${fill(unit)}\n@z.md ${")".repeat(3000)}`);
+    const fence = fenceMask(lines);
+    const t0 = performance.now();
+    copilotImports({ lines, fence });
     const ms = performance.now() - t0;
     expect(ms, `${ms.toFixed(0)} ms`).toBeLessThan(BUDGET_MS);
   });
