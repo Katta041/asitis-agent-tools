@@ -748,13 +748,13 @@ By default, markdown-like files only (`.md`, `.mdc`, `.markdown`, `.mdx`, `.curs
 Mostly by running it on public repos and labelling what it reports. There's a fixed set of 71 repos that every release has to pass. The rules are tuned against that set, so its score flatters the tool, and repos it has never seen are the fairer test. On 31 December 2026, 0.5.0 and 0.5.1 were run on 200 public repos that hadn't been used before, none with 500 stars or more. In the average repo, 73% of what 0.5.1 reports by default was right (95% range 66 to 80). It was also 73% for 0.5.0, a difference of 0.7 points (0 to 2.5), so that isn't an improvement anyone can claim. Counting every finding equally it's 70% (51 to 84). The labels were made by AI readers, two per finding, who agreed on 89%, and a third where they disagreed.
 
 **Which agents were `why`, `loads` and `budget` tested against?**
-Four, as of 0.6.0. Each was the real CLI, run headless on macOS on 31 December 2026 and pointed at a stand-in model on localhost that records every request, so the test reads what the agent sends and doesn't depend on what a model answers.
+Four, as of 0.6.0. Each was the real CLI, run headless on macOS between 31 December 2026 and 2 January 2027 and pointed at a stand-in model on localhost that records every request, so the test reads what the agent sends and doesn't depend on what a model answers.
 
 | Agent | Version | How | Cases |
 |---|---|---|---|
 | Claude Code | 2.1.357 | `claude -p` | 299 hand-written cases, 6,000 generated repos |
 | Codex CLI | 0.179.0 | `codex exec` | 55 hand-written cases, 2,000 generated repos, 59 public repos |
-| Copilot CLI | 1.0.129 | `copilot -p` | 134 hand-written cases, 1,000 generated repos |
+| Copilot CLI | 1.0.129 | `copilot -p` | 134 hand-written cases, 141 import spellings, 1,000 generated repos |
 | Gemini CLI | 0.74.1 | `gemini -p` | 176 hand-written cases, 6,184 generated repos |
 
 After the fixes in 0.6.0, asitis agrees with Claude Code on 5,864 of 6,000 generated repos (0.5.1 got something wrong in about a quarter), with Copilot CLI on all 1,000, with Gemini CLI on 6,094 of 6,184, and with Codex CLI on 1,781 of 2,000, where the 219 that differ all come from things asitis can't see or doesn't model yet, such as a project marked untrusted. Of the hand-written cases it matches 235 of 299 for Claude Code, 49 of 55 for Codex, 127 of 134 for Copilot and 151 of 176 for Gemini CLI; the rest are open or can't be told from outside.

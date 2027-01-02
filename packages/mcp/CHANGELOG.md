@@ -14,11 +14,13 @@ The load models were tested against Claude Code 2.1.357, Codex CLI 0.179.0, Copi
 - `load/codex-chain.ts`: the Codex walk from the root to the start folder, used by `load/codex.ts` and `checks/drift.ts`.
 - `load/copilot-fields.ts`: how Copilot CLI reads frontmatter (YAML when it parses, otherwise `applyTo`, `paths` and `excludeAgent` line by line) and matches patterns.
 - Two read classes, `codex-config` and `gemini-settings` (`policy/codex-config.ts`, `policy/gemini-settings.ts`), which makes eleven. Both are capped at 256 KB and keep only the keys listed in `docs/cli-contract.md`.
-- `loads --format json`: `alternatives` on a Codex entry, `[{ if: ["ignore-case" | "trusted"], maxBytes, files: [{ path, bytes }] }]`, only for the cases that differ from the counted steps.
+- `loads --format json`: `alternatives` on a Codex entry, `[{ if: ["ignore-case" | "trusted"], maxBytes, files: [{ path, bytes }] }]`, only for the cases that differ from the counted steps. `bytes` is `null` for a file that loads through a link asitis doesn't open.
+- `copilot-scan.ts`: Copilot CLI's import reader. 141 recorded forms are in `test/data/copilot-imports-1.0.129.json`; the reader shared with 0.5.1 got 12 of the first 29 wrong.
+- `test/why-loads-agree.test.ts`: `why` and `loads` must not contradict each other on 80 generated repos.
 - `loads --format json` and `why --format json`: `surface: "cli"` and `otherSurfaces: [{ surfaces, answer, detail, basis, source, matches? }]` on a Copilot step or row where the docs for VS Code and the cloud agent differ. Same keys and entry shape in both commands.
 
 ### Changed
-- `importsOf` in `load/files.ts` picks the reader by tool: Claude Code, Gemini CLI, or the plain `extractImports` scanner, which Copilot keeps.
+- `importsOf` in `load/files.ts` picks the reader by tool: Claude Code, Gemini CLI or Copilot CLI, each with its own scanner.
 - `ImportRef` has `at` (where the `@` is) and `mention` (more likely a person or a package than a file).
 - `load/claude.ts` plans folder by folder in the order Claude Code sends files. Order within a rules folder still follows the disk.
 - `limits.ts`: `claudeOnDemandChars` (40,000), `claudeOnDemandCharsLarge` (150,000) and `claudeSubfolderAgentsChars` (99,800).
