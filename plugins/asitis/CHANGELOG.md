@@ -4,7 +4,7 @@ All notable changes to the AsItIs Claude Code plugin are documented here. The fo
 
 ## [Unreleased]
 
-## [0.6.0] - 2027-01-01
+## [0.6.0] - 2027-01-02
 
 ### Changed
 - `/asitis:md-loads` and `/asitis:md-budget` follow what Claude Code 2.1.357, Codex CLI 0.179.0, Copilot CLI 1.0.129 and Gemini CLI 0.74.1 load, as tested headless on macOS. Copilot and Gemini CLI totals go up in some projects.

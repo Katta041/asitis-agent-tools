@@ -4,9 +4,9 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
-## [0.6.0] - 2027-01-01
+## [0.6.0] - 2027-01-02
 
-`loads`, `why` and `budget` were tested against four real agents, and this release fixes where asitis disagreed with them: Claude Code 2.1.357 (`claude -p`), Codex CLI 0.179.0 (`codex exec`), Copilot CLI 1.0.129 (`copilot -p`) and Gemini CLI 0.74.1 (`gemini -p`). Each was the real CLI, headless on macOS, talking to a stand-in model on localhost that records what the agent sends. TBD-AGREEMENT Not tested: Cursor, Copilot in VS Code, the Copilot cloud agent, any interactive mode, Linux and Windows. Answers for those still come from the vendors' docs.
+`loads`, `why` and `budget` were tested against four real agents, and this release fixes where asitis disagreed with them: Claude Code 2.1.357 (`claude -p`), Codex CLI 0.179.0 (`codex exec`), Copilot CLI 1.0.129 (`copilot -p`) and Gemini CLI 0.74.1 (`gemini -p`). Each was the real CLI, headless on macOS, talking to a stand-in model on localhost that records what the agent sends. After the fixes asitis agrees with Claude Code on 5,864 of 6,000 generated repos (0.5.1 got something wrong in about a quarter), with Copilot CLI on all 1,000, with Gemini CLI on 6,094 of 6,184, and with Codex CLI on 1,781 of 2,000, where the 219 that differ all come from things asitis can't see or doesn't model yet, such as a project marked untrusted. Of the hand-written cases it matches 235 of 299 for Claude Code, 49 of 55 for Codex, 127 of 134 for Copilot and 151 of 176 for Gemini CLI; the rest are open or can't be told from outside. Not tested: Cursor, Copilot in VS Code, the Copilot cloud agent, any interactive mode, Linux and Windows. Answers for those still come from the vendors' docs.
 
 ### What gets a different answer
 - Claude Code: an import in bold, italics, link text, a list item or quotes loads, and so do `@guide.md)` and `@guide.md!`. One in an HTML block or on a line indented like code doesn't. A file with `paths` that a rule imports waits for a matching file. `loads` lists files in the order Claude Code sends them, and `why` gives every way a file gets in.
@@ -18,17 +18,17 @@ All notable changes to this repository are documented here. The format follows [
 - A CLAUDE.md, AGENTS.md or GEMINI.md that is a link to a file asitis doesn't open (`.rules`, or outside the project) is listed as loaded, not opened and not counted.
 
 ### Budget totals
-On 1,736 public repos, compared with 0.5.1: Claude Code's total is the same in every one, and so is Codex's. Copilot's goes up in 60 of the 1,065 in the larger set (median +146 tokens; the biggest is microsoft/vscode, 4,051 to 20,035, from instruction files with no `applyTo`) and down in none. Gemini CLI's goes up in 12 of 1,736 and down in none. `budget --base` runs both sides with the same build, so it shows no change by itself.
+On 1,736 public repos, compared with 0.5.1: Codex's total is the same in every one. Claude Code's is the same in all but one, where it goes down because three rules are links to `.mdc` files, which Claude Code doesn't load. Copilot's goes up in 60 of the 1,065 in the largest set (median +146 tokens; the biggest is microsoft/vscode, 4,051 to 20,035, from instruction files with no `applyTo`) and down in none. Gemini CLI's goes up in 12 of 1,736 and down in none. `budget --base` runs both sides with the same build, so it shows no change by itself.
 
 ### Read by default
 - `.codex/config.toml`, in the folders from the project root to the start folder, 256 KB at most. Two values are used: `project_doc_fallback_filenames` (the names are shown) and `project_doc_max_bytes`. Codex applies them only once the project is trusted, so the default is still what's counted, and what changes is listed beside it (`alternatives` in `loads --format json`). asitis says when `developer_instructions` or `model_instructions_file` is set, never what's in them.
 - `.gemini/settings.json` in the start folder, 256 KB at most. Five keys are used: `context.fileName`, `context.memoryBoundaryMarkers`, `context.includeDirectories`, `context.importFormat` and `skills.disabled`. A value taken from an environment variable is dropped.
-- Nothing else in either file is shown. TBD-ENV
+- Nothing else in either file is shown, and `.env` files are still never opened. When a fallback name or `context.fileName` points at one, asitis warns that the agent would send it and shows nothing from it.
 
 ### In CI
 - Can newly pass: `frontmatter-yaml` is a warning, not an error, for `applyTo: **/*.ts` without quotes in a Copilot `.instructions.md` (Copilot CLI reads it anyway). `length` and `codex-chain-over-budget` are notes when the project's `.codex/config.toml` raises Codex's limit far enough. `broken-import` no longer has a note for an `@name` that reads as a person or a package.
 - Can newly fail with `--fail-on warning`: `broken-import` warns about an import in a GEMINI.md whose file exists and Gemini CLI doesn't read, and about a missing file imported from bold, italic or link text in a CLAUDE.md, which 0.5.1 didn't see as an import.
-- TBD-LINT
+- On those 1,736 repos, 14 of about 39,000 findings went away and none were new: 11 `broken-import` notes on names like `@clack/prompts` or `@devops`, and 3 `broken-import` warnings for text Claude Code doesn't read as an import. Two findings changed severity, and one repo's exit code went from 1 to 0, through the `frontmatter-yaml` change above.
 
 ## [0.5.1] - 2026-12-31
 

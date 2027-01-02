@@ -4,7 +4,7 @@ All notable changes to `@asitis/mcp` are documented here. The format follows [Ke
 
 ## [Unreleased]
 
-## [0.6.0] - 2027-01-01
+## [0.6.0] - 2027-01-02
 
 The load models were tested against Claude Code 2.1.357, Codex CLI 0.179.0, Copilot CLI 1.0.129 and Gemini CLI 0.74.1 (each headless on macOS, with a stand-in model on localhost). What changes for users is in the [repository changelog](../../CHANGELOG.md).
 

@@ -755,9 +755,9 @@ Four, as of 0.6.0. Each was the real CLI, run headless on macOS on 31 December 2
 | Claude Code | 2.1.357 | `claude -p` | 299 hand-written cases, 6,000 generated repos |
 | Codex CLI | 0.179.0 | `codex exec` | 55 hand-written cases, 2,000 generated repos, 59 public repos |
 | Copilot CLI | 1.0.129 | `copilot -p` | 134 hand-written cases, 1,000 generated repos |
-| Gemini CLI | 0.74.1 | `gemini -p` | 176 hand-written cases, TBD-GEMINI generated repos |
+| Gemini CLI | 0.74.1 | `gemini -p` | 176 hand-written cases, 6,184 generated repos |
 
-TBD-AGREEMENT
+After the fixes in 0.6.0, asitis agrees with Claude Code on 5,864 of 6,000 generated repos (0.5.1 got something wrong in about a quarter), with Copilot CLI on all 1,000, with Gemini CLI on 6,094 of 6,184, and with Codex CLI on 1,781 of 2,000, where the 219 that differ all come from things asitis can't see or doesn't model yet, such as a project marked untrusted. Of the hand-written cases it matches 235 of 299 for Claude Code, 49 of 55 for Codex, 127 of 134 for Copilot and 151 of 176 for Gemini CLI; the rest are open or can't be told from outside.
 
 Not tested: Cursor, Copilot in VS Code, the Copilot cloud agent, the interactive mode of any agent, Linux and Windows. For those, asitis goes by the vendor's docs and source, and the output says "assumed" where even those don't settle it. Copilot gets one row that is Copilot CLI's answer, with a second line where the docs for VS Code and the cloud agent say something else. A pass here means that version, in headless mode: agents change what they load between releases, and `why` names the version where it matters.
 
