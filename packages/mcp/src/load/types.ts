@@ -131,8 +131,8 @@ export interface Alternative {
   /** "ignore-case": a Mac or Windows disk. "trusted": the project is trusted, so its .codex/config.toml counts. */
   if: ReadonlyArray<"ignore-case" | "trusted">;
   maxBytes: number;
-  /** In load order, with the bytes that load. */
-  files: Array<{ path: string; bytes: number }>;
+  /** In load order, with the bytes that load. null for a link to a file asitis doesn't open: it loads, and its size isn't known. */
+  files: Array<{ path: string; bytes: number | null }>;
 }
 
 export interface UnreadImport {

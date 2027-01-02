@@ -445,6 +445,7 @@ async function unreadLink(ctx: LoadContext, p: LoadPlan, t: Target): Promise<Ver
     return s ? { ...(s.trigger === "launch" ? yes : later)(`${s.trigger === "launch" ? START : esc(s.when, 300)}, or once a file matches if it has paths; ${why}`, "tested", TESTED) } : null;
   }
   if (p.tool === "codex" && p.steps.some((s) => s.path === t.rel && s.kind === "missing")) return yes(`${START}, unless there's nothing in it; ${why}`, "tested", CODEX_RAN);
+  if (p.tool === "copilot" && p.steps.some((s) => s.path === t.rel && s.kind === "missing")) return { ...yes(`${START}; ${why}`, "assumed", DOC.copilotCliInstructions) };
   if (p.tool !== "claude-code" || !/^(?:CLAUDE(?:\.local)?|AGENTS)\.md$/.test(baseOf(t.rel))) return unknown(why);
   const dir = scopeOf(t.rel);
   if (baseOf(t.rel) === "AGENTS.md") {

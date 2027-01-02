@@ -170,9 +170,11 @@ export async function planCodex(ctx: LoadContext, cwd: string): Promise<LoadPlan
 
   // What the project's own config.toml changes once the project is trusted.
   const alternatives: Alternative[] = [];
-  const key = (w: readonly ChainFile[]): string => JSON.stringify(w.filter((f) => f.take).map((f) => [f.rel, f.take]));
+  // A link asitis doesn't open loads too; its size isn't known, so its bytes are null.
+  const inAlt = (f: ChainFile): boolean => f.take > 0 || f.state === "link";
+  const key = (w: readonly ChainFile[]): string => JSON.stringify(w.filter(inAlt).map((f) => [f.rel, f.state === "link" ? null : f.take]));
   const alternative = (when: Alternative["if"], w: readonly ChainFile[], max: number, always = false): void => {
-    if (always || key(w) !== key(base)) alternatives.push({ if: when, maxBytes: max, files: w.filter((f) => f.take).map((f) => ({ path: f.rel, bytes: f.take })) });
+    if (always || key(w) !== key(base)) alternatives.push({ if: when, maxBytes: max, files: w.filter(inAlt).map((f) => ({ path: f.rel, bytes: f.state === "link" ? null : f.take })) });
   };
   alternative(["ignore-case"], anyCase, cap);
   const max = cfg.max ?? cap;

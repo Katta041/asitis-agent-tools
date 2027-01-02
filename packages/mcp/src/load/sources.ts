@@ -146,7 +146,7 @@ export const CANARY_RUNS: readonly CanaryRun[] = [
     tool: "copilot",
     version: "CLI 1.0.129 (headless, macOS)",
     date: "2026-12-31",
-    confirmed: ["launch-chain", "nested", "imports", "rule", "rule-nested", "no-applyTo", "applyTo", "exclude-agent", "between", "table", "no-git", "above-root"],
+    confirmed: ["launch-chain", "nested", "imports", "rule", "rule-nested", "no-applyTo", "applyTo", "exclude-agent", "between", "table", "no-git", "above-root", "linked-outside"],
   },
 ];
 

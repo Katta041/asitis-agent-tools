@@ -37,12 +37,14 @@
 // - Not known: interactive mode, Linux, a real model's context limit, org and personal instructions.
 
 import type { Doc } from "../doc.js";
+import { dp } from "../escape.js";
 import { approxTokens } from "../tokens.js";
 import type { LoadContext } from "./context.js";
 import { copilotScope, slashless } from "./copilot-fields.js";
 import { chainTo, docTokens, expandImports, gitAbove, gitRootOf, join, within, type ImportHit } from "./files.js";
 import { importSteps } from "./import-steps.js";
 import { countCopilot } from "./match.js";
+import { UNOPENED } from "./claude.js";
 import { behaviour, DOC } from "./sources.js";
 import type { OtherSurface as Elsewhere, LoadPlan, LoadStep, SkippedFile } from "./types.js";
 
@@ -115,6 +117,7 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   const { files } = ctx;
   const steps: LoadStep[] = [];
   const skipped: SkippedFile[] = [];
+  const warnings: string[] = [];
   const primary = ctx.docs.filter((d) => d.file.root === ctx.sandbox.primary);
   const git = await gitRootOf(files, cwd);
   // No .git in the project: the repository may start above the folder asitis was given, and then all of it is inside.
@@ -146,8 +149,22 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
   };
 
   for (const names of [FIRST, NAMED]) for (const d of chain) for (const [sub, name] of names) {
-    const doc = await files.docIn(sub ? join(d, sub) : d, name);
-    if (doc) await push(doc, d, true);
+    const at = sub ? join(d, sub) : d;
+    const doc = await files.docIn(at, name);
+    if (doc) {
+      await push(doc, d, true);
+      continue;
+    }
+    // A link asitis doesn't follow. Copilot CLI 1.0.129 left out one that leaves the repository, and loaded one
+    // to a file inside it (claims symlink/outside-named and symlink/in-repo); a target that isn't markdown wasn't run.
+    const rel = join(at, name);
+    const to = await files.unopened(rel);
+    if (to === null) continue;
+    if (to.startsWith("a file outside")) skipped.push({ path: rel, reason: "a link to a file outside the project folder, and Copilot CLI doesn't load one that leaves the repository", ...behaviour(TOOL, "linked-outside", "documented", SRC) });
+    else {
+      steps.push({ path: rel, kind: "missing", trigger: "launch", when: "at launch", tokens: 0, scope: d, counted: false, ...behaviour(TOOL, "link-unopened", "assumed", SRC), note: `a link to ${to}. Copilot CLI follows a link to a file in the project, but ${UNOPENED}` });
+      warnings.push(`${dp(rel)} is a link to ${to}. Copilot CLI follows a link to a file in the project, but ${UNOPENED}`);
+    }
   }
   // Copilot CLI never reads it. Only VS Code's older Local harness has CLAUDE.local.md on its list.
   const local = await files.docIn(cwd, "CLAUDE.local.md");
@@ -230,5 +247,5 @@ export async function planCopilot(ctx: LoadContext, cwd: string): Promise<LoadPl
     "Copilot's home folder (~/.copilot), the names and descriptions of skills and custom agents that Copilot CLI also sends at launch, chat.instructionsFilesLocations, COPILOT_CUSTOM_INSTRUCTIONS_DIRS, and personal and organization instructions are not visible here. The Local harness is deprecated (removed in February 2027) and has its own settings.",
   ];
   if (git === null && cwd !== "") notes.push(above === "above" ? "The Git repository starts above the folder asitis was given, so instruction files further up aren't counted." : "No .git folder at or above the start folder. Copilot CLI 1.0.129 then reads the start folder only, so nothing above it is counted.");
-  return { tool: TOOL, cwd, steps, skipped, warnings: [], notes };
+  return { tool: TOOL, cwd, steps, skipped, warnings, notes };
 }

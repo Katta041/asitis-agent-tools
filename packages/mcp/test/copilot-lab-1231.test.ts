@@ -590,3 +590,19 @@ describe("lint rules that leaned on the old model", () => {
     expect(f.some((x) => x.ruleId === "missing-applyTo" && x.path.endsWith("u.instructions.md"))).toBe(false);
   });
 });
+
+
+// From the review of 0.6.0: these were dropped without a word.
+describe("an instruction file that is a link asitis doesn't open", () => {
+  test("to a file in the project that isn't markdown: listed, not counted, with a warning", async () => {
+    const p = await loads({ ".rules": "Use tabs.\n", "AGENTS.md": { link: ".rules" }, ".github/copilot-instructions.md": { link: "../.rules" } });
+    for (const f of ["AGENTS.md", ".github/copilot-instructions.md"]) expect(p.at(f), f).toMatchObject({ kind: "missing", trigger: "launch", counted: false, tokens: 0, basis: "assumed" });
+    expect(p.warnings.join("\n")).toMatch(/AGENTS\.md is a link to \.rules, which isn't markdown/);
+    expect(p.totals.launchTokens).toBe(0);
+  });
+  test("to a file outside the project: not loaded, and the list says why", async () => {
+    const p = await loads({ "AGENTS.md": { link: "../out-of-here.md" } });
+    expect(p.at("AGENTS.md")).toBeUndefined();
+    expect(p.no("AGENTS.md")).toMatch(/outside the project folder/);
+  });
+});

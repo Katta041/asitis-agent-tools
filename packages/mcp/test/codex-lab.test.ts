@@ -371,3 +371,13 @@ describe("fallback names that look like secrets, or like a token", () => {
     expect(JSON.stringify(t)).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
   });
 });
+
+describe("alternatives name a file that loads through a link asitis doesn't open", () => {
+  test("a fallback name that is a link to .rules: in the trusted list, with no size", async () => {
+    const cwd = repo({ ".rules": "Use tabs.\n", "AGENTS.md": "a\n", "sub/.codex/x": "", ".codex/config.toml": 'project_doc_fallback_filenames = ["TEAM.md"]\n' });
+    mkdirSync(path.join(cwd, "sub"), { recursive: true });
+    symlinkSync("../.rules", path.join(cwd, "sub", "TEAM.md"));
+    const t = await loads(cwd, "sub");
+    expect(t.alternatives).toEqual([{ if: ["trusted"], maxBytes: 32768, files: [{ path: "AGENTS.md", bytes: 2 }, { path: "sub/TEAM.md", bytes: null }] }]);
+  });
+});
